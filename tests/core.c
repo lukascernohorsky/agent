@@ -1,0 +1,24 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+#include "agent.h"
+#include <string.h>
+#define CHECK(x) do {if(!(x)) return __LINE__;} while(0)
+static int mock(void *ctx,const char *s,size_t n,answer *a)
+{
+    int *calls=ctx;
+    ++*calls;
+    return agent_append(a,s,n) || *calls>1;
+}
+int main(void)
+{
+    static char buffer[AGENT_LIMIT];
+    answer a={buffer,0};
+    int calls=0;
+    CHECK(!agent_ask(mock,&calls,"hi",2,&a) && a.len==2 && !memcmp(buffer,"hi",2));
+    CHECK(agent_ask(mock,&calls,"hi",2,&a) && !a.len);
+    CHECK(agent_ask(mock,&calls,"",0,&a));
+    CHECK(agent_ask(mock,&calls,"a\0b",3,&a));
+    CHECK(agent_ask(mock,&calls,"a",AGENT_LIMIT+1,&a) && calls==2);
+    a.len=AGENT_LIMIT;
+    CHECK(agent_append(&a,"x",1));
+    return 0;
+}

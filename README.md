@@ -1,0 +1,32 @@
+# agent
+
+A01 / A03. Standalone C17 request core and one-shot CLI. Independent of IDE,
+Tk and display servers. Requires a sibling libai checkout for the CLI.
+Tested locally with lukascernohorsky/libai at
+3a2cb7bb8d0e7492e61cc528f5c42ff8d8691aa308c16686e565ca41b11fb8c6. Both repositories are private.
+
+Build libai first. With C17, make, pkg-config and libcurl installed, run
+
+    (cd ../libai && make)
+    make
+    make check
+    make integration
+    printf '%s' 'Ahoj' | ./build/agent ollama http://127.0.0.1:11434/api/chat aoo-agent-debug
+    printf '%s' 'Hello' | ./build/agent llama http://127.0.0.1:8080/v1/chat/completions local-model
+
+Use LIBAI=/path/to/libai for a different checkout. On FreeBSD use
+TCLSH=tclsh8.6 for integration tests. Only tests need Tcl.
+The CLI reads a single prompt until EOF, sends it to the explicit endpoint
+and writes the reply bytes to stdout. Only use trusted endpoints. HTTP
+is plaintext. The core limits each buffer to 1 MiB and discards failed
+responses. No implicit workspace reads, shell access, stored history,
+automatic fallback or autonomous tools. The output is raw model data.
+
+CI runs make check against an injected backend without cross-repo credentials.
+make integration builds the CLI and tests both protocols on loopback.
+Linux local checks passed. Live model, BSD and Windows verification pending.
+
+Next steps are A04 interactive CLI, A05 TUI, A06 optional Tk GUI,
+A07–A08 context and sessions, A09–A11 permissions and reviewed tools,
+A12–A15 VCS, MCP, ACP and optional IDE integration, A16–A20 remote
+sessions, service mode, delegation, adapters and packaging.
