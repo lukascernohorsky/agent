@@ -18,3 +18,26 @@ foreach {provider endpoint} {ollama /api/chat llama /llama-chat} {
     set reply [exec -keepnewline -- $exe $provider $base$endpoint abc --interactive << "/history\n/drop\n/clear\n/quit\n" 2>@ stderr]
     if {$reply ne ""} {error "Local history commands produced model output: $provider"}
 }
+
+# CLI argument errors must fail before contacting the provider.
+foreach args [list {} {ollama} [list unknown $base/api/chat abc] \
+    [list ollama {} abc] [list ollama $base/api/chat {}] \
+    [list ollama $base/api/chat abc --unknown]] {
+    set failed [catch {exec -- $exe {*}$args << {} 2>@1} output options]
+    if {!$failed || [lindex [dict get $options -errorcode] 0] ne "CHILDSTATUS" ||
+        [lindex [dict get $options -errorcode] 2] != 2 ||
+        ![string match *Usage:* $output]} {
+        error "Unexpected argument validation: $args"
+    }
+}
+foreach {provider endpoint} {ollama /api/chat llama /llama-chat} {
+    set reply [exec -keepnewline -- $exe $provider $base$endpoint abc --interactive << "hi\r\n/quit\r\n" 2>@ stderr]
+    if {$reply ne "a\x00b\n"} {error "CRLF input failed: $provider"}
+    set failed [catch {
+        exec -- $exe $provider $base$endpoint abc --interactive << "bad\x00input\n/quit\n" 2>@1
+    } output options]
+    if {!$failed || [lindex [dict get $options -errorcode] 2] != 2 ||
+        ![string match *Invalid\ input\ line* $output]} {
+        error "NUL input was not rejected: $provider"
+    }
+}
