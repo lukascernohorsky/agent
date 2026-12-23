@@ -1,0 +1,20 @@
+name: CI smoke
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Runner shell
+        run: echo runner-ready
+      - uses: actions/checkout@v4
+      - name: Tcl startup
+        run: |
+          command -v tclsh
+          printf 'puts [info patchlevel]\n' | tclsh
+      - name: Tcl script completeness
+        run: |
+          printf 'set f [open ci/run.tcl]; set s [read $f]; close $f; if {![info complete $s]} {exit 1}; puts complete\n' | tclsh
