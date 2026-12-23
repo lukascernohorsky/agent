@@ -43,6 +43,27 @@ test agent-gui-5 {Quit refuses to destroy window during active request} -setup {
     file delete -- $tmp
     .status configure -text Ready
 } -result {1 {Wait for active request}}
+test agent-gui-6 {Active request prevents duplicate send} -setup {
+    set channel [file tempfile tmp]
+    .prompt insert 0 pending
+} -body {
+    set original $channel
+    send
+    list [expr {$channel eq $original}] [.prompt get]
+} -cleanup {
+    close $channel
+    set channel {}
+    file delete -- $tmp
+    .prompt delete 0 end
+} -result {1 pending}
+test agent-gui-7 {Transcript retains Unicode and stays read only} -body {
+    logText "Příliš žluťoučký kůň\n"
+    list [string match "*Příliš žluťoučký kůň\n" [.log get 1.0 end-1c]] [.log cget -state]
+} -result {1 disabled}
+test agent-gui-8 {Transcript retention is bounded} -body {
+    logText [string repeat "line\n" 2200]
+    expr {[lindex [split [.log index end] .] 0] <= 2001 && [.log cget -state] eq "disabled"}
+} -result 1
 set failed $::tcltest::numTests(Failed)
 ::tcltest::cleanupTests
 destroy .
