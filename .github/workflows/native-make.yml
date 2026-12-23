@@ -24,7 +24,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: lukascernohorsky/libai
-          ref: feature/native-make-install
+          ref: 87e2c9cd94b666065a9e7ef2a44801415b575ebd0fc34c0de0ad8329dfa4cfdc
           path: .ci-libai
           persist-credentials: false
       - name: Build libai
