@@ -3,11 +3,13 @@ CFLAGS ?= -O2
 PKG_CONFIG ?= pkg-config
 LIBAI ?= ../libai
 PREFIX ?= /usr/local
+TOKEN_USAGE_CPPFLAGS ?=
+# Set TOKEN_USAGE_CPPFLAGS=-DAGENT_ENABLE_TOKEN_USAGE with matching libai headers/archive.
 all: build/agent
 
-build/agent: src/main.c src/agent.c src/agent.h src/session.h $(LIBAI)/build/libai.a
+build/agent: Makefile src/main.c src/agent.c src/agent.h src/session.h $(LIBAI)/build/libai.a
 	mkdir -p build
-	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -I$(LIBAI)/src src/agent.c src/main.c $(LIBAI)/build/libai.a $(LDFLAGS) `$(PKG_CONFIG) --libs libcurl` -o $@
+	$(CC) $(CPPFLAGS) $(TOKEN_USAGE_CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -I$(LIBAI)/src src/agent.c src/main.c $(LIBAI)/build/libai.a $(LDFLAGS) `$(PKG_CONFIG) --libs libcurl` -o $@
 
 check:
 	mkdir -p build
