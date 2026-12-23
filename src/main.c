@@ -94,7 +94,7 @@ int main(int argc,char **argv)
             if(n && prompt[n-1]=='\r') --n;
             if(n==5 && !memcmp(prompt,"/quit",5)) break;
             if(n==5 && !memcmp(prompt,"/help",5)) {
-                fputs("/help /history /drop /clear /quit",stderr);
+                fputs("/help /history /drop /clear /quit /context",stderr);
 #ifdef AGENT_ENABLE_TOKEN_USAGE
                 fputs(" /usage",stderr);
 #endif
@@ -120,6 +120,15 @@ int main(int argc,char **argv)
                 continue;
             }
 #endif
+            if(n==8 && !memcmp(prompt,"/context",8)) {
+                fprintf(stderr,"History storage: %zu/%zu bytes\n",session.used,(size_t)AGENT_SESSION_BYTES);
+                fputs("Model context capacity: unknown\n",stderr);
+#ifdef AGENT_ENABLE_TOKEN_USAGE
+                if(c.last_usage.known & LIBAI_USAGE_INPUT)
+                    fprintf(stderr,"Last measured input: %zu tokens\n",c.last_usage.input);
+#endif
+                continue;
+            }
             if(n==8 && !memcmp(prompt,"/history",8)) {
                 fprintf(stderr,"History: %zu turns, %zu bytes; free: %zu turns, %zu bytes\n",session.count/2,session.used,(AGENT_SESSION_MESSAGES-session.count)/2,AGENT_SESSION_BYTES-session.used);
                 continue;
