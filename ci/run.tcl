@@ -15,7 +15,10 @@ foreach arg $argv {
 }
 proc run {args} {
     puts [list {*}$args]
-    exec {*}$args >@stdout 2>@stderr
+    if {[catch {exec {*}$args >@stdout 2>@stderr} message options]} {
+        puts stderr "CI command failed: [list {*}$args]"
+        return -options $options $message
+    }
 }
 run $make check
 if {$libai ne {}} {
