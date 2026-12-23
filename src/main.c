@@ -53,9 +53,13 @@ static int ask(void *ctx,const char *text,size_t n,answer *out)
         c->last_usage=usage;
         if(usage.known & LIBAI_USAGE_INPUT) fprintf(stderr,"Input tokens: %zu\n",usage.input);
         if(usage.known & LIBAI_USAGE_OUTPUT) fprintf(stderr,"Output tokens: %zu\n",usage.output);
-        if(c->context_capacity && (usage.known & LIBAI_USAGE_INPUT) &&
-           usage.input>=c->context_capacity-c->context_reserve)
-            fputs("Context budget reached; use /trim or /drop before continuing.\n",stderr);
+        if(c->context_capacity && (usage.known & LIBAI_USAGE_INPUT)) {
+            size_t budget=c->context_capacity-c->context_reserve;
+            if(usage.input>=budget)
+                fputs("Context budget reached; use /trim or /drop before continuing.\n",stderr);
+            else if(usage.input>=budget-budget/5)
+                fputs("Context warning: at least 80% of input budget used.\n",stderr);
+        }
     }
 #endif
     if(r!=IDE_PROVIDER_OK) fprintf(stderr,"%s\n",ide_provider_result_message(r));
