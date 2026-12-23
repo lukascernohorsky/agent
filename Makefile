@@ -2,12 +2,14 @@ CC ?= cc
 CFLAGS ?= -O2
 PKG_CONFIG ?= pkg-config
 LIBAI ?= ../libai
+LIBAI_INCLUDE ?= $(LIBAI)/src
+LIBAI_ARCHIVE ?= $(LIBAI)/build/libai.a
 PREFIX ?= /usr/local
 all: build/agent
 
-build/agent: src/main.c src/agent.c src/agent.h $(LIBAI)/build/libai.a
+build/agent: src/main.c src/agent.c src/agent.h $(LIBAI_ARCHIVE)
 	mkdir -p build
-	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -I$(LIBAI)/src src/agent.c src/main.c $(LIBAI)/build/libai.a $(LDFLAGS) `$(PKG_CONFIG) --libs libcurl` -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -I"$(LIBAI_INCLUDE)" src/agent.c src/main.c $(LIBAI_ARCHIVE) $(LDFLAGS) `$(PKG_CONFIG) --libs libcurl` -o $@
 
 check:
 	mkdir -p build
@@ -15,8 +17,8 @@ check:
 	./build/core
 
 install: all
-	mkdir -p $(DESTDIR)$(PREFIX)/bin
-	cp build/agent $(DESTDIR)$(PREFIX)/bin/
+	mkdir -p "$(DESTDIR)$(PREFIX)/bin"
+	cp build/agent "$(DESTDIR)$(PREFIX)/bin"/
 
 clean:
 	rm -rf build
