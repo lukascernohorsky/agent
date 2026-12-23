@@ -62,6 +62,17 @@ static inline int agent_session_drop_oldest(agent_session *s)
     memset(s->entries+s->count,0,2*sizeof s->entries[0]);
     return 0;
 }
+/* Explicit byte-budget eviction; never split a conversation turn. */
+static inline int agent_session_trim(agent_session *s, size_t limit)
+{
+    if (!s || s->used > AGENT_SESSION_BYTES ||
+        s->count > AGENT_SESSION_MESSAGES || s->count % 2 ||
+        limit > AGENT_SESSION_BYTES) return -1;
+    while (s->used > limit) {
+        if (agent_session_drop_oldest(s)) return -1;
+    }
+    return 0;
+}
 static inline void agent_session_clear(agent_session *s)
 {
     if (s) memset(s,0,sizeof *s);
