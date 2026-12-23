@@ -14,7 +14,9 @@ jobs:
       matrix:
         make: [make, bmake]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - run: sudo apt-get update && sudo apt-get install -y build-essential bmake pkg-config libcurl4-openssl-dev tcl
       - name: Run portable CI
         shell: bash
