@@ -73,6 +73,8 @@ int main(void)
         }
         memcpy(&snapshot,&s,sizeof s);
         if (agent_session_validate(&s)!=-1 ||
+            agent_session_get(&s,0,&data,&length)!=-1 ||
+            agent_session_drop_oldest(&s)!=-1 ||
             agent_session_append(&s,"x",1,"y",1)!=-1 ||
             agent_session_can_reserve(&s,2)!=-1 ||
             agent_session_plan(&s,2,&turns)!=-1 ||
