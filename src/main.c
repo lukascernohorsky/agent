@@ -19,7 +19,7 @@ static int ask(void *ctx,const char *text,size_t n,answer *out)
     size_t count=0;
     if(c->session) {
         if(c->history_incomplete) {fputs("History incomplete; use /clear to reset\n",stderr); return 1;}
-        if(c->session->count > AGENT_SESSION_MESSAGES-2 ||
+        if(c->session->count % 2 || c->session->count > AGENT_SESSION_MESSAGES-2 ||
            c->session->used > AGENT_SESSION_BYTES ||
            n >= AGENT_SESSION_BYTES-c->session->used) {
             fputs("History full; use /clear to reset\n",stderr);
