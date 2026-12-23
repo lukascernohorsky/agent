@@ -31,5 +31,9 @@ int main(void)
     if (agent_session_reserve(&s,2) || s.count!=AGENT_SESSION_MESSAGES-2) return 19;
     if (agent_session_reserve(&s,AGENT_SESSION_BYTES+1u)!=-1) return 20;
     if (agent_session_reserve(&s,AGENT_SESSION_BYTES) || s.count || s.used) return 21;
+    if (agent_session_can_reserve(&s,AGENT_SESSION_BYTES)!=1) return 22;
+    if (agent_session_append(&s,"x",1,"y",1)) return 23;
+    if (agent_session_can_reserve(&s,AGENT_SESSION_BYTES)!=0 || s.used!=2) return 24;
+    if (agent_session_can_reserve(NULL,1)!=-1) return 25;
     return 0;
 }
