@@ -22,7 +22,7 @@ static int ask(void *ctx,const char *text,size_t n,answer *out)
         if(c->session->count % 2 || c->session->count > AGENT_SESSION_MESSAGES-2 ||
            c->session->used > AGENT_SESSION_BYTES ||
            n >= AGENT_SESSION_BYTES-c->session->used) {
-            fputs("History full; use /clear to reset\n",stderr);
+            fputs("History full; use /drop or /clear to free space\n",stderr);
             return 1;
         }
         for(size_t i=0;i<c->session->count;i++) {
@@ -77,7 +77,7 @@ int main(int argc,char **argv)
             if(n==5 && !memcmp(prompt,"/quit",5)) break;
             if(n==6 && !memcmp(prompt,"/clear",6)) {agent_session_clear(&session);c.history_incomplete=0;continue;}
             if(n==8 && !memcmp(prompt,"/history",8)) {
-                fprintf(stderr,"History: %zu turns, %zu bytes\n",session.count/2,session.used);
+                fprintf(stderr,"History: %zu turns, %zu bytes; free: %zu turns, %zu bytes\n",session.count/2,session.used,(AGENT_SESSION_MESSAGES-session.count)/2,AGENT_SESSION_BYTES-session.used);
                 continue;
             }
             if(n==5 && !memcmp(prompt,"/drop",5)) {
