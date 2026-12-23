@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: Apache-2.0
+# Provider-independent native CI entry point.
+set root [file dirname [file dirname [file normalize [info script]]]]
+set make make
+set stage {}
+set libai {}
+set fixture {}
+foreach arg $argv {
+    if {[regexp {^--make=(make|bmake|gmake)$} $arg -> value]} {set make $value
+    } elseif {[regexp {^--stage=(.+)$} $arg -> value]} {set stage [file normalize $value]
+    } elseif {[regexp {^--with-libai=(.+)$} $arg -> value]} {set libai [file normalize $value]
+    } elseif {[regexp {^--fixture=(.+)$} $arg -> value]} {set fixture [file normalize $value]
+    } else {error "Unknown option: $arg"}
+}
+cd $root
+proc run {args} {
+    puts [list {*}$args]
+    if {[catch {exec {*}$args >@stdout 2>@stderr} message options]} {
+        puts stderr "CI command failed: [list {*}$args]"
+        return -options $options $message
+    }
+}
+run $make check
+if {$libai ne {}} {
+    set flags [list LIBAI_INCLUDE=[file join $libai include libai] LIBAI_ARCHIVE=[file join $libai lib libai.a]]
+    run $make {*}$flags all
+    if {$fixture ne {}} {run $make {*}$flags LIBAI_FIXTURE=$fixture TCLSH=[info nameofexecutable] integration}
+    if {$stage ne {}} {
+        run $make {*}$flags install DESTDIR=$stage PREFIX=/usr/local
+        run [file join $stage usr local bin agent] --version
+    }
+} elseif {$stage ne {} || $fixture ne {}} {error "Specify --with-libai for integration or installation"}

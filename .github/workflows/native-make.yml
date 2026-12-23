@@ -1,0 +1,43 @@
+name: Native make
+on:
+  push:
+    branches: ['feature/native-make-install']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        make: [make, bmake]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Record checked-out revision
+        run: git rev-parse HEAD
+      - run: sudo apt-get update && sudo apt-get install -y build-essential bmake pkg-config libcurl4-openssl-dev tcl
+      - name: Checkout libai
+        uses: actions/checkout@v6
+        with:
+          repository: lukascernohorsky/libai
+          ref: 87e2c9cd94b666065a9e7ef2a44801415b575ebd0fc34c0de0ad8329dfa4cfdc
+          path: .ci-libai
+          persist-credentials: false
+      - name: Build libai
+        run: tclsh .ci-libai/ci/run.tcl --make=${{ matrix.make }} --stage="$RUNNER_TEMP/libai"
+      - name: Run portable CI
+        shell: bash
+        run: |
+          set -o pipefail
+          tclsh ci/run.tcl --make=${{ matrix.make }} --with-libai="$RUNNER_TEMP/libai/usr/local" --fixture="$GITHUB_WORKSPACE/.ci-libai/tests/http_fixture.tcl" --stage="$RUNNER_TEMP/agent" 2>&1 | tee native-ci.log
+      - name: Preserve CI diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-ci-${{ matrix.make }}
+          path: native-ci.log
+          if-no-files-found: warn
