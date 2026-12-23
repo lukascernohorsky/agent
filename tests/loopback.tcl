@@ -20,9 +20,14 @@ foreach {provider endpoint} {ollama /api/chat llama /llama-chat} {
 }
 
 # CLI argument errors must fail before contacting the provider.
+set help [exec -- $exe --help]
+foreach expected {Usage: --interactive --version /history AGENT_CONTEXT_TOKENS AGENT_CONTEXT_RESERVE} {
+    if {[string first $expected $help] < 0} {error "Help omitted $expected"}
+}
+if {[exec -- $exe --version] ne "agent 0.1.0-dev"} {error "Unexpected agent version"}
 foreach args [list {} {ollama} [list unknown $base/api/chat abc] \
     [list ollama {} abc] [list ollama $base/api/chat {}] \
-    [list ollama $base/api/chat abc --unknown]] {
+    [list ollama $base/api/chat abc --unknown] {--help extra}] {
     set failed [catch {exec -- $exe {*}$args << {} 2>@1} output options]
     if {!$failed || [lindex [dict get $options -errorcode] 0] ne "CHILDSTATUS" ||
         [lindex [dict get $options -errorcode] 2] != 2 ||

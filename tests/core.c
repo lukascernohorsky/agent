@@ -12,10 +12,6 @@ static int oversized(void *ctx,const char *s,size_t n,answer *a)
 {
     (void)ctx; (void)s; (void)n;
     a->len=AGENT_LIMIT+1u;
-    CHECK(agent_ask(oversized,NULL,"hi",2,&a) && a.len==0);
-    calls=0;
-    CHECK(!agent_ask(mock,&calls,"again",5,&a) && a.len==5);
-    CHECK(!memcmp(buffer,"again",5));
     return 0;
 }
 int main(void)
@@ -40,5 +36,9 @@ int main(void)
     calls=0;
     CHECK(!agent_ask(mock,&calls,"ok",2,&a) && a.len==2);
     CHECK(!memcmp(buffer,"ok",2));
+    CHECK(agent_ask(oversized,NULL,"hi",2,&a) && a.len==0);
+    calls=0;
+    CHECK(!agent_ask(mock,&calls,"again",5,&a) && a.len==5);
+    CHECK(!memcmp(buffer,"again",5));
     return 0;
 }

@@ -74,6 +74,17 @@ int main(int argc,char **argv)
 {
     static char prompt[AGENT_LIMIT+1],response[AGENT_LIMIT];
     if(argc==2 && !strcmp(argv[1],"--version")) {puts("agent 0.1.0-dev");return 0;}
+    if(argc==2 && !strcmp(argv[1],"--help")) {
+        puts("Usage: agent ollama|llama FULL_CHAT_URL MODEL [--interactive] < prompt.txt");
+        puts("       agent --help | --version");
+        puts("Read a single prompt from stdin, or use --interactive for line-oriented conversations.");
+        puts("Interactive commands: /help /history /drop /clear /quit /context /trim BYTES");
+#ifdef AGENT_ENABLE_TOKEN_USAGE
+        puts("                      /usage");
+#endif
+        puts("Optional settings: AGENT_CONTEXT_TOKENS, AGENT_CONTEXT_RESERVE.");
+        return 0;
+    }
     int interactive=argc==5 && !strcmp(argv[4],"--interactive");
     if((argc!=4 && !interactive) || (strcmp(argv[1],"ollama") && strcmp(argv[1],"llama")) ||
         !*argv[2] || !*argv[3]) {
