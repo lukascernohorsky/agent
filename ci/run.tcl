@@ -21,6 +21,11 @@ proc run {args} {
     }
 }
 run $make check
+if {[auto_execok xvfb-run] ne {}} {
+    run xvfb-run -a [info nameofexecutable] tests/gui.test
+} elseif {[info exists ::env(DISPLAY)] || $::tcl_platform(platform) eq "windows" || $::tcl_platform(os) eq "Darwin"} {
+    run [info nameofexecutable] tests/gui.test
+} else {puts "SKIP GUI: no graphical environment"}
 if {$libai ne {}} {
     set flags [list LIBAI_INCLUDE=[file join $libai include libai] LIBAI_ARCHIVE=[file join $libai lib libai.a]]
     run $make {*}$flags all
