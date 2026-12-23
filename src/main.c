@@ -121,7 +121,7 @@ int main(int argc,char **argv)
             if(n && prompt[n-1]=='\r') --n;
             if(n==5 && !memcmp(prompt,"/quit",5)) break;
             if(n==5 && !memcmp(prompt,"/help",5)) {
-                fputs("/help /history /drop /clear /quit /context",stderr);
+                fputs("/help /history /drop /clear /quit /context /trim BYTES",stderr);
 #ifdef AGENT_ENABLE_TOKEN_USAGE
                 fputs(" /usage",stderr);
 #endif
@@ -147,6 +147,18 @@ int main(int argc,char **argv)
                 continue;
             }
 #endif
+            if(n>=6 && !memcmp(prompt,"/trim ",6)) {
+                size_t limit=0;
+                int valid=n>6;
+                for(size_t i=6;i<n && valid;i++) {
+                    if(prompt[i]<'0'||prompt[i]>'9'||limit>(SIZE_MAX-(size_t)(prompt[i]-'0'))/10) valid=0;
+                    else limit=limit*10+(size_t)(prompt[i]-'0');
+                }
+                if(!valid || limit>AGENT_SESSION_BYTES) fputs("Invalid history byte limit\n",stderr);
+                else if(agent_session_trim(&session,limit)) fputs("History trim failed\n",stderr);
+                else fprintf(stderr,"History retained: %zu bytes, %zu turns\n",session.used,session.count/2);
+                continue;
+            }
             if(n==8 && !memcmp(prompt,"/context",8)) {
                 fprintf(stderr,"History storage: %zu/%zu bytes\n",session.used,(size_t)AGENT_SESSION_BYTES);
                 if(context_capacity) fprintf(stderr,"Configured context capacity: %zu tokens (not verified)\n",context_capacity);
