@@ -58,5 +58,30 @@ int main(void)
         if (agent_session_reserve(&s,requested)) return 37;
         if (s.count!=2*(63-i) || s.used!=6*(63-i)) return 38;
     }
+    /* Invalid history must never be extended or reserved. */
+    static agent_session snapshot;
+    for (int kind=0;kind<6;kind++) {
+        agent_session_clear(&s);
+        if (agent_session_append(&s,"abc",3,"def",3)) return 39;
+        switch (kind) {
+        case 0: s.entries[1].offset=2; break;
+        case 1: s.entries[1].length=(size_t)-1; break;
+        case 2: s.count=1; break;
+        case 3: s.used=AGENT_SESSION_BYTES+1u; break;
+        case 4: s.entries[0].length=0; break;
+        case 5: s.used++; break;
+        }
+        memcpy(&snapshot,&s,sizeof s);
+        if (agent_session_validate(&s)!=-1 ||
+            agent_session_append(&s,"x",1,"y",1)!=-1 ||
+            agent_session_can_reserve(&s,2)!=-1 ||
+            agent_session_plan(&s,2,&turns)!=-1 ||
+            agent_session_reserve(&s,2)!=-1 ||
+            memcmp(&snapshot,&s,sizeof s)) return 40+kind;
+    }
+    agent_session_clear(&s);
+    if (agent_session_validate(&s)) return 46;
+    if (agent_session_append(&s,"x",1,"",0) ||
+        agent_session_validate(&s)) return 47;
     return 0;
 }
