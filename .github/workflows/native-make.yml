@@ -18,7 +18,7 @@ jobs:
           persist-credentials: false
       - name: Record checked-out revision
         run: git rev-parse HEAD
-      - run: sudo apt-get update && sudo apt-get install -y build-essential bmake pkg-config libcurl4-openssl-dev tcl
+      - run: sudo apt-get update && sudo apt-get install -y build-essential bmake pkg-config libcurl4-openssl-dev tcl tk xvfb xauth
       - name: Checkout libai
         uses: actions/checkout@v6
         with:
