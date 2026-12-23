@@ -4,6 +4,9 @@
 #include "http.h"
 #include "llama_provider.h"
 #include "ollama_tags.h"
+#ifdef AGENT_ENABLE_TOKEN_USAGE
+#include "token_usage.h"
+#endif
 #include <stdio.h>
 #include <string.h>
 typedef struct {ide_provider provider; const char *model; agent_session *session; int history_incomplete;} client;
@@ -34,7 +37,17 @@ static int ask(void *ctx,const char *text,size_t n,answer *out)
     msgs[count++]=(ide_provider_message){IDE_PROVIDER_USER,{text,n}};
     ide_provider_request req={.operation=IDE_PROVIDER_CHAT,
         .model={c->model,strlen(c->model)},.messages=msgs,.count=count};
+#ifdef AGENT_ENABLE_TOKEN_USAGE
+    libai_token_usage usage={0};
+    req.usage=&usage;
+#endif
     ide_provider_result r=ide_provider_execute(&c->provider,&req,receive,out);
+#ifdef AGENT_ENABLE_TOKEN_USAGE
+    if(r==IDE_PROVIDER_OK && c->session) {
+        if(usage.known & LIBAI_USAGE_INPUT) fprintf(stderr,"Input tokens: %zu\n",usage.input);
+        if(usage.known & LIBAI_USAGE_OUTPUT) fprintf(stderr,"Output tokens: %zu\n",usage.output);
+    }
+#endif
     if(r!=IDE_PROVIDER_OK) fprintf(stderr,"%s\n",ide_provider_result_message(r));
     if(r==IDE_PROVIDER_OK && c->session &&
        agent_session_append(c->session,text,n,out->data,out->len)) {
