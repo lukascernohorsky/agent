@@ -13,3 +13,8 @@ foreach {provider endpoint} {ollama /api/chat llama /llama-chat} {
     set reply [exec -keepnewline -- $exe $provider $base$endpoint abc --interactive << "/quit\n" 2>@ stderr]
     if {$reply ne ""} {error "Quit produced output: $provider"}
 }
+
+foreach {provider endpoint} {ollama /api/chat llama /llama-chat} {
+    set reply [exec -keepnewline -- $exe $provider $base$endpoint abc --interactive << "/history\n/drop\n/clear\n/quit\n" 2>@ stderr]
+    if {$reply ne ""} {error "Local history commands produced model output: $provider"}
+}
