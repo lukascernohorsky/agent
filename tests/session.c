@@ -35,5 +35,9 @@ int main(void)
     if (agent_session_append(&s,"x",1,"y",1)) return 23;
     if (agent_session_can_reserve(&s,AGENT_SESSION_BYTES)!=0 || s.used!=2) return 24;
     if (agent_session_can_reserve(NULL,1)!=-1) return 25;
+    size_t turns=0;
+    if (agent_session_plan(&s,AGENT_SESSION_BYTES,&turns) || turns!=1 || s.used!=2) return 26;
+    if (agent_session_plan(&s,1,&turns) || turns!=0) return 27;
+    if (agent_session_plan(&s,AGENT_SESSION_BYTES+1u,&turns)!=-1) return 28;
     return 0;
 }
