@@ -14,6 +14,10 @@ while {1} {
     flush stdout
     if {[gets stdin prompt] < 0 || $prompt eq "/quit"} break
     if {$prompt eq ""} continue
+    if {[string bytelength $prompt] > 1048576 || [string first "\u0000" $prompt] >= 0} {
+        puts stderr "Invalid or oversized prompt"
+        continue
+    }
     if {[catch {exec -keepnewline -- $exe $provider $url $model << $prompt} reply]} {
         puts stderr "Request failed"
     } else {
