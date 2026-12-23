@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-package require Tk 8.6
+package require Tk 8.6 9
 if {[llength $argv] != 4} {
     puts stderr "Usage: wish gui.tcl AGENT PROVIDER URL MODEL"
     exit 2
