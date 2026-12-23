@@ -68,6 +68,13 @@ static inline int agent_session_trim(agent_session *s, size_t limit)
     if (!s || s->used > AGENT_SESSION_BYTES ||
         s->count > AGENT_SESSION_MESSAGES || s->count % 2 ||
         limit > AGENT_SESSION_BYTES) return -1;
+    size_t end=0;
+    for (size_t i=0;i<s->count;i++) {
+        agent_session_entry e=s->entries[i];
+        if (e.offset!=end || e.length>s->used-end || (!(i%2) && !e.length)) return -1;
+        end+=e.length;
+    }
+    if (end!=s->used) return -1;
     while (s->used > limit) {
         if (agent_session_drop_oldest(s)) return -1;
     }
