@@ -153,8 +153,15 @@ int main(int argc,char **argv)
                 else fputs("Model context capacity: unknown\n",stderr);
                 if(context_capacity) fprintf(stderr,"Reserved output: %zu tokens; input budget: %zu tokens\n",context_reserve,context_capacity-context_reserve);
 #ifdef AGENT_ENABLE_TOKEN_USAGE
-                if(c.last_usage.known & LIBAI_USAGE_INPUT)
+                if(c.last_usage.known & LIBAI_USAGE_INPUT) {
                     fprintf(stderr,"Last measured input: %zu tokens\n",c.last_usage.input);
+                    if(context_capacity && c.last_usage.input>=context_capacity-context_reserve)
+                        fputs("Last input reached configured budget; consider /drop or /clear\n",stderr);
+                }
+                if((c.last_usage.known & (LIBAI_USAGE_INPUT|LIBAI_USAGE_OUTPUT)) ==
+                   (LIBAI_USAGE_INPUT|LIBAI_USAGE_OUTPUT) &&
+                   c.last_usage.output<=SIZE_MAX-c.last_usage.input)
+                    fprintf(stderr,"Last measured total: %zu tokens (not next request size)\n",c.last_usage.input+c.last_usage.output);
 #endif
                 continue;
             }
