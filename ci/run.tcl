@@ -4,9 +4,13 @@ set root [file dirname [file dirname [file normalize [info script]]]]
 cd $root
 set make make
 set stage {}
+set libai {}
+set fixture {}
 foreach arg $argv {
     if {[regexp {^--make=(make|bmake|gmake)$} $arg -> value]} {set make $value
     } elseif {[regexp {^--stage=(.+)$} $arg -> value]} {set stage [file normalize $value]
+    } elseif {[regexp {^--with-libai=(.+)$} $arg -> value]} {set libai [file normalize $value]
+    } elseif {[regexp {^--fixture=(.+)$} $arg -> value]} {set fixture [file normalize $value]
     } else {error "Unknown option: $arg"}
 }
 proc run {args} {
@@ -14,5 +18,12 @@ proc run {args} {
     exec {*}$args >@stdout 2>@stderr
 }
 run $make check
-# Full integration requires an independently supplied libai installation.
-if {$stage ne {}} {error "Agent staged installation requires libai; run make install explicitly"}
+if {$libai ne {}} {
+    set flags [list LIBAI_INCLUDE=[file join $libai include libai] LIBAI_ARCHIVE=[file join $libai lib libai.a]]
+    run $make {*}$flags all
+    if {$fixture ne {}} {run $make {*}$flags LIBAI_FIXTURE=$fixture TCLSH=[info nameofexecutable] integration}
+    if {$stage ne {}} {
+        run $make {*}$flags install DESTDIR=$stage PREFIX=/usr/local
+        run [file join $stage usr local bin agent] --version
+    }
+} elseif {$stage ne {} || $fixture ne {}} {error "Specify --with-libai for integration or installation"}
