@@ -2,14 +2,17 @@ CC ?= cc
 CFLAGS ?= -O2
 PKG_CONFIG ?= pkg-config
 LIBAI ?= ../libai
+LIBAI_INCLUDE ?= $(LIBAI)/src
+LIBAI_ARCHIVE ?= $(LIBAI)/build/libai.a
+LIBAI_FIXTURE ?= $(LIBAI)/tests/http_fixture.tcl
 PREFIX ?= /usr/local
 TOKEN_USAGE_CPPFLAGS ?=
 # Set TOKEN_USAGE_CPPFLAGS=-DAGENT_ENABLE_TOKEN_USAGE with matching libai headers/archive.
 all: build/agent
 
-build/agent: Makefile src/main.c src/agent.c src/agent.h src/session.h $(LIBAI)/build/libai.a
+build/agent: src/main.c src/agent.c src/agent.h src/session.h $(LIBAI_ARCHIVE) Makefile
 	mkdir -p build
-	$(CC) $(CPPFLAGS) $(TOKEN_USAGE_CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -I$(LIBAI)/src src/agent.c src/main.c $(LIBAI)/build/libai.a $(LDFLAGS) `$(PKG_CONFIG) --libs libcurl` -o $@
+	$(CC) $(CPPFLAGS) $(TOKEN_USAGE_CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -I"$(LIBAI_INCLUDE)" src/agent.c src/main.c $(LIBAI_ARCHIVE) $(LDFLAGS) `$(PKG_CONFIG) --libs libcurl` -o $@
 
 check:
 	mkdir -p build
@@ -19,8 +22,8 @@ check:
 	./build/session
 
 install: all
-	mkdir -p $(DESTDIR)$(PREFIX)/bin
-	cp build/agent $(DESTDIR)$(PREFIX)/bin/
+	mkdir -p "$(DESTDIR)$(PREFIX)/bin"
+	cp build/agent "$(DESTDIR)$(PREFIX)/bin"/
 
 clean:
 	rm -rf build
@@ -28,5 +31,5 @@ clean:
 
 TCLSH ?= tclsh
 integration: all check
-	$(TCLSH) $(LIBAI)/tests/http_fixture.tcl $(TCLSH) tests/loopback.tcl ./build/agent
+	$(TCLSH) "$(LIBAI_FIXTURE)" $(TCLSH) tests/loopback.tcl ./build/agent
 .PHONY: integration
