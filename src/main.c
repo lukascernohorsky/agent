@@ -76,6 +76,14 @@ int main(int argc,char **argv)
             if(n && prompt[n-1]=='\r') --n;
             if(n==5 && !memcmp(prompt,"/quit",5)) break;
             if(n==6 && !memcmp(prompt,"/clear",6)) {agent_session_clear(&session);c.history_incomplete=0;continue;}
+            if(n==8 && !memcmp(prompt,"/history",8)) {
+                fprintf(stderr,"History: %zu turns, %zu bytes\n",session.count/2,session.used);
+                continue;
+            }
+            if(n==5 && !memcmp(prompt,"/drop",5)) {
+                if(agent_session_drop_oldest(&session)) fputs("No complete turn to remove\n",stderr);
+                continue;
+            }
             if(!n) continue;
             if(agent_ask(ask,&c,prompt,n,&result)) {status=1;continue;}
             if(fwrite(response,1,result.len,stdout)!=result.len || fputc('\n',stdout)==EOF || fflush(stdout)) {status=1;break;}
