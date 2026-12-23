@@ -11,6 +11,20 @@ typedef struct {
     agent_session_entry entries[AGENT_SESSION_MESSAGES];
     size_t used, count;
 } agent_session;
+/* Validate complete turn layout before mutating session state. */
+static inline int agent_session_validate(const agent_session *s)
+{
+    if (!s || s->used > AGENT_SESSION_BYTES ||
+        s->count > AGENT_SESSION_MESSAGES || s->count % 2) return -1;
+    size_t end = 0;
+    for (size_t i = 0; i < s->count; ++i) {
+        agent_session_entry e = s->entries[i];
+        if (e.offset != end || e.length > s->used-end ||
+            (!(i%2) && !e.length)) return -1;
+        end += e.length;
+    }
+    return end == s->used ? 0 : -1;
+}
 /* Borrowed message view, valid until the session is modified. */
 static inline int agent_session_get(const agent_session *s, size_t index,
     const char **data, size_t *length)
@@ -27,7 +41,7 @@ static inline int agent_session_get(const agent_session *s, size_t index,
 static inline int agent_session_append(agent_session *s, const char *u, size_t un,
     const char *a, size_t an)
 {
-    if (!s || !u || !a || !un || s->count % 2 || s->count > AGENT_SESSION_MESSAGES-2 ||
+    if (agent_session_validate(s) || !u || !a || !un || s->count % 2 || s->count > AGENT_SESSION_MESSAGES-2 ||
         s->used > AGENT_SESSION_BYTES || un > AGENT_SESSION_BYTES-s->used ||
         an > AGENT_SESSION_BYTES-s->used-un) return -1;
     memcpy(s->bytes+s->used,u,un);
@@ -91,7 +105,7 @@ static inline int agent_session_reserve(agent_session *s, size_t bytes)
 /* Non-destructive preflight; callers choose whether eviction is permitted. */
 static inline int agent_session_can_reserve(const agent_session *s, size_t bytes)
 {
-    if (!s || s->used>AGENT_SESSION_BYTES || s->count>AGENT_SESSION_MESSAGES || s->count%2 || bytes>AGENT_SESSION_BYTES) return -1;
+    if (agent_session_validate(s) || bytes>AGENT_SESSION_BYTES) return -1;
     return s->count<=AGENT_SESSION_MESSAGES-2 && bytes<=AGENT_SESSION_BYTES-s->used;
 }
 /* Calculate complete turns to evict for a future byte reservation. */
