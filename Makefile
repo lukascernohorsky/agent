@@ -4,10 +4,11 @@ PKG_CONFIG ?= pkg-config
 LIBAI ?= ../libai
 LIBAI_INCLUDE ?= $(LIBAI)/src
 LIBAI_ARCHIVE ?= $(LIBAI)/build/libai.a
+LIBAI_FIXTURE ?= $(LIBAI)/tests/http_fixture.tcl
 PREFIX ?= /usr/local
 all: build/agent
 
-build/agent: src/main.c src/agent.c src/agent.h $(LIBAI_ARCHIVE)
+build/agent: src/main.c src/agent.c src/agent.h $(LIBAI_ARCHIVE) Makefile
 	mkdir -p build
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -I"$(LIBAI_INCLUDE)" src/agent.c src/main.c $(LIBAI_ARCHIVE) $(LDFLAGS) `$(PKG_CONFIG) --libs libcurl` -o $@
 
@@ -26,5 +27,5 @@ clean:
 
 TCLSH ?= tclsh
 integration: all check
-	$(TCLSH) $(LIBAI)/tests/http_fixture.tcl $(TCLSH) tests/loopback.tcl ./build/agent
+	$(TCLSH) "$(LIBAI_FIXTURE)" $(TCLSH) tests/loopback.tcl ./build/agent
 .PHONY: integration
