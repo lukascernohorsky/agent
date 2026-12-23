@@ -1,0 +1,95 @@
+# SPDX-License-Identifier: Apache-2.0
+package require Tk 8.6
+if {[llength $argv] != 4} {
+    puts stderr "Usage: wish gui.tcl AGENT PROVIDER URL MODEL"
+    exit 2
+}
+lassign $argv exe provider url model
+set channel ""
+set output ""
+set outputLimit 1048576
+wm title . "Agent"
+text .log -wrap word -state disabled
+ttk::entry .prompt
+ttk::button .send -text Send -command send
+ttk::label .status -text Ready
+grid .log -row 0 -column 0 -columnspan 2 -sticky nsew
+grid .prompt -row 1 -column 0 -sticky ew
+grid .send -row 1 -column 1
+grid .status -row 2 -column 0 -columnspan 2 -sticky w
+grid rowconfigure . 0 -weight 1
+grid columnconfigure . 0 -weight 1
+proc logText {s} {
+    .log configure -state normal
+    .log insert end $s
+    .log configure -state disabled
+    # Bound retained transcript by lines as well as individual responses.
+    if {[lindex [split [.log index end] .] 0] > 2000} {
+        .log configure -state normal
+        .log delete 1.0 end-2000lines
+        .log configure -state disabled
+    }
+    .log see end
+}
+proc send {} {
+    global exe provider url model channel output
+    if {$channel ne ""} return
+    set prompt [.prompt get]
+    if {$prompt eq ""} return
+    if {[string bytelength $prompt] > 1048576} {
+        .status configure -text "Prompt too large"
+        return
+    }
+    if {[catch {open [list | $exe $provider $url $model << $prompt] r} ch]} {
+        .status configure -text "Unable to start agent"
+        return
+    }
+    set channel $ch
+    set output ""
+    fconfigure $ch -blocking 0 -encoding utf-8 -translation lf
+    .prompt delete 0 end
+    .send configure -state disabled
+    .status configure -text Working
+    logText "You: $prompt\n"
+    fileevent $ch readable receive
+}
+proc receive {} {
+    global channel output outputLimit
+    if {[catch {read $channel 4096} chunk]} {
+        finish 1
+        return
+    }
+    if {[string bytelength $output] + [string bytelength $chunk] > $outputLimit} {
+        finish 1
+        return
+    }
+    append output $chunk
+    if {[eof $channel]} {finish 0}
+}
+proc finish {failed} {
+    global channel output
+    fileevent $channel readable {}
+    # On a read failure do not wait synchronously for the child.
+    if {!$failed} {fconfigure $channel -blocking 1}
+    if {[catch {close $channel}]} {set failed 1}
+    set channel ""
+    if {$failed} {
+        .status configure -text "Request failed"
+    } else {
+        logText "Agent: $output\n"
+        .status configure -text Ready
+    }
+    set output ""
+    .send configure -state normal
+}
+proc quit {} {
+    global channel
+    if {$channel ne ""} {
+        .status configure -text "Wait for active request"
+        return
+    }
+    destroy .
+}
+bind .prompt <Return> {send}
+wm protocol . WM_DELETE_WINDOW quit
+focus .prompt
