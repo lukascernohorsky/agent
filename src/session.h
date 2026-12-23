@@ -29,8 +29,7 @@ static inline int agent_session_validate(const agent_session *s)
 static inline int agent_session_get(const agent_session *s, size_t index,
     const char **data, size_t *length)
 {
-    if (!s || !data || !length || s->count > AGENT_SESSION_MESSAGES ||
-        index >= s->count || s->used > AGENT_SESSION_BYTES) return -1;
+    if (!data || !length || agent_session_validate(s) || index >= s->count) return -1;
     agent_session_entry e = s->entries[index];
     if (e.offset > s->used || e.length > s->used-e.offset) return -1;
     *data = s->bytes+e.offset;
@@ -55,8 +54,7 @@ static inline int agent_session_append(agent_session *s, const char *u, size_t u
 /* Drop one complete oldest turn; caller decides when eviction is allowed. */
 static inline int agent_session_drop_oldest(agent_session *s)
 {
-    if (!s || s->count < 2 || s->count > AGENT_SESSION_MESSAGES ||
-        s->count % 2 || s->used > AGENT_SESSION_BYTES) return -1;
+    if (agent_session_validate(s) || s->count < 2) return -1;
     size_t cut = 0;
     for (size_t i=0;i<s->count;i++) {
         agent_session_entry e=s->entries[i];
