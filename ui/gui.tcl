@@ -7,6 +7,7 @@ if {[llength $argv] != 4} {
 lassign $argv exe provider url model
 set channel ""
 set output ""
+set outputLimit 1048576
 wm title . "Agent"
 text .log -wrap word -state disabled
 ttk::entry .prompt
@@ -22,6 +23,12 @@ proc logText {s} {
     .log configure -state normal
     .log insert end $s
     .log configure -state disabled
+    # Bound retained transcript by lines as well as individual responses.
+    if {[lindex [split [.log index end] .] 0] > 2000} {
+        .log configure -state normal
+        .log delete 1.0 end-2000lines
+        .log configure -state disabled
+    }
     .log see end
 }
 proc send {} {
@@ -47,8 +54,12 @@ proc send {} {
     fileevent $ch readable receive
 }
 proc receive {} {
-    global channel output
+    global channel output outputLimit
     if {[catch {read $channel 4096} chunk]} {
+        finish 1
+        return
+    }
+    if {[string bytelength $output] + [string bytelength $chunk] > $outputLimit} {
         finish 1
         return
     }
@@ -58,7 +69,8 @@ proc receive {} {
 proc finish {failed} {
     global channel output
     fileevent $channel readable {}
-    fconfigure $channel -blocking 1
+    # On a read failure do not wait synchronously for the child.
+    if {!$failed} {fconfigure $channel -blocking 1}
     if {[catch {close $channel}]} {set failed 1}
     set channel ""
     if {$failed} {
