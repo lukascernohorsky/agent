@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: Apache-2.0
+package require Tk 8.6
+package require tcltest 2
+namespace import ::tcltest::test
+set root [file dirname [file dirname [file normalize [info script]]]]
+set argv [list [file join $root build agent] ollama http://127.0.0.1:1/api/chat abc]
+source [file join $root ui gui.tcl]
+update
+test agent-gui-1 {Empty prompt does not launch a request} -body {
+    .send invoke
+    list $channel [.status cget -text]
+} -result {{} Ready}
+test agent-gui-2 {Oversize prompt is rejected before launch} -body {
+    .prompt insert 0 [string repeat x 1048577]
+    .send invoke
+    list $channel [.status cget -text]
+} -cleanup {
+    .prompt delete 0 end
+} -result {{} {Prompt too large}}
+test agent-gui-3 {Transcript remains read only} -body {
+    logText "test\n"
+    list [.log get 1.0 end-1c] [.log cget -state]
+} -result [list "test\n" disabled]
+set failed $::tcltest::numTests(Failed)
+::tcltest::cleanupTests
+destroy .
+exit [expr {$failed != 0}]
