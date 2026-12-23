@@ -9,7 +9,11 @@
 #endif
 #include <stdio.h>
 #include <string.h>
-typedef struct {ide_provider provider; const char *model; agent_session *session; int history_incomplete;} client;
+typedef struct {ide_provider provider; const char *model; agent_session *session; int history_incomplete;
+#ifdef AGENT_ENABLE_TOKEN_USAGE
+    libai_token_usage last_usage;
+#endif
+} client;
 static int receive(ide_provider_event e,ide_provider_text t,void *ctx)
 {
     if(e==IDE_PROVIDER_DONE) return 0;
@@ -44,6 +48,7 @@ static int ask(void *ctx,const char *text,size_t n,answer *out)
     ide_provider_result r=ide_provider_execute(&c->provider,&req,receive,out);
 #ifdef AGENT_ENABLE_TOKEN_USAGE
     if(r==IDE_PROVIDER_OK && c->session) {
+        c->last_usage=usage;
         if(usage.known & LIBAI_USAGE_INPUT) fprintf(stderr,"Input tokens: %zu\n",usage.input);
         if(usage.known & LIBAI_USAGE_OUTPUT) fprintf(stderr,"Output tokens: %zu\n",usage.output);
     }
@@ -69,7 +74,7 @@ int main(int argc,char **argv)
     if(ide_http_init()) return 1;
     ide_ollama_config o={NULL,120000,argv[2]};
     ide_llama_config l={NULL,120000,argv[2]};
-    client c={strcmp(argv[1],"ollama")?ide_llama_provider(&l):ide_ollama_provider(&o),argv[3],NULL,0};
+    client c={.provider=strcmp(argv[1],"ollama")?ide_llama_provider(&l):ide_ollama_provider(&o),.model=argv[3]};
     static agent_session session;
     c.session=interactive?&session:NULL;
     answer result={response,0};
@@ -88,7 +93,19 @@ int main(int argc,char **argv)
             if(invalid) {fputs("Invalid input line\n",stderr);status=2;continue;}
             if(n && prompt[n-1]=='\r') --n;
             if(n==5 && !memcmp(prompt,"/quit",5)) break;
-            if(n==6 && !memcmp(prompt,"/clear",6)) {agent_session_clear(&session);c.history_incomplete=0;continue;}
+            if(n==6 && !memcmp(prompt,"/clear",6)) {agent_session_clear(&session);c.history_incomplete=0;
+#ifdef AGENT_ENABLE_TOKEN_USAGE
+                c.last_usage=(libai_token_usage){0};
+#endif
+                continue;}
+#ifdef AGENT_ENABLE_TOKEN_USAGE
+            if(n==6 && !memcmp(prompt,"/usage",6)) {
+                if(c.last_usage.known & LIBAI_USAGE_INPUT) fprintf(stderr,"Last input tokens: %zu\n",c.last_usage.input);
+                if(c.last_usage.known & LIBAI_USAGE_OUTPUT) fprintf(stderr,"Last output tokens: %zu\n",c.last_usage.output);
+                if(!c.last_usage.known) fputs("Token usage unavailable\n",stderr);
+                continue;
+            }
+#endif
             if(n==8 && !memcmp(prompt,"/history",8)) {
                 fprintf(stderr,"History: %zu turns, %zu bytes; free: %zu turns, %zu bytes\n",session.count/2,session.used,(AGENT_SESSION_MESSAGES-session.count)/2,AGENT_SESSION_BYTES-session.used);
                 continue;
