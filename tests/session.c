@@ -1,0 +1,16 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+#include "session.h"
+static agent_session s;
+int main(void)
+{
+    if (agent_session_append(&s,"hi",2,"ok",2)) return 1;
+    if (s.count != 2 || s.used != 4 || memcmp(s.bytes,"hiok",4)) return 2;
+    if (!agent_session_append(&s,"x",AGENT_SESSION_BYTES,"y",1)) return 3;
+    if (s.count != 2 || s.used != 4) return 4;
+    agent_session_clear(&s);
+    if (s.count || s.used || s.bytes[0]) return 5;
+    for (size_t i=0;i<AGENT_SESSION_MESSAGES/2;i++)
+        if (agent_session_append(&s,"x",1,"y",1)) return 6;
+    if (!agent_session_append(&s,"x",1,"y",1)) return 7;
+    return s.count != AGENT_SESSION_MESSAGES;
+}
