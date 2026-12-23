@@ -97,5 +97,15 @@ int main(void)
             length!=1 || (unsigned char)*data!=191-i) return 51;
     }
     if (agent_session_validate(&s)) return 52;
+    for (size_t cap=1;cap<=16;cap++)
+        for (size_t reserve=0;reserve<=cap;reserve++)
+            for (size_t used=0;used<=cap-reserve;used++)
+                for (size_t incoming=0;incoming<=cap+1;incoming++) {
+                    size_t available=cap-reserve-used;
+                    int expected=incoming>cap-reserve?-1:incoming>available?0:1;
+                    reclaim=99;
+                    if (agent_session_token_preflight(cap,used,reserve,incoming,&reclaim)!=expected ||
+                        reclaim!=(expected==0?incoming-available:0)) return 53;
+                }
     return 0;
 }
