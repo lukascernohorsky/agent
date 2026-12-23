@@ -83,5 +83,19 @@ int main(void)
     if (agent_session_validate(&s)) return 46;
     if (agent_session_append(&s,"x",1,"",0) ||
         agent_session_validate(&s)) return 47;
+    agent_session_clear(&s);
+    for (size_t i=0;i<128;i++) {
+        unsigned char u=(unsigned char)(i+1), a=(unsigned char)(255-i);
+        if (agent_session_append(&s,(const char *)&u,1,(const char *)&a,1)) return 48;
+    }
+    for (size_t i=0;i<64;i++)
+        if (agent_session_drop_oldest(&s)) return 49;
+    for (size_t i=0;i<64;i++) {
+        if (agent_session_get(&s,2*i,&data,&length) ||
+            length!=1 || (unsigned char)*data!=i+65) return 50;
+        if (agent_session_get(&s,2*i+1,&data,&length) ||
+            length!=1 || (unsigned char)*data!=191-i) return 51;
+    }
+    if (agent_session_validate(&s)) return 52;
     return 0;
 }
