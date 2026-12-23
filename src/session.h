@@ -116,6 +116,18 @@ static inline int agent_session_plan(const agent_session *s,size_t bytes,size_t 
     *turns=i/2;
     return 0;
 }
+/* Measured input tokens and explicit output reserve, never byte estimates.
+ * Returns 1 if input fits, 0 if compaction is needed, -1 if impossible. */
+static inline int agent_session_token_preflight(size_t capacity,size_t used,size_t reserve,size_t incoming,size_t *reclaim)
+{
+    if (!reclaim) return -1;
+    *reclaim=0;
+    if (!capacity||reserve>capacity||used>capacity-reserve||incoming>capacity-reserve) return -1;
+    size_t remaining=capacity-reserve-used;
+    if (incoming<=remaining) return 1;
+    *reclaim=incoming-remaining;
+    return 0;
+}
 static inline void agent_session_clear(agent_session *s)
 {
     if (s) memset(s,0,sizeof *s);
