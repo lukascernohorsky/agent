@@ -11,7 +11,7 @@
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
-typedef struct {ide_provider provider; const char *model; agent_session *session; int history_incomplete;
+typedef struct {ide_provider provider; const char *model; agent_session *session; int history_incomplete; size_t context_capacity, context_reserve;
 #ifdef AGENT_ENABLE_TOKEN_USAGE
     libai_token_usage last_usage;
 #endif
@@ -53,6 +53,9 @@ static int ask(void *ctx,const char *text,size_t n,answer *out)
         c->last_usage=usage;
         if(usage.known & LIBAI_USAGE_INPUT) fprintf(stderr,"Input tokens: %zu\n",usage.input);
         if(usage.known & LIBAI_USAGE_OUTPUT) fprintf(stderr,"Output tokens: %zu\n",usage.output);
+        if(c->context_capacity && (usage.known & LIBAI_USAGE_INPUT) &&
+           usage.input>=c->context_capacity-c->context_reserve)
+            fputs("Context budget reached; use /trim or /drop before continuing.\n",stderr);
     }
 #endif
     if(r!=IDE_PROVIDER_OK) fprintf(stderr,"%s\n",ide_provider_result_message(r));
@@ -101,7 +104,7 @@ int main(int argc,char **argv)
     if(ide_http_init()) return 1;
     ide_ollama_config o={NULL,120000,argv[2]};
     ide_llama_config l={NULL,120000,argv[2]};
-    client c={.provider=strcmp(argv[1],"ollama")?ide_llama_provider(&l):ide_ollama_provider(&o),.model=argv[3]};
+    client c={.provider=strcmp(argv[1],"ollama")?ide_llama_provider(&l):ide_ollama_provider(&o),.model=argv[3],.context_capacity=context_capacity,.context_reserve=context_reserve};
     static agent_session session;
     c.session=interactive?&session:NULL;
     answer result={response,0};
