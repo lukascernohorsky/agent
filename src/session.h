@@ -88,6 +88,12 @@ static inline int agent_session_reserve(agent_session *s, size_t bytes)
     if (s->count==AGENT_SESSION_MESSAGES && agent_session_drop_oldest(s)) return -1;
     return 0;
 }
+/* Non-destructive preflight; callers choose whether eviction is permitted. */
+static inline int agent_session_can_reserve(const agent_session *s, size_t bytes)
+{
+    if (!s || s->used>AGENT_SESSION_BYTES || s->count>AGENT_SESSION_MESSAGES || s->count%2 || bytes>AGENT_SESSION_BYTES) return -1;
+    return s->count<=AGENT_SESSION_MESSAGES-2 && bytes<=AGENT_SESSION_BYTES-s->used;
+}
 static inline void agent_session_clear(agent_session *s)
 {
     if (s) memset(s,0,sizeof *s);
