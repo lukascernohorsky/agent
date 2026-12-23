@@ -80,6 +80,14 @@ static inline int agent_session_trim(agent_session *s, size_t limit)
     }
     return 0;
 }
+/* Explicitly reserve room for a future complete turn, including message slots. */
+static inline int agent_session_reserve(agent_session *s, size_t bytes)
+{
+    if (!s || bytes>AGENT_SESSION_BYTES) return -1;
+    if (agent_session_trim(s,AGENT_SESSION_BYTES-bytes)) return -1;
+    if (s->count==AGENT_SESSION_MESSAGES && agent_session_drop_oldest(s)) return -1;
+    return 0;
+}
 static inline void agent_session_clear(agent_session *s)
 {
     if (s) memset(s,0,sizeof *s);
