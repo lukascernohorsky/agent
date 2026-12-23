@@ -94,6 +94,28 @@ static inline int agent_session_can_reserve(const agent_session *s, size_t bytes
     if (!s || s->used>AGENT_SESSION_BYTES || s->count>AGENT_SESSION_MESSAGES || s->count%2 || bytes>AGENT_SESSION_BYTES) return -1;
     return s->count<=AGENT_SESSION_MESSAGES-2 && bytes<=AGENT_SESSION_BYTES-s->used;
 }
+/* Calculate complete turns to evict for a future byte reservation. */
+static inline int agent_session_plan(const agent_session *s,size_t bytes,size_t *turns)
+{
+    if (!turns) return -1;
+    *turns=0;
+    if (agent_session_can_reserve(s,bytes)<0) return -1;
+    size_t end=0;
+    for (size_t i=0;i<s->count;i++) {
+        agent_session_entry e=s->entries[i];
+        if (e.offset!=end || e.length>s->used-end || (!(i%2)&&!e.length)) return -1;
+        end+=e.length;
+    }
+    if (end!=s->used) return -1;
+    size_t cut=0,i=0;
+    while (s->used-cut>AGENT_SESSION_BYTES-bytes || s->count-i>AGENT_SESSION_MESSAGES-2) {
+        if (i+2>s->count) return -1;
+        cut=s->entries[i+1].offset+s->entries[i+1].length;
+        i+=2;
+    }
+    *turns=i/2;
+    return 0;
+}
 static inline void agent_session_clear(agent_session *s)
 {
     if (s) memset(s,0,sizeof *s);
