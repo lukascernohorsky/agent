@@ -14,8 +14,10 @@ jobs:
         run: echo runner-ready
       - uses: actions/checkout@v5
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: refs/heads/feature/native-make-install
           persist-credentials: false
+      - name: Record checked-out revision
+        run: git rev-parse HEAD
       - name: Tcl startup
         run: |
           command -v tclsh
