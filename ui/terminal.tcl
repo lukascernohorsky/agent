@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: Apache-2.0
+# Usage: tclsh terminal.tcl AGENT PROVIDER URL MODEL
+if {[llength $argv] != 4} {
+    puts stderr "Usage: tclsh terminal.tcl AGENT PROVIDER URL MODEL"
+    exit 2
+}
+lassign $argv exe provider url model
+proc safeText {s} {
+    regsub -all {[\x00-\x08\x0b-\x1f\x7f-\x9f]} $s {?}
+}
+puts "Agent terminal — /quit to exit"
+while {1} {
+    puts -nonewline "> "
+    flush stdout
+    if {[gets stdin prompt] < 0 || $prompt eq "/quit"} break
+    if {$prompt eq ""} continue
+    if {[string bytelength $prompt] > 1048576 || [string first "\u0000" $prompt] >= 0} {
+        puts stderr "Invalid or oversized prompt"
+        continue
+    }
+    if {[catch {exec -keepnewline -- $exe $provider $url $model << $prompt} reply]} {
+        puts stderr "Request failed"
+    } else {
+        puts [safeText $reply]
+    }
+}
