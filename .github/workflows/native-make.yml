@@ -1,0 +1,21 @@
+name: Native make
+on:
+  push:
+    branches: ['feature/native-make-install']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        make: [make, bmake]
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y build-essential bmake pkg-config libcurl4-openssl-dev tcl
+      - name: Native tests
+        run: |
+          ${{ matrix.make }} check
