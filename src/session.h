@@ -38,6 +38,29 @@ static inline int agent_session_append(agent_session *s, const char *u, size_t u
     s->used += an;
     return 0;
 }
+/* Drop one complete oldest turn; caller decides when eviction is allowed. */
+static inline int agent_session_drop_oldest(agent_session *s)
+{
+    if (!s || s->count < 2 || s->count > AGENT_SESSION_MESSAGES ||
+        s->count % 2 || s->used > AGENT_SESSION_BYTES) return -1;
+    size_t cut = 0;
+    for (size_t i=0;i<s->count;i++) {
+        agent_session_entry e=s->entries[i];
+        if (e.offset != cut || e.length > s->used-cut) return -1;
+        cut += e.length;
+    }
+    if (cut != s->used) return -1;
+    cut=s->entries[1].offset+s->entries[1].length;
+    memmove(s->bytes,s->bytes+cut,s->used-cut);
+    memset(s->bytes+s->used-cut,0,cut);
+    s->used-=cut;
+    s->count-=2;
+    for (size_t i=0;i<s->count;i++) {
+        s->entries[i]=s->entries[i+2];
+        s->entries[i].offset-=cut;
+    }
+    return 0;
+}
 static inline void agent_session_clear(agent_session *s)
 {
     if (s) memset(s,0,sizeof *s);
