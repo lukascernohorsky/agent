@@ -84,6 +84,20 @@ int main(int argc,char **argv)
         }
         if(!context_capacity) {fputs("Invalid AGENT_CONTEXT_TOKENS\n",stderr);return 2;}
     }
+    size_t context_reserve=0;
+    const char *reserve=getenv("AGENT_CONTEXT_RESERVE");
+    if(reserve) {
+        if(!*reserve) {fputs("Invalid AGENT_CONTEXT_RESERVE\n",stderr);return 2;}
+        for(const char *p=reserve;*p;p++) {
+            if(*p<'0'||*p>'9'||context_reserve>(SIZE_MAX-(size_t)(*p-'0'))/10) {
+                fputs("Invalid AGENT_CONTEXT_RESERVE\n",stderr);return 2;
+            }
+            context_reserve=context_reserve*10+(size_t)(*p-'0');
+        }
+        if(!context_capacity || context_reserve>=context_capacity) {
+            fputs("Context reserve requires a larger configured capacity\n",stderr);return 2;
+        }
+    }
     if(ide_http_init()) return 1;
     ide_ollama_config o={NULL,120000,argv[2]};
     ide_llama_config l={NULL,120000,argv[2]};
@@ -137,6 +151,7 @@ int main(int argc,char **argv)
                 fprintf(stderr,"History storage: %zu/%zu bytes\n",session.used,(size_t)AGENT_SESSION_BYTES);
                 if(context_capacity) fprintf(stderr,"Configured context capacity: %zu tokens (not verified)\n",context_capacity);
                 else fputs("Model context capacity: unknown\n",stderr);
+                if(context_capacity) fprintf(stderr,"Reserved output: %zu tokens; input budget: %zu tokens\n",context_reserve,context_capacity-context_reserve);
 #ifdef AGENT_ENABLE_TOKEN_USAGE
                 if(c.last_usage.known & LIBAI_USAGE_INPUT)
                     fprintf(stderr,"Last measured input: %zu tokens\n",c.last_usage.input);
