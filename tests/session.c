@@ -43,5 +43,20 @@ int main(void)
     if (agent_session_token_preflight(32768,26000,4096,2672,&reclaim)!=1 || reclaim) return 29;
     if (agent_session_token_preflight(32768,26000,4096,3000,&reclaim)!=0 || reclaim!=328) return 30;
     if (agent_session_token_preflight(32768,26000,4096,30000,&reclaim)!=-1) return 31;
+    agent_session_clear(&s);
+    for (size_t i=0;i<10000;i++) {
+        char user=(char)(i%127+1);
+        if (agent_session_append(&s,&user,1,"a\0b",3)) return 32;
+        if (agent_session_get(&s,1,&data,&length) || length!=3 || memcmp(data,"a\0b",3)) return 33;
+        if (agent_session_drop_oldest(&s) || s.used || s.count) return 34;
+    }
+    for (size_t i=0;i<64;i++)
+        if (agent_session_append(&s,"abc",3,"def",3)) return 35;
+    for (size_t i=0;i<64;i++) {
+        size_t requested=AGENT_SESSION_BYTES-s.used+1;
+        if (agent_session_plan(&s,requested,&turns) || turns!=1) return 36;
+        if (agent_session_reserve(&s,requested)) return 37;
+        if (s.count!=2*(63-i) || s.used!=6*(63-i)) return 38;
+    }
     return 0;
 }
