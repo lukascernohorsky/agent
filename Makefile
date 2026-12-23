@@ -13,6 +13,8 @@ check:
 	mkdir -p build
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -Isrc tests/core.c src/agent.c -o build/core
 	./build/core
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -Isrc tests/session.c -o build/session
+	./build/session
 
 install: all
 	mkdir -p $(DESTDIR)$(PREFIX)/bin
