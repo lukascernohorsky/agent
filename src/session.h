@@ -27,7 +27,7 @@ static inline int agent_session_get(const agent_session *s, size_t index,
 static inline int agent_session_append(agent_session *s, const char *u, size_t un,
     const char *a, size_t an)
 {
-    if (!s || !u || !a || !un || s->count > AGENT_SESSION_MESSAGES-2 ||
+    if (!s || !u || !a || !un || s->count % 2 || s->count > AGENT_SESSION_MESSAGES-2 ||
         s->used > AGENT_SESSION_BYTES || un > AGENT_SESSION_BYTES-s->used ||
         an > AGENT_SESSION_BYTES-s->used-un) return -1;
     memcpy(s->bytes+s->used,u,un);
@@ -59,6 +59,7 @@ static inline int agent_session_drop_oldest(agent_session *s)
         s->entries[i]=s->entries[i+2];
         s->entries[i].offset-=cut;
     }
+    memset(s->entries+s->count,0,2*sizeof s->entries[0]);
     return 0;
 }
 static inline void agent_session_clear(agent_session *s)
