@@ -1,11 +1,12 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "agent.h"
+#include "session.h"
 #include "http.h"
 #include "llama_provider.h"
 #include "ollama_tags.h"
 #include <stdio.h>
 #include <string.h>
-typedef struct {ide_provider provider; const char *model;} client;
+typedef struct {ide_provider provider; const char *model; agent_session *session;} client;
 static int receive(ide_provider_event e,ide_provider_text t,void *ctx)
 {
     if(e==IDE_PROVIDER_DONE) return 0;
@@ -14,11 +15,25 @@ static int receive(ide_provider_event e,ide_provider_text t,void *ctx)
 static int ask(void *ctx,const char *text,size_t n,answer *out)
 {
     client *c=ctx;
-    ide_provider_message msg={IDE_PROVIDER_USER,{text,n}};
+    ide_provider_message msgs[AGENT_SESSION_MESSAGES+1];
+    size_t count=0;
+    if(c->session) {
+        for(size_t i=0;i<c->session->count;i++) {
+            const char *data; size_t len;
+            if(agent_session_get(c->session,i,&data,&len)) return 1;
+            msgs[count++]=(ide_provider_message){i%2?IDE_PROVIDER_ASSISTANT:IDE_PROVIDER_USER,{data,len}};
+        }
+    }
+    msgs[count++]=(ide_provider_message){IDE_PROVIDER_USER,{text,n}};
     ide_provider_request req={.operation=IDE_PROVIDER_CHAT,
-        .model={c->model,strlen(c->model)},.messages=&msg,.count=1};
+        .model={c->model,strlen(c->model)},.messages=msgs,.count=count};
     ide_provider_result r=ide_provider_execute(&c->provider,&req,receive,out);
     if(r!=IDE_PROVIDER_OK) fprintf(stderr,"%s\n",ide_provider_result_message(r));
+    if(r==IDE_PROVIDER_OK && c->session &&
+       agent_session_append(c->session,text,n,out->data,out->len)) {
+        fputs("History full; use /clear to reset\\n",stderr);
+        return 1;
+    }
     return r!=IDE_PROVIDER_OK;
 }
 int main(int argc,char **argv)
@@ -34,7 +49,9 @@ int main(int argc,char **argv)
     if(ide_http_init()) return 1;
     ide_ollama_config o={NULL,120000,argv[2]};
     ide_llama_config l={NULL,120000,argv[2]};
-    client c={strcmp(argv[1],"ollama")?ide_llama_provider(&l):ide_ollama_provider(&o),argv[3]};
+    client c={strcmp(argv[1],"ollama")?ide_llama_provider(&l):ide_ollama_provider(&o),argv[3],NULL};
+    static agent_session session;
+    c.session=interactive?&session:NULL;
     answer result={response,0};
     int status=0;
     if(interactive) {
@@ -51,6 +68,7 @@ int main(int argc,char **argv)
             if(invalid) {fputs("Invalid input line\n",stderr);status=2;continue;}
             if(n && prompt[n-1]=='\r') --n;
             if(n==5 && !memcmp(prompt,"/quit",5)) break;
+            if(n==6 && !memcmp(prompt,"/clear",6)) {agent_session_clear(&session);continue;}
             if(!n) continue;
             if(agent_ask(ask,&c,prompt,n,&result)) {status=1;continue;}
             if(fwrite(response,1,result.len,stdout)!=result.len || fputc('\n',stdout)==EOF || fflush(stdout)) {status=1;break;}
