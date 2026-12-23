@@ -20,5 +20,15 @@ int main(void)
     CHECK(agent_ask(mock,&calls,"a",AGENT_LIMIT+1,&a) && calls==2);
     a.len=AGENT_LIMIT;
     CHECK(agent_append(&a,"x",1));
+    a.len=AGENT_LIMIT-1;
+    CHECK(!agent_append(&a,"z",1) && a.len==AGENT_LIMIT);
+    CHECK(buffer[AGENT_LIMIT-1]=='z');
+    CHECK(agent_append(&a,"x",1) && a.len==AGENT_LIMIT);
+    CHECK(!agent_append(&a,NULL,0) && a.len==AGENT_LIMIT);
+    CHECK(agent_append(&a,NULL,1) && a.len==AGENT_LIMIT);
+    CHECK(agent_ask(NULL,NULL,"hi",2,&a) && a.len==0);
+    calls=0;
+    CHECK(!agent_ask(mock,&calls,"ok",2,&a) && a.len==2);
+    CHECK(!memcmp(buffer,"ok",2));
     return 0;
 }
