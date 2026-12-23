@@ -41,3 +41,12 @@ foreach {provider endpoint} {ollama /api/chat llama /llama-chat} {
         error "NUL input was not rejected: $provider"
     }
 }
+
+# Exercise the standalone Tcl terminal frontend using the same loopback fixture.
+set terminal [file join [file dirname [file dirname [file normalize [info script]]]] ui terminal.tcl]
+foreach {provider endpoint} {ollama /api/chat llama /llama-chat} {
+    set reply [exec -keepnewline -- [info nameofexecutable] $terminal $exe $provider $base$endpoint abc << "\nhi\nhi\n/quit\nignored\n"]
+    if {[regexp -all {a\?b} $reply] != 2 || [string first "\x00" $reply] >= 0} {
+        error "Terminal output sanitization or repeated input failed: $provider"
+    }
+}
