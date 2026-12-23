@@ -8,6 +8,8 @@
 #include "token_usage.h"
 #endif
 #include <stdio.h>
+#include <stdlib.h>
+#include <stdint.h>
 #include <string.h>
 typedef struct {ide_provider provider; const char *model; agent_session *session; int history_incomplete;
 #ifdef AGENT_ENABLE_TOKEN_USAGE
@@ -71,6 +73,17 @@ int main(int argc,char **argv)
         fputs("Usage: agent ollama|llama FULL_CHAT_URL MODEL [--interactive] < prompt.txt\n",stderr);
         return 2;
     }
+    size_t context_capacity=0;
+    const char *configured=getenv("AGENT_CONTEXT_TOKENS");
+    if(configured) {
+        for(const char *p=configured;*p;p++) {
+            if(*p<'0'||*p>'9'||context_capacity>(SIZE_MAX-(size_t)(*p-'0'))/10) {
+                fputs("Invalid AGENT_CONTEXT_TOKENS\n",stderr);return 2;
+            }
+            context_capacity=context_capacity*10+(size_t)(*p-'0');
+        }
+        if(!context_capacity) {fputs("Invalid AGENT_CONTEXT_TOKENS\n",stderr);return 2;}
+    }
     if(ide_http_init()) return 1;
     ide_ollama_config o={NULL,120000,argv[2]};
     ide_llama_config l={NULL,120000,argv[2]};
@@ -122,7 +135,8 @@ int main(int argc,char **argv)
 #endif
             if(n==8 && !memcmp(prompt,"/context",8)) {
                 fprintf(stderr,"History storage: %zu/%zu bytes\n",session.used,(size_t)AGENT_SESSION_BYTES);
-                fputs("Model context capacity: unknown\n",stderr);
+                if(context_capacity) fprintf(stderr,"Configured context capacity: %zu tokens (not verified)\n",context_capacity);
+                else fputs("Model context capacity: unknown\n",stderr);
 #ifdef AGENT_ENABLE_TOKEN_USAGE
                 if(c.last_usage.known & LIBAI_USAGE_INPUT)
                     fprintf(stderr,"Last measured input: %zu tokens\n",c.last_usage.input);
