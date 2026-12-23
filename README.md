@@ -26,7 +26,13 @@ CI runs make check against an injected backend without cross-repo credentials.
 make integration builds the CLI and tests both protocols on loopback.
 Linux local checks passed. Live model, BSD and Windows verification pending.
 
-Next steps are A04 interactive CLI, A05 TUI, A06 optional Tk GUI,
+The optional final argument `--interactive` enables line-oriented input.
+Each nonempty line is a separate request, with no conversation history.
+Prompts go to stderr; replies go to stdout followed by a newline.
+Use `/quit` or EOF to exit. Invalid lines and failed requests are reported
+without ending the session; an error produces a nonzero final exit status.
+
+Next steps are A05 TUI, A06 optional Tk GUI,
 A07–A08 context and sessions, A09–A11 permissions and reviewed tools,
 A12–A15 VCS, MCP, ACP and optional IDE integration, A16–A20 remote
 sessions, service mode, delegation, adapters and packaging.

@@ -5,3 +5,11 @@ set reply [exec -keepnewline -- $exe ollama $base/api/chat abc << hi]
 if {$reply ne "a\x00b"} {error "Unexpected Ollama reply"}
 set reply [exec -keepnewline -- $exe llama $base/llama-chat abc << hi]
 if {$reply ne "a\x00b"} {error "Unexpected llama-server reply"}
+foreach {provider endpoint} {ollama /api/chat llama /llama-chat} {
+    set reply [exec -keepnewline -- $exe $provider $base$endpoint abc --interactive << "hi\n\nhi\n/quit\nignored\n" 2>@ stderr]
+    if {$reply ne "a\x00b\na\x00b\n"} {error "Unexpected interactive reply: $provider"}
+    set reply [exec -keepnewline -- $exe $provider $base$endpoint abc --interactive << "hi" 2>@ stderr]
+    if {$reply ne "a\x00b\n"} {error "Unexpected EOF reply: $provider"}
+    set reply [exec -keepnewline -- $exe $provider $base$endpoint abc --interactive << "/quit\n" 2>@ stderr]
+    if {$reply ne ""} {error "Quit produced output: $provider"}
+}
