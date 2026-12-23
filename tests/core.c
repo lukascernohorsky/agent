@@ -8,6 +8,16 @@ static int mock(void *ctx,const char *s,size_t n,answer *a)
     ++*calls;
     return agent_append(a,s,n) || *calls>1;
 }
+static int oversized(void *ctx,const char *s,size_t n,answer *a)
+{
+    (void)ctx; (void)s; (void)n;
+    a->len=AGENT_LIMIT+1u;
+    CHECK(agent_ask(oversized,NULL,"hi",2,&a) && a.len==0);
+    calls=0;
+    CHECK(!agent_ask(mock,&calls,"again",5,&a) && a.len==5);
+    CHECK(!memcmp(buffer,"again",5));
+    return 0;
+}
 int main(void)
 {
     static char buffer[AGENT_LIMIT];
