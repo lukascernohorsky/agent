@@ -16,5 +16,9 @@ int main(void)
     for (size_t i=0;i<AGENT_SESSION_MESSAGES/2;i++)
         if (agent_session_append(&s,"x",1,"y",1)) return 6;
     if (!agent_session_append(&s,"x",1,"y",1)) return 7;
-    return s.count != AGENT_SESSION_MESSAGES;
+    if (s.count != AGENT_SESSION_MESSAGES) return 10;
+    if (agent_session_drop_oldest(&s) || s.count != AGENT_SESSION_MESSAGES-2) return 11;
+    if (agent_session_get(&s,1,&data,&length) || length != 1 || *data != 'y') return 12;
+    if (agent_session_append(&s,"a",1,"b",1)) return 13;
+    return 0;
 }
