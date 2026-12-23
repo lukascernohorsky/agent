@@ -16,6 +16,5 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y build-essential bmake pkg-config libcurl4-openssl-dev tcl
-      - name: Native tests
-        run: |
-          ${{ matrix.make }} check
+      - name: Run portable CI
+        run: tclsh ci/run.tcl --make=${{ matrix.make }}
