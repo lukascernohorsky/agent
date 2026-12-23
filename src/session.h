@@ -1,0 +1,68 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+#ifndef AGENT_SESSION_H
+#define AGENT_SESSION_H
+#include <stddef.h>
+#include <string.h>
+#define AGENT_SESSION_BYTES 1048576u
+#define AGENT_SESSION_MESSAGES 256u
+typedef struct { size_t offset, length; } agent_session_entry;
+typedef struct {
+    char bytes[AGENT_SESSION_BYTES];
+    agent_session_entry entries[AGENT_SESSION_MESSAGES];
+    size_t used, count;
+} agent_session;
+/* Borrowed message view, valid until the session is modified. */
+static inline int agent_session_get(const agent_session *s, size_t index,
+    const char **data, size_t *length)
+{
+    if (!s || !data || !length || s->count > AGENT_SESSION_MESSAGES ||
+        index >= s->count || s->used > AGENT_SESSION_BYTES) return -1;
+    agent_session_entry e = s->entries[index];
+    if (e.offset > s->used || e.length > s->used-e.offset) return -1;
+    *data = s->bytes+e.offset;
+    *length = e.length;
+    return 0;
+}
+/* Append a complete user/assistant pair atomically. No implicit eviction. */
+static inline int agent_session_append(agent_session *s, const char *u, size_t un,
+    const char *a, size_t an)
+{
+    if (!s || !u || !a || !un || s->count > AGENT_SESSION_MESSAGES-2 ||
+        s->used > AGENT_SESSION_BYTES || un > AGENT_SESSION_BYTES-s->used ||
+        an > AGENT_SESSION_BYTES-s->used-un) return -1;
+    memcpy(s->bytes+s->used,u,un);
+    s->entries[s->count++] = (agent_session_entry){s->used,un};
+    s->used += un;
+    memcpy(s->bytes+s->used,a,an);
+    s->entries[s->count++] = (agent_session_entry){s->used,an};
+    s->used += an;
+    return 0;
+}
+/* Drop one complete oldest turn; caller decides when eviction is allowed. */
+static inline int agent_session_drop_oldest(agent_session *s)
+{
+    if (!s || s->count < 2 || s->count > AGENT_SESSION_MESSAGES ||
+        s->count % 2 || s->used > AGENT_SESSION_BYTES) return -1;
+    size_t cut = 0;
+    for (size_t i=0;i<s->count;i++) {
+        agent_session_entry e=s->entries[i];
+        if (e.offset != cut || e.length > s->used-cut) return -1;
+        cut += e.length;
+    }
+    if (cut != s->used) return -1;
+    cut=s->entries[1].offset+s->entries[1].length;
+    memmove(s->bytes,s->bytes+cut,s->used-cut);
+    memset(s->bytes+s->used-cut,0,cut);
+    s->used-=cut;
+    s->count-=2;
+    for (size_t i=0;i<s->count;i++) {
+        s->entries[i]=s->entries[i+2];
+        s->entries[i].offset-=cut;
+    }
+    return 0;
+}
+static inline void agent_session_clear(agent_session *s)
+{
+    if (s) memset(s,0,sizeof *s);
+}
+#endif
