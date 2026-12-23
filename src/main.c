@@ -18,6 +18,12 @@ static int ask(void *ctx,const char *text,size_t n,answer *out)
     ide_provider_message msgs[AGENT_SESSION_MESSAGES+1];
     size_t count=0;
     if(c->session) {
+        if(c->session->count > AGENT_SESSION_MESSAGES-2 ||
+           c->session->used > AGENT_SESSION_BYTES ||
+           n >= AGENT_SESSION_BYTES-c->session->used) {
+            fputs("History full; use /clear to reset\n",stderr);
+            return 1;
+        }
         for(size_t i=0;i<c->session->count;i++) {
             const char *data; size_t len;
             if(agent_session_get(c->session,i,&data,&len)) return 1;
@@ -31,8 +37,7 @@ static int ask(void *ctx,const char *text,size_t n,answer *out)
     if(r!=IDE_PROVIDER_OK) fprintf(stderr,"%s\n",ide_provider_result_message(r));
     if(r==IDE_PROVIDER_OK && c->session &&
        agent_session_append(c->session,text,n,out->data,out->len)) {
-        fputs("History full; use /clear to reset\\n",stderr);
-        return 1;
+        fputs("Response not saved: history full; use /clear to reset\n",stderr);
     }
     return r!=IDE_PROVIDER_OK;
 }
