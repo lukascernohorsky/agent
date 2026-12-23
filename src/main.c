@@ -93,6 +93,20 @@ int main(int argc,char **argv)
             if(invalid) {fputs("Invalid input line\n",stderr);status=2;continue;}
             if(n && prompt[n-1]=='\r') --n;
             if(n==5 && !memcmp(prompt,"/quit",5)) break;
+            if(n==5 && !memcmp(prompt,"/help",5)) {
+                fputs("/help /history /drop /clear /quit",stderr);
+#ifdef AGENT_ENABLE_TOKEN_USAGE
+                fputs(" /usage",stderr);
+#endif
+                fputc('\n',stderr);
+                continue;
+            }
+#ifndef AGENT_ENABLE_TOKEN_USAGE
+            if(n==6 && !memcmp(prompt,"/usage",6)) {
+                fputs("Token usage support not compiled in\n",stderr);
+                continue;
+            }
+#endif
             if(n==6 && !memcmp(prompt,"/clear",6)) {agent_session_clear(&session);c.history_incomplete=0;
 #ifdef AGENT_ENABLE_TOKEN_USAGE
                 c.last_usage=(libai_token_usage){0};
