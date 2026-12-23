@@ -20,5 +20,11 @@ int main(void)
     if (agent_session_drop_oldest(&s) || s.count != AGENT_SESSION_MESSAGES-2) return 11;
     if (agent_session_get(&s,1,&data,&length) || length != 1 || *data != 'y') return 12;
     if (agent_session_append(&s,"a",1,"b",1)) return 13;
+    if (agent_session_trim(&s,2) || s.count!=2 || s.used!=2 || memcmp(s.bytes,"ab",2)) return 14;
+    if (agent_session_trim(&s,1) || s.count || s.used) return 15;
+    if (agent_session_append(&s,"x",1,"y",1)) return 16;
+    s.entries[1].offset=0;
+    if (!agent_session_trim(&s,2) || s.count!=2 || s.used!=2) return 17;
+    agent_session_clear(&s);
     return 0;
 }
