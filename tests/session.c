@@ -26,5 +26,10 @@ int main(void)
     s.entries[1].offset=0;
     if (!agent_session_trim(&s,2) || s.count!=2 || s.used!=2) return 17;
     agent_session_clear(&s);
+    for (size_t i=0;i<AGENT_SESSION_MESSAGES/2;i++)
+        if (agent_session_append(&s,"x",1,"y",1)) return 18;
+    if (agent_session_reserve(&s,2) || s.count!=AGENT_SESSION_MESSAGES-2) return 19;
+    if (agent_session_reserve(&s,AGENT_SESSION_BYTES+1u)!=-1) return 20;
+    if (agent_session_reserve(&s,AGENT_SESSION_BYTES) || s.count || s.used) return 21;
     return 0;
 }
