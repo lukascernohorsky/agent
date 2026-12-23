@@ -39,5 +39,9 @@ int main(void)
     if (agent_session_plan(&s,AGENT_SESSION_BYTES,&turns) || turns!=1 || s.used!=2) return 26;
     if (agent_session_plan(&s,1,&turns) || turns!=0) return 27;
     if (agent_session_plan(&s,AGENT_SESSION_BYTES+1u,&turns)!=-1) return 28;
+    size_t reclaim=0;
+    if (agent_session_token_preflight(32768,26000,4096,2672,&reclaim)!=1 || reclaim) return 29;
+    if (agent_session_token_preflight(32768,26000,4096,3000,&reclaim)!=0 || reclaim!=328) return 30;
+    if (agent_session_token_preflight(32768,26000,4096,30000,&reclaim)!=-1) return 31;
     return 0;
 }
