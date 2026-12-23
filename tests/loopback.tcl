@@ -50,3 +50,24 @@ foreach {provider endpoint} {ollama /api/chat llama /llama-chat} {
         error "Terminal output sanitization or repeated input failed: $provider"
     }
 }
+
+# Capture diagnostics independently of the binary response.
+set channel [file tempfile diagnostic]
+try {
+    foreach {provider endpoint} {ollama /api/chat llama /llama-chat} {
+        foreach input [list {} "\n\n" "/quit\nignored\n"] {
+            set reply [exec -keepnewline -- $exe $provider $base$endpoint abc --interactive << $input 2>@ $channel]
+            if {$reply ne {}} {error "Empty session produced stdout: $provider"}
+        }
+        set reply [exec -keepnewline -- $exe $provider $base$endpoint abc --interactive << "hi\n" 2>@ $channel]
+        if {$reply ne "a\x00b\n"} {error "EOF after newline failed: $provider"}
+        set reply [exec -keepnewline -- $exe $provider $base$endpoint abc --interactive << "hi\n/quit\nhi\n" 2>@ $channel]
+        if {$reply ne "a\x00b\n"} {error "Input after quit was processed: $provider"}
+    }
+    flush $channel
+    seek $channel 0
+    if {[read $channel] eq {}} {error "Interactive diagnostics missing from stderr"}
+} finally {
+    close $channel
+    file delete -force -- $diagnostic
+}
