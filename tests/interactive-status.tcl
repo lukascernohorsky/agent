@@ -104,3 +104,24 @@ if {$supportsLlama} {
 }
 unset ::env(AGENT_LLAMA_MAX_TOKENS)
 puts "PASS: local opt-in llama generation configuration and validation"
+
+foreach provider {ollama llama} {
+    set channel [file tempfile diagnostic]
+    try {
+        set reply [exec -keepnewline -- $exe $provider http://127.0.0.1:1/api/chat local-demo --interactive << "/trim-preview 0\n/trim-preview\t10\n/trim-preview\n/trim-preview abc\n/history\n/help\n/quit\n" 2>@ $channel]
+        if {$reply ne {}} {error "Trim preview produced stdout"}
+        flush $channel
+        seek $channel 0
+        set report [read $channel]
+        if {[regexp -all {History trim preview: 0 turns would be removed, 0 bytes would remain \(unchanged\)} $report] != 2 ||
+            [regexp -all {Invalid history byte limit} $report] != 2 ||
+            [string first {History: 0 turns, 0 bytes} $report] < 0 ||
+            [string first {/trim-preview BYTES} $report] < 0} {
+            error "Unexpected trim preview report"
+        }
+    } finally {
+        close $channel
+        file delete -force -- $diagnostic
+    }
+}
+puts "PASS: local history trim preview"

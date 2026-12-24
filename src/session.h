@@ -74,6 +74,21 @@ static inline int agent_session_drop_oldest(agent_session *s)
     memset(s->entries+s->count,0,2*sizeof s->entries[0]);
     return 0;
 }
+/* Predict explicit byte-budget trimming without mutating history. */
+static inline int agent_session_trim_preview(const agent_session *s,size_t limit,
+    size_t *turns,size_t *retained)
+{
+    if (!turns || !retained || agent_session_validate(s) || limit>AGENT_SESSION_BYTES)
+        return -1;
+    size_t cut=0,i=0;
+    while (s->used-cut>limit) {
+        cut=s->entries[i+1].offset+s->entries[i+1].length;
+        i+=2;
+    }
+    *turns=i/2;
+    *retained=s->used-cut;
+    return 0;
+}
 /* Explicit byte-budget eviction; never split a conversation turn. */
 static inline int agent_session_trim(agent_session *s, size_t limit)
 {

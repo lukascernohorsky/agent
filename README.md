@@ -50,6 +50,8 @@ wrong-provider and unsupported-build requests are rejected.
 `/help` lists the local commands; `/history`, `/context`, `/drop`,
 `/undo`, `/trim BYTES` and `/clear` inspect or manage the in-memory history. `/undo` removes the latest complete turn.
 The trim byte limit accepts spaces or tabs around its decimal argument.
+`/trim-preview BYTES` predicts the same complete-turn removal and remaining
+storage without changing the conversation or contacting a provider.
 `--help` and `--version` do not require provider arguments or send a request.
 
 Next steps are A05 TUI, A06 optional Tk GUI,

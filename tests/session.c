@@ -202,5 +202,26 @@ int main(void)
         agent_session_turn(&s,16,&u,&un,&a,&an) ||
         un!=4 || an!=4 || memcmp(u,"next",4) ||
         memcmp(a,"done",4) || agent_session_validate(&s)) return 85;
+    agent_session_clear(&s);
+    if (agent_session_append(&s,"one",3,"",0) ||
+        agent_session_append(&s,"two",3,"answer",6) ||
+        agent_session_append(&s,"three",5,"ok",2)) return 86;
+    static agent_session preview_copy;
+    memcpy(&snapshot,&s,sizeof s);
+    for (size_t budget=0;budget<=19;budget++) {
+        size_t removed=99,retained=99;
+        if (agent_session_trim_preview(&s,budget,&removed,&retained) ||
+            memcmp(&snapshot,&s,sizeof s)) return 87;
+        memcpy(&preview_copy,&s,sizeof s);
+        if (agent_session_trim(&preview_copy,budget) ||
+            removed!=(s.count-preview_copy.count)/2 ||
+            retained!=preview_copy.used || agent_session_validate(&preview_copy)) return 88;
+    }
+    size_t removed=99,retained=99;
+    if (agent_session_trim_preview(&s,AGENT_SESSION_BYTES+1u,&removed,&retained)!=-1 ||
+        removed!=99 || retained!=99 || memcmp(&snapshot,&s,sizeof s)) return 89;
+    if (agent_session_trim_preview(NULL,0,&removed,&retained)!=-1 ||
+        agent_session_trim_preview(&s,0,NULL,&retained)!=-1 ||
+        agent_session_trim_preview(&s,0,&removed,NULL)!=-1) return 90;
     return 0;
 }
