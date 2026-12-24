@@ -1,10 +1,14 @@
 # SPDX-License-Identifier: Apache-2.0
 # Usage: tclsh terminal.tcl AGENT PROVIDER URL MODEL
-source [file join [file dirname [info script]] text.tcl]
+if {$argv eq {--help}} {
+    puts "Usage: tclsh terminal.tcl AGENT PROVIDER URL MODEL"
+    exit 0
+}
 if {[llength $argv] != 4} {
     puts stderr "Usage: tclsh terminal.tcl AGENT PROVIDER URL MODEL"
     exit 2
 }
+source [file join [file dirname [info script]] text.tcl]
 lassign $argv exe provider url model
 proc safeText {s} {
     regsub -all {[\x00-\x08\x0b-\x1f\x7f-\x9f]} $s {?}

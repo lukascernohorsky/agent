@@ -69,6 +69,22 @@ test terminal-error-precedence {Invalid input remains distinct after child failu
     lindex [terminal_run "[string repeat x 1048577]\nfail\n/quit\n"] 0
 } -result 2
 ::tcltest::removeFile terminal-mock.tcl
+# Use tclsh deliberately: --help and malformed arguments need no Tk display.
+foreach {name launch} {gui wish terminal tclsh} {
+    test frontend-help-$name {Help succeeds before loading any GUI or agent} -body {
+        exec -- [info nameofexecutable] [file join $root ui $name.tcl] --help
+    } -result "Usage: $launch $name.tcl AGENT PROVIDER URL MODEL"
+    test frontend-argc-$name {Missing and excess arguments both report usage and exit 2} -body {
+        set outcomes {}
+        foreach args [list {} {one two three four five}] {
+            set code [catch {exec -- [info nameofexecutable] [file join $root ui $name.tcl] {*}$args 2>@1} out opts]
+            lappend outcomes [expr {$code && [lindex [dict get $opts -errorcode] 0] eq "CHILDSTATUS" &&
+                [lindex [dict get $opts -errorcode] 2] == 2 &&
+                [string first "Usage: $launch $name.tcl" $out] == 0}]
+        }
+        set outcomes
+    } -result {1 1}
+}
 set failed $::tcltest::numTests(Failed)
 ::tcltest::cleanupTests
 exit [expr {$failed != 0}]

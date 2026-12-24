@@ -1,10 +1,14 @@
 # SPDX-License-Identifier: Apache-2.0
-package require Tk 8.6 9
-source [file join [file dirname [info script]] text.tcl]
+if {$argv eq {--help}} {
+    puts "Usage: wish gui.tcl AGENT PROVIDER URL MODEL"
+    exit 0
+}
 if {[llength $argv] != 4} {
     puts stderr "Usage: wish gui.tcl AGENT PROVIDER URL MODEL"
     exit 2
 }
+package require Tk 8.6 9
+source [file join [file dirname [info script]] text.tcl]
 lassign $argv exe provider url model
 set channel ""
 set output ""
