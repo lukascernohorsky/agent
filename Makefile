@@ -21,7 +21,8 @@ check:
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -Isrc tests/session.c -o build/session
 	./build/session
 
-install: all
+install:
+	$(MAKE) all DESTDIR=
 	mkdir -p "$(DESTDIR)$(PREFIX)/bin"
 	cp build/agent "$(DESTDIR)$(PREFIX)/bin"/
 
