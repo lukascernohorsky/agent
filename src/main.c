@@ -166,13 +166,18 @@ int main(int argc,char **argv)
             }
 #endif
             if((n==5 && !memcmp(prompt,"/trim",5)) ||
-               (n>=6 && !memcmp(prompt,"/trim ",6))) {
-                size_t limit=0;
-                int valid=n>6;
-                for(size_t i=6;i<n && valid;i++) {
-                    if(prompt[i]<'0'||prompt[i]>'9'||limit>(SIZE_MAX-(size_t)(prompt[i]-'0'))/10) valid=0;
-                    else limit=limit*10+(size_t)(prompt[i]-'0');
+               (n>5 && !memcmp(prompt,"/trim",5) && (prompt[5]==' ' || prompt[5]=='\t'))) {
+                size_t limit=0, i=5;
+                while(i<n && (prompt[i]==' ' || prompt[i]=='\t')) ++i;
+                size_t start=i;
+                int valid=1;
+                while(i<n && prompt[i]>='0' && prompt[i]<='9') {
+                    if(limit>(SIZE_MAX-(size_t)(prompt[i]-'0'))/10) {valid=0;break;}
+                    limit=limit*10+(size_t)(prompt[i++]-'0');
                 }
+                if(i==start) valid=0;
+                while(i<n && (prompt[i]==' ' || prompt[i]=='\t')) ++i;
+                if(i!=n) valid=0;
                 if(!valid || limit>AGENT_SESSION_BYTES) fputs("Invalid history byte limit\n",stderr);
                 else if(agent_session_trim(&session,limit)) fputs("History trim failed\n",stderr);
                 else fprintf(stderr,"History retained: %zu bytes, %zu turns\n",session.used,session.count/2);
