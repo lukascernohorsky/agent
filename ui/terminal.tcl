@@ -10,6 +10,7 @@ proc safeText {s} {
     regsub -all {[\x00-\x08\x0b-\x1f\x7f-\x9f]} $s {?}
 }
 puts "Agent terminal — /quit to exit"
+set status 0
 while {1} {
     puts -nonewline "> "
     flush stdout
@@ -17,11 +18,15 @@ while {1} {
     if {$prompt eq ""} continue
     if {[::agent::utf8Bytes $prompt] > 1048576 || [string first "\u0000" $prompt] >= 0} {
         puts stderr "Invalid or oversized prompt"
+        set status 2
         continue
     }
     if {[catch {exec -keepnewline -- $exe $provider $url $model << $prompt} reply]} {
         puts stderr "Request failed"
+        if {$status == 0} {set status 1}
     } else {
         puts [safeText $reply]
     }
 }
+
+exit $status

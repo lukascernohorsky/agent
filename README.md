@@ -36,3 +36,10 @@ Next steps are A05 TUI, A06 optional Tk GUI,
 A07–A08 context and sessions, A09–A11 permissions and reviewed tools,
 A12–A15 VCS, MCP, ACP and optional IDE integration, A16–A20 remote
 sessions, service mode, delegation, adapters and packaging.
+
+### Terminal frontend exit status
+
+The Tcl terminal frontend continues accepting input after a failed request
+or rejected prompt. On EOF or `/quit` it exits with status 0 for a clean
+session, 1 if a request failed, or 2 if any input was invalid or oversized.
+This lets callers distinguish a clean session without ending it early.

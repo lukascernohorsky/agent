@@ -28,12 +28,47 @@ test text-terminal-budget {Actual terminal accepts exact UTF-8 bytes and rejects
     set terminal [file join $root ui terminal.tcl]
     set absent [file join [::tcltest::temporaryDirectory] "missing-agent-[pid]"]
     set verdicts {}
-    foreach {prompt expected} [list $text "Request failed" "${text}x" "Invalid or oversized prompt"] {
-        set result [exec -- [info nameofexecutable] $terminal $absent ollama nowhere model << "$prompt\n/quit\n" 2>@1]
-        lappend verdicts [expr {[string first $expected $result] >= 0}]
+    foreach {prompt expected expectedStatus} [list $text "Request failed" 1 "${text}x" "Invalid or oversized prompt" 2] {
+        catch {exec -- [info nameofexecutable] $terminal $absent ollama nowhere model << "$prompt\n/quit\n" 2>@1} result options
+        lappend verdicts [expr {[string first $expected $result] >= 0 && [lindex [dict get $options -errorcode] 0] eq "CHILDSTATUS" && [lindex [dict get $options -errorcode] 2] == $expectedStatus}]
     }
     set verdicts
 } -result {1 1}
+# The terminal continues its interactive session after an ordinary error,
+# but must report a useful process status to its caller at /quit or EOF.
+proc terminal_run {input} {
+    global root mock
+    set terminal [file join $root ui terminal.tcl]
+    set rc [catch {exec -keepnewline -- [info nameofexecutable] $terminal \
+        [info nameofexecutable] $mock unused unused << $input 2>@1} out opts]
+    if {!$rc} {return [list 0 $out]}
+    set code [dict get $opts -errorcode]
+    if {[lindex $code 0] ne "CHILDSTATUS"} {return -options $opts $out}
+    return [list [lindex $code 2] $out]
+}
+set mock [::tcltest::makeFile {
+    set x [read stdin]
+    if {$x eq "fail"} {exit 1}
+    puts -nonewline "reply:$x"
+} terminal-mock.tcl]
+test terminal-clean {Clean session and EOF return success} -body {
+    lassign [terminal_run "hi\n/quit\n"] status out
+    list $status [expr {[string first "reply:hi" $out] >= 0}] [lindex [terminal_run ""] 0]
+} -result {0 1 0}
+test terminal-request-error {Child failure is reported but later input works} -body {
+    lassign [terminal_run "fail\nhi\n/quit\n"] status out
+    list $status [expr {[string first "Request failed" $out] >= 0}] \
+        [expr {[string first "reply:hi" $out] >= 0}]
+} -result {1 1 1}
+test terminal-invalid-error {Oversize prompts report status 2 and later input works} -body {
+    lassign [terminal_run "[string repeat x 1048577]\nhi\n/quit\n"] status out
+    list $status [expr {[string first "Invalid or oversized prompt" $out] >= 0}] \
+        [expr {[string first "reply:hi" $out] >= 0}]
+} -result {2 1 1}
+test terminal-error-precedence {Invalid input remains distinct after child failure} -body {
+    lindex [terminal_run "[string repeat x 1048577]\nfail\n/quit\n"] 0
+} -result 2
+::tcltest::removeFile terminal-mock.tcl
 set failed $::tcltest::numTests(Failed)
 ::tcltest::cleanupTests
 exit [expr {$failed != 0}]
