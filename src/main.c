@@ -165,7 +165,8 @@ int main(int argc,char **argv)
                 continue;
             }
 #endif
-            if(n>=6 && !memcmp(prompt,"/trim ",6)) {
+            if((n==5 && !memcmp(prompt,"/trim",5)) ||
+               (n>=6 && !memcmp(prompt,"/trim ",6))) {
                 size_t limit=0;
                 int valid=n>6;
                 for(size_t i=6;i<n && valid;i++) {
