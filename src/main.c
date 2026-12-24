@@ -94,7 +94,7 @@ int main(int argc,char **argv)
         puts("Usage: agent ollama|llama FULL_CHAT_URL MODEL [--interactive] < prompt.txt");
         puts("       agent --help | --version");
         puts("Read a single prompt from stdin, or use --interactive for line-oriented conversations.");
-        puts("Interactive commands: /help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES");
+        puts("Interactive commands: /help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes");
 #ifdef AGENT_ENABLE_TOKEN_USAGE
         puts("                      /usage");
 #endif
@@ -211,7 +211,7 @@ int main(int argc,char **argv)
             if(n && prompt[n-1]=='\r') --n;
             if(n==5 && !memcmp(prompt,"/quit",5)) break;
             if(n==5 && !memcmp(prompt,"/help",5)) {
-                fputs("/help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES",stderr);
+                fputs("/help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes",stderr);
 #ifdef AGENT_ENABLE_TOKEN_USAGE
                 fputs(" /usage",stderr);
 #endif
@@ -316,6 +316,19 @@ int main(int argc,char **argv)
 #else
                 fputs("Last measured input budget used: unknown (token usage support not compiled in)\n",stderr);
 #endif
+                continue;
+            }
+            if(n==14 && !memcmp(prompt,"/history-sizes",14)) {
+                if(agent_session_validate(&session)) fputs("History unavailable\n",stderr);
+                else if(!session.count) fputs("History turn sizes: no complete turns\n",stderr);
+                else {
+                    fputs("History turn sizes (oldest first; bytes, not tokens):\n",stderr);
+                    for(size_t i=0;i<session.count/2;i++) {
+                        size_t u,a;
+                        if(agent_session_turn_sizes(&session,i,&u,&a)) break;
+                        fprintf(stderr,"Turn %zu: user %zu, assistant %zu, total %zu bytes\n",i+1,u,a,u+a);
+                    }
+                }
                 continue;
             }
             if(n==8 && !memcmp(prompt,"/history",8)) {
