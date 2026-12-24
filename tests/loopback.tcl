@@ -164,3 +164,22 @@ foreach {provider endpoint} {ollama /api/chat llama /llama-chat} {
         file delete -force -- $diagnostic
     }
 }
+
+# A malformed local history command must not be sent to a provider.
+foreach {provider endpoint} {ollama /api/chat llama /llama-chat} {
+    set channel [file tempfile diagnostic]
+    try {
+        set input "/trim\n/trim \n/trim invalid\n/trim 1048577\nhi\n/quit\n"
+        set reply [exec -keepnewline -- $exe $provider $base$endpoint abc --interactive << $input 2>@ $channel]
+        if {$reply ne "a\x00b\n"} {error "Unexpected malformed history command reply: $provider"}
+        flush $channel
+        seek $channel 0
+        set report [read $channel]
+        if {[regexp -all {Invalid history byte limit} $report] != 4} {
+            error "Malformed history commands were not handled locally ($provider): $report"
+        }
+    } finally {
+        close $channel
+        file delete -force -- $diagnostic
+    }
+}
