@@ -121,5 +121,16 @@ int main(void)
     s.entries[1].offset=0;
     memcpy(&snapshot,&s,sizeof s);
     if (agent_session_drop_latest(&s)!=-1 || memcmp(&snapshot,&s,sizeof s)) return 59;
+    agent_session_clear(&s);
+    const char *u=NULL,*a=NULL;
+    size_t un=0,an=0;
+    if (agent_session_append(&s,"one",3,"first",5) ||
+        agent_session_append(&s,"two",3,"",0)) return 60;
+    if (agent_session_turn(&s,0,&u,&un,&a,&an) ||
+        un!=3 || an!=5 || memcmp(u,"one",3) || memcmp(a,"first",5)) return 61;
+    if (agent_session_turn(&s,1,&u,&un,&a,&an) ||
+        un!=3 || an || memcmp(u,"two",3)) return 62;
+    if (agent_session_turn(&s,(size_t)-1,&u,&un,&a,&an)!=-1 ||
+        un!=3 || an || memcmp(u,"two",3)) return 63;
     return 0;
 }
