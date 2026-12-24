@@ -29,7 +29,7 @@ while {1} {
         puts stderr "Request failed"
         if {$status == 0} {set status 1}
     } else {
-        puts [safeText $reply]
+        puts -nonewline [::agent::withFinalNewline [safeText $reply]]
     }
 }
 

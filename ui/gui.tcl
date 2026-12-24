@@ -93,7 +93,7 @@ proc finish {failed} {
     if {$failed} {
         .status configure -text "Request failed"
     } else {
-        logText "Agent: $output\n"
+        logText [::agent::withFinalNewline "Agent: $output"]
         .status configure -text Ready
     }
     set output ""

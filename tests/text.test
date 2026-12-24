@@ -23,6 +23,10 @@ test text-combined {Count the combined ordinary Unicode response} -body {
 # Terminal's existing pipeline uses the system encoding; qualify its
 # byte-budget verdict directly on hosts where it is already UTF-8.
 ::tcltest::testConstraint utf8locale [expr {[encoding system] eq "utf-8"}]
+test text-final-newline {Preserve intentional final newlines and add only if missing} -body {
+    list [::agent::withFinalNewline {}] [::agent::withFinalNewline word] \
+        [::agent::withFinalNewline "word\n"] [::agent::withFinalNewline "word\n\n"]
+} -result [list "\n" "word\n" "word\n" "word\n\n"]
 test text-terminal-budget {Actual terminal accepts exact UTF-8 bytes and rejects excess} -constraints utf8locale -body {
     set text [string repeat $emoji 262144]
     set terminal [file join $root ui terminal.tcl]
@@ -49,6 +53,8 @@ proc terminal_run {input} {
 set mock [::tcltest::makeFile {
     set x [read stdin]
     if {$x eq "fail"} {exit 1}
+    if {$x eq "line"} {puts "reply:$x"; exit 0}
+    if {$x eq "paragraph"} {puts "reply:$x\n"; exit 0}
     puts -nonewline "reply:$x"
 } terminal-mock.tcl]
 test terminal-clean {Clean session and EOF return success} -body {
@@ -84,6 +90,10 @@ test terminal-whitespace-roundtrip {Keep user-entered spacing and ignore only tr
     set p2 [string first "reply:$second\n" $out]
     list $status [regexp -all {reply:} $out] [expr {$p1 >= 0 && $p2 > $p1}]
 } -result {0 2 1}
+test terminal-response-newlines {Preserve existing endlines and start the next prompt on its own line} -body {
+    lassign [terminal_run "line\nparagraph\nhi\n/quit\n"] status out
+    list $status [expr {[string first "> reply:line\n> reply:paragraph\n\n> reply:hi\n> " $out] >= 0}]
+} -result {0 1}
 ::tcltest::removeFile terminal-mock.tcl
 # Use tclsh deliberately: --help and malformed arguments need no Tk display.
 foreach {name launch} {gui wish terminal tclsh} {
