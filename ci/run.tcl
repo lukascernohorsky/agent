@@ -21,6 +21,7 @@ proc run {args} {
     }
 }
 run $make check
+run [info nameofexecutable] tests/text.test
 if {[auto_execok xvfb-run] ne {}} {
     run xvfb-run -a [info nameofexecutable] tests/gui.test
 } elseif {[info exists ::env(DISPLAY)] || $::tcl_platform(platform) eq "windows" || $::tcl_platform(os) eq "Darwin"} {
