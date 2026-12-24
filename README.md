@@ -34,6 +34,7 @@ Use `/quit` or EOF to exit. Invalid lines and failed requests are reported
 without ending the session; an error produces a nonzero final exit status.
 `/help` lists the local commands; `/history`, `/context`, `/drop`,
 `/trim BYTES` and `/clear` inspect or manage the in-memory history.
+The trim byte limit accepts spaces or tabs around its decimal argument.
 `--help` and `--version` do not require provider arguments or send a request.
 
 Next steps are A05 TUI, A06 optional Tk GUI,

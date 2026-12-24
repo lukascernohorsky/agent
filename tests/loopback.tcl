@@ -137,7 +137,7 @@ try {
 foreach {provider endpoint} {ollama /api/chat llama /llama-chat} {
     set channel [file tempfile diagnostic]
     try {
-        set input "hi\n/history\n/trim 5\n/history\n/trim 4\n/history\nhi\n/history\n/drop\n/history\nhi\n/history\n/clear\n/history\n/quit\n"
+        set input "hi\n/history\n/trim\t5\n/history\n/trim  4 \n/history\nhi\n/history\n/drop\n/history\nhi\n/history\n/clear\n/history\n/quit\n"
         set reply [exec -keepnewline -- $exe $provider $base$endpoint abc --interactive << $input 2>@ $channel]
         if {$reply ne "a\x00b\na\x00b\na\x00b\n"} {error "Unexpected history lifecycle reply: $provider"}
         flush $channel
@@ -169,13 +169,13 @@ foreach {provider endpoint} {ollama /api/chat llama /llama-chat} {
 foreach {provider endpoint} {ollama /api/chat llama /llama-chat} {
     set channel [file tempfile diagnostic]
     try {
-        set input "/trim\n/trim \n/trim invalid\n/trim 1048577\nhi\n/quit\n"
+        set input "/trim\n/trim \n/trim invalid\n/trim 1048577\n/trim\t\n/trim 4 extra\nhi\n/quit\n"
         set reply [exec -keepnewline -- $exe $provider $base$endpoint abc --interactive << $input 2>@ $channel]
         if {$reply ne "a\x00b\n"} {error "Unexpected malformed history command reply: $provider"}
         flush $channel
         seek $channel 0
         set report [read $channel]
-        if {[regexp -all {Invalid history byte limit} $report] != 4} {
+        if {[regexp -all {Invalid history byte limit} $report] != 6} {
             error "Malformed history commands were not handled locally ($provider): $report"
         }
     } finally {
