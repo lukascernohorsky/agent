@@ -21,8 +21,9 @@ check:
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -Isrc tests/session.c -o build/session
 	./build/session
 
+# Installation deliberately consumes an already built executable.
 install:
-	$(MAKE) all DESTDIR=
+	test -f build/agent
 	mkdir -p "$(DESTDIR)$(PREFIX)/bin"
 	cp build/agent "$(DESTDIR)$(PREFIX)/bin"/
 
