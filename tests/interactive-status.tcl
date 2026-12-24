@@ -3,6 +3,9 @@
 # is never called. Verify the distinct interactive input error status.
 if {$argc != 1} {error "usage: interactive-status.tcl PATH_TO_AGENT"}
 set exe [file normalize [lindex $argv 0]]
+foreach key {AGENT_OLLAMA_NUM_CTX AGENT_OLLAMA_NUM_PREDICT AGENT_CONTEXT_TOKENS AGENT_CONTEXT_RESERVE} {
+    unset -nocomplain ::env($key)
+}
 set fullLine [string repeat x 1048576]
 set invalidLine "${fullLine}x"
 foreach {input expected} [list "$fullLine\n/quit\n" 1 "$invalidLine\n$fullLine\n/quit\n" 2 "$fullLine\n$invalidLine\n/quit\n" 2] {
@@ -36,3 +39,45 @@ foreach provider {ollama llama} {
 }
 if {[string first /provider [exec -- $exe --help]] < 0} {error "Provider info omitted from CLI help"}
 puts "PASS: local provider information for both adapters"
+
+set ::env(AGENT_CONTEXT_TOKENS) 32768
+set ::env(AGENT_CONTEXT_RESERVE) 4096
+set help [exec -- $exe --help]
+set supports [expr {[string first {Ollama generation options: AGENT_OLLAMA_NUM_CTX, AGENT_OLLAMA_NUM_PREDICT.} $help] >= 0}]
+proc diagnostic {provider expect fragment} {
+    global exe
+    set rc [catch {exec -- $exe $provider http://127.0.0.1:1/api/chat local-demo --interactive << "/provider\n/quit\n" 2>@1} out opts]
+    set status [expr {$rc ? [lindex [dict get $opts -errorcode] 2] : 0}]
+    if {$status != $expect || [string first $fragment $out] < 0} {
+        error "Unexpected local generation configuration: $status $out"
+    }
+    return $out
+}
+set report [diagnostic ollama 0 {Requested Ollama num_ctx: server default}]
+if {[string first {Requested Ollama num_predict: server default} $report] < 0} {
+    error "Diagnostic context setting affected generation defaults"
+}
+set ::env(AGENT_OLLAMA_NUM_CTX) 32768
+set ::env(AGENT_OLLAMA_NUM_PREDICT) 4096
+diagnostic llama 2 {Ollama generation settings require provider ollama}
+if {$supports} {
+    set report [diagnostic ollama 0 {Requested Ollama num_ctx: 32768 (not verified)}]
+    if {[string first {Requested Ollama num_predict: 4096 (not verified)} $report] < 0} {
+        error "Missing explicit output request"
+    }
+    unset ::env(AGENT_OLLAMA_NUM_PREDICT)
+    diagnostic ollama 0 {Requested Ollama num_predict: server default}
+    unset ::env(AGENT_OLLAMA_NUM_CTX)
+    set ::env(AGENT_OLLAMA_NUM_PREDICT) 4096
+    diagnostic ollama 0 {Requested Ollama num_ctx: server default}
+    foreach key {AGENT_OLLAMA_NUM_CTX AGENT_OLLAMA_NUM_PREDICT} {
+        unset -nocomplain ::env(AGENT_OLLAMA_NUM_CTX) ::env(AGENT_OLLAMA_NUM_PREDICT)
+        foreach value {{} 0 -1 +1 abc 999999999999999999999999999999999999} {
+            set ::env($key) $value
+            diagnostic ollama 2 "Invalid $key"
+        }
+    }
+} else {
+    diagnostic ollama 2 {Ollama generation settings require a newer libai build}
+}
+puts "PASS: local opt-in generation configuration and validation"

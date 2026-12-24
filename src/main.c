@@ -11,12 +11,27 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
+#include <limits.h>
 #include <string.h>
 typedef struct {ide_provider provider; const char *model; agent_session *session; int history_incomplete; size_t context_capacity, context_reserve;
 #ifdef AGENT_ENABLE_TOKEN_USAGE
     libai_token_usage last_usage;
 #endif
 } client;
+#ifdef LIBAI_HAVE_OLLAMA_GENERATION_OPTIONS
+static int positive_generation_limit(const char *s,size_t *out)
+{
+    size_t n=0;
+    if(!s || !*s) return -1;
+    for(;*s;s++) {
+        if(*s<'0'||*s>'9'||n>((size_t)INT_MAX-(size_t)(*s-'0'))/10) return -1;
+        n=n*10+(size_t)(*s-'0');
+    }
+    if(!n) return -1;
+    *out=n;
+    return 0;
+}
+#endif
 static int receive(ide_provider_event e,ide_provider_text t,void *ctx)
 {
     if(e==IDE_PROVIDER_DONE) return 0;
@@ -84,6 +99,11 @@ int main(int argc,char **argv)
         puts("                      /usage");
 #endif
         puts("Optional settings: AGENT_CONTEXT_TOKENS, AGENT_CONTEXT_RESERVE.");
+#ifdef LIBAI_HAVE_OLLAMA_GENERATION_OPTIONS
+        puts("Ollama generation options: AGENT_OLLAMA_NUM_CTX, AGENT_OLLAMA_NUM_PREDICT.");
+#else
+        puts("Ollama generation options unavailable in this libai build.");
+#endif
         return 0;
     }
     int interactive=argc==5 && !strcmp(argv[4],"--interactive");
@@ -117,10 +137,35 @@ int main(int argc,char **argv)
             fputs("Context reserve requires a larger configured capacity\n",stderr);return 2;
         }
     }
+    size_t requested_ctx=0,requested_predict=0;
+    const char *ctx_option=getenv("AGENT_OLLAMA_NUM_CTX");
+    const char *predict_option=getenv("AGENT_OLLAMA_NUM_PREDICT");
+    if(ctx_option || predict_option) {
+        if(strcmp(argv[1],"ollama")) {
+            fputs("Ollama generation settings require provider ollama\n",stderr);
+            return 2;
+        }
+#ifdef LIBAI_HAVE_OLLAMA_GENERATION_OPTIONS
+        if(ctx_option && positive_generation_limit(ctx_option,&requested_ctx)) {
+            fputs("Invalid AGENT_OLLAMA_NUM_CTX\n",stderr); return 2;
+        }
+        if(predict_option && positive_generation_limit(predict_option,&requested_predict)) {
+            fputs("Invalid AGENT_OLLAMA_NUM_PREDICT\n",stderr); return 2;
+        }
+#else
+        fputs("Ollama generation settings require a newer libai build\n",stderr);
+        return 2;
+#endif
+    }
     if(ide_http_init()) return 1;
     ide_ollama_config o={NULL,120000,argv[2]};
     ide_llama_config l={NULL,120000,argv[2]};
     client c={.provider=strcmp(argv[1],"ollama")?ide_llama_provider(&l):ide_ollama_provider(&o),.model=argv[3],.context_capacity=context_capacity,.context_reserve=context_reserve};
+#ifdef LIBAI_HAVE_OLLAMA_GENERATION_OPTIONS
+    libai_ollama_generation_config generation={.transport=o,
+        .generation={.context_tokens=requested_ctx,.output_tokens=requested_predict}};
+    if(requested_ctx || requested_predict) c.provider=libai_ollama_provider_generation(&generation);
+#endif
     static agent_session session;
     c.session=interactive?&session:NULL;
     answer result={response,0};
@@ -194,6 +239,12 @@ int main(int argc,char **argv)
                 fputs("Chat endpoint: configured (not verified)\n"
                     "Model listing endpoint: not configured\n"
                     "CLI request mode: chat (non-streaming)\n",stderr);
+                if(!strcmp(argv[1],"ollama")) {
+                    if(requested_ctx) fprintf(stderr,"Requested Ollama num_ctx: %zu (not verified)\n",requested_ctx);
+                    else fputs("Requested Ollama num_ctx: server default\n",stderr);
+                    if(requested_predict) fprintf(stderr,"Requested Ollama num_predict: %zu (not verified)\n",requested_predict);
+                    else fputs("Requested Ollama num_predict: server default\n",stderr);
+                }
                 continue;
             }
             if(n==8 && !memcmp(prompt,"/context",8)) {

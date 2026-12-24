@@ -34,6 +34,14 @@ Use `/quit` or EOF to exit. Invalid lines and failed requests are reported
 without ending the session; an error produces a nonzero final exit status.
 `/provider` shows local provider and model settings without printing the endpoint URL or contacting the provider.
 
+With libai generation-options support, Ollama requests can explicitly set
+`AGENT_OLLAMA_NUM_CTX=32768` and `AGENT_OLLAMA_NUM_PREDICT=4096`.
+Unset values retain server defaults. The separate `AGENT_CONTEXT_TOKENS`
+and `AGENT_CONTEXT_RESERVE` settings remain diagnostic only: they do not
+change requests. `/provider` reports requested values, not verified model
+limits. Older libai builds or other providers reject these Ollama-specific
+options instead of silently ignoring them.
+
 `/help` lists the local commands; `/history`, `/context`, `/drop`,
 `/undo`, `/trim BYTES` and `/clear` inspect or manage the in-memory history. `/undo` removes the latest complete turn.
 The trim byte limit accepts spaces or tabs around its decimal argument.
