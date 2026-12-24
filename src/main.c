@@ -94,7 +94,7 @@ int main(int argc,char **argv)
         puts("Usage: agent ollama|llama FULL_CHAT_URL MODEL [--interactive] < prompt.txt");
         puts("       agent --help | --version");
         puts("Read a single prompt from stdin, or use --interactive for line-oriented conversations.");
-        puts("Interactive commands: /help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes");
+        puts("Interactive commands: /help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes /keep-turns N");
 #ifdef AGENT_ENABLE_TOKEN_USAGE
         puts("                      /usage");
 #endif
@@ -211,7 +211,7 @@ int main(int argc,char **argv)
             if(n && prompt[n-1]=='\r') --n;
             if(n==5 && !memcmp(prompt,"/quit",5)) break;
             if(n==5 && !memcmp(prompt,"/help",5)) {
-                fputs("/help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes",stderr);
+                fputs("/help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes /keep-turns N",stderr);
 #ifdef AGENT_ENABLE_TOKEN_USAGE
                 fputs(" /usage",stderr);
 #endif
@@ -238,10 +238,16 @@ int main(int argc,char **argv)
             }
 #endif
             size_t trim_prefix=0;
+            int keep_turns=0;
             if(n>=5 && !memcmp(prompt,"/trim",5) &&
                 (n==5 || prompt[5]==' ' || prompt[5]=='\t')) trim_prefix=5;
             else if(n>=13 && !memcmp(prompt,"/trim-preview",13) &&
                 (n==13 || prompt[13]==' ' || prompt[13]=='\t')) trim_prefix=13;
+            else if(n>=11 && !memcmp(prompt,"/keep-turns",11) &&
+                (n==11 || prompt[11]==' ' || prompt[11]=='\t')) {
+                trim_prefix=11;
+                keep_turns=1;
+            }
             if(trim_prefix) {
                 size_t limit=0, i=trim_prefix;
                 while(i<n && (prompt[i]==' ' || prompt[i]=='\t')) ++i;
@@ -254,7 +260,21 @@ int main(int argc,char **argv)
                 if(i==start) valid=0;
                 while(i<n && (prompt[i]==' ' || prompt[i]=='\t')) ++i;
                 if(i!=n) valid=0;
-                if(!valid || limit>AGENT_SESSION_BYTES) fputs("Invalid history byte limit\n",stderr);
+                if(!valid || limit>(keep_turns?AGENT_SESSION_MESSAGES/2:AGENT_SESSION_BYTES))
+                    fputs(keep_turns?"Invalid history turn limit\n":"Invalid history byte limit\n",stderr);
+                else if(keep_turns) {
+#ifdef AGENT_ENABLE_TOKEN_USAGE
+                    size_t before=session.count;
+#endif
+                    if(agent_session_keep_turns(&session,limit))
+                        fputs("History keep-turns failed\n",stderr);
+                    else {
+#ifdef AGENT_ENABLE_TOKEN_USAGE
+                        if(before!=session.count) c.last_usage=(libai_token_usage){0};
+#endif
+                        fprintf(stderr,"History retained: %zu bytes, %zu turns\n",session.used,session.count/2);
+                    }
+                }
                 else if(trim_prefix==13) {
                     size_t turns,retained;
                     if(agent_session_trim_preview(&session,limit,&turns,&retained))

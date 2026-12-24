@@ -54,6 +54,9 @@ The trim byte limit accepts spaces or tabs around its decimal argument.
 storage without changing the conversation or contacting a provider.
 `/history-sizes` lists each complete turn's user and assistant byte counts
 oldest first, without displaying message text or estimating token usage.
+`/keep-turns N` explicitly keeps at most the newest N complete turns (0–128),
+without contacting a provider. Zero discards complete turns; use `/clear`
+to reset incomplete history.
 `--help` and `--version` do not require provider arguments or send a request.
 
 Next steps are A05 TUI, A06 optional Tk GUI,
