@@ -76,3 +76,59 @@ try {
     close $channel
     file delete -force -- $diagnostic
 }
+
+# Context configuration is local CLI state, not a provider request. Keep
+# diagnostics on stderr so no command output is mistaken for model text.
+set contextKeys {AGENT_CONTEXT_TOKENS AGENT_CONTEXT_RESERVE}
+set savedContext {}
+foreach key $contextKeys {
+    if {[info exists ::env($key)]} {dict set savedContext $key $::env($key)}
+}
+try {
+    foreach {capacity reserve expected} {
+        unset unset {Model context capacity: unknown}
+        1024 unset {Reserved output: 0 tokens; input budget: 1024 tokens}
+        1024 0 {Reserved output: 0 tokens; input budget: 1024 tokens}
+        2048 256 {Reserved output: 256 tokens; input budget: 1792 tokens}
+    } {
+        foreach key $contextKeys value [list $capacity $reserve] {
+            if {$value eq "unset"} {unset -nocomplain ::env($key)} else {set ::env($key) $value}
+        }
+        set channel [file tempfile diagnostic]
+        try {
+            set reply [exec -keepnewline -- $exe ollama $base/api/chat abc --interactive << "/context\n/history\n/drop\n/clear\n/quit\n" 2>@ $channel]
+            if {$reply ne {}} {error "Local context commands produced model output"}
+            flush $channel
+            seek $channel 0
+            set report [read $channel]
+            foreach fragment [list $expected {History storage: 0/} {History: 0 turns, 0 bytes} {No complete turn to remove}] {
+                if {[string first $fragment $report] < 0} {error "Missing context diagnostic: $fragment"}
+            }
+        } finally {
+            close $channel
+            file delete -force -- $diagnostic
+        }
+    }
+    foreach {capacity reserve expected} {
+        0 unset {Invalid AGENT_CONTEXT_TOKENS}
+        twelve unset {Invalid AGENT_CONTEXT_TOKENS}
+        unset 1 {Context reserve requires a larger configured capacity}
+        1024 1024 {Context reserve requires a larger configured capacity}
+        1024 1025 {Context reserve requires a larger configured capacity}
+        1024 abc {Invalid AGENT_CONTEXT_RESERVE}
+    } {
+        foreach key $contextKeys value [list $capacity $reserve] {
+            if {$value eq "unset"} {unset -nocomplain ::env($key)} else {set ::env($key) $value}
+        }
+        set failed [catch {exec -- $exe ollama $base/api/chat abc --interactive << "/quit\n" 2>@1} output options]
+        if {!$failed || [lindex [dict get $options -errorcode] 0] ne "CHILDSTATUS" ||
+            [lindex [dict get $options -errorcode] 2] != 2 || [string first $expected $output] < 0} {
+            error "Unexpected context validation: $capacity/$reserve"
+        }
+    }
+} finally {
+    foreach key $contextKeys {
+        unset -nocomplain ::env($key)
+        if {[dict exists $savedContext $key]} {set ::env($key) [dict get $savedContext $key]}
+    }
+}
