@@ -21,4 +21,13 @@ static inline int agent_context_occupancy(libai_token_usage usage,size_t capacit
     return -1;
 #endif
 }
+#ifdef LIBAI_HAVE_CONTEXT_REPORT
+static inline int agent_runtime_context_report(size_t requested,size_t reported,
+    libai_token_usage usage,size_t reserve,libai_context_report *out)
+{
+    return libai_context_make_report((libai_context_metadata){
+        .requested_runtime_limit=requested,.reported_runtime_limit=reported},
+        usage,reserve,out);
+}
+#endif
 #endif

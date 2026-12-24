@@ -281,6 +281,14 @@ int main(int argc,char **argv)
                 if(context_capacity) fprintf(stderr,"Configured context capacity: %zu tokens (not verified)\n",context_capacity);
                 else fputs("Model context capacity: unknown\n",stderr);
                 if(context_capacity) fprintf(stderr,"Reserved output: %zu tokens; input budget: %zu tokens\n",context_reserve,context_capacity-context_reserve);
+                int request_unverified=requested_ctx!=0;
+#if defined(AGENT_ENABLE_TOKEN_USAGE) && defined(LIBAI_HAVE_CONTEXT_REPORT)
+                libai_context_report runtime_report;
+                if (!agent_runtime_context_report(requested_ctx,0,c.last_usage,context_reserve,&runtime_report))
+                    request_unverified=runtime_report.runtime_status==LIBAI_RUNTIME_REQUESTED;
+#endif
+                fprintf(stderr,"Runtime context capacity: unknown%s\n",
+                    request_unverified?" (requested limit not verified)":"");
 #ifdef AGENT_ENABLE_TOKEN_USAGE
                 if(c.last_usage.known & LIBAI_USAGE_INPUT) {
                     fprintf(stderr,"Last measured input: %zu tokens\n",c.last_usage.input);
@@ -293,7 +301,7 @@ int main(int argc,char **argv)
                     fprintf(stderr,"Last measured total: %zu tokens (not next request size)\n",c.last_usage.input+c.last_usage.output);
                 unsigned percent;
                 if (!agent_context_occupancy(c.last_usage,context_capacity,context_reserve,&percent))
-                    fprintf(stderr,"Last measured input budget used: %u%% (not next request size)\n",percent);
+                    fprintf(stderr,"Last measured input budget used: %u%% (configured diagnostic budget; not next request size)\n",percent);
                 else fputs("Last measured input budget used: unknown\n",stderr);
 #else
                 fputs("Last measured input budget used: unknown (token usage support not compiled in)\n",stderr);

@@ -46,7 +46,7 @@ set help [exec -- $exe --help]
 set supports [expr {[string first {Ollama generation options: AGENT_OLLAMA_NUM_CTX, AGENT_OLLAMA_NUM_PREDICT.} $help] >= 0}]
 proc diagnostic {provider expect fragment} {
     global exe
-    set rc [catch {exec -- $exe $provider http://127.0.0.1:1/api/chat local-demo --interactive << "/provider\n/quit\n" 2>@1} out opts]
+    set rc [catch {exec -- $exe $provider http://127.0.0.1:1/api/chat local-demo --interactive << "/provider\n/context\n/quit\n" 2>@1} out opts]
     set status [expr {$rc ? [lindex [dict get $opts -errorcode] 2] : 0}]
     if {$status != $expect || [string first $fragment $out] < 0} {
         error "Unexpected local generation configuration: $status $out"
@@ -54,6 +54,9 @@ proc diagnostic {provider expect fragment} {
     return $out
 }
 set report [diagnostic ollama 0 {Requested Ollama num_ctx: server default}]
+if {[string first "Runtime context capacity: unknown\n" $report] < 0} {
+    error "A configured diagnostic limit was incorrectly treated as a measured runtime limit"
+}
 if {[string first {Requested Ollama num_predict: server default} $report] < 0} {
     error "Diagnostic context setting affected generation defaults"
 }
@@ -62,6 +65,9 @@ set ::env(AGENT_OLLAMA_NUM_PREDICT) 4096
 diagnostic llama 2 {Ollama generation settings require provider ollama}
 if {$supports} {
     set report [diagnostic ollama 0 {Requested Ollama num_ctx: 32768 (not verified)}]
+    if {[string first {Runtime context capacity: unknown (requested limit not verified)} $report] < 0} {
+        error "Requested runtime limit was not distinguished from verified runtime"
+    }
     if {[string first {Requested Ollama num_predict: 4096 (not verified)} $report] < 0} {
         error "Missing explicit output request"
     }
