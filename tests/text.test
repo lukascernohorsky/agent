@@ -68,6 +68,14 @@ test terminal-invalid-error {Oversize prompts report status 2 and later input wo
 test terminal-error-precedence {Invalid input remains distinct after child failure} -body {
     lindex [terminal_run "[string repeat x 1048577]\nfail\n/quit\n"] 0
 } -result 2
+test terminal-unicode-roundtrip {Ordinary Czech and supplementary characters reach the child and return intact} -constraints utf8locale -body {
+    set first "P\u0159\u00edli\u0161 \u017elu\u0165ou\u010dk\u00fd k\u016f\u0148"
+    set second "Hello $emoji"
+    lassign [terminal_run "$first\n$second\n/quit\n"] status out
+    set p1 [string first "reply:$first" $out]
+    set p2 [string first "reply:$second" $out]
+    list $status [expr {$p1 >= 0 && $p2 > $p1}]
+} -result {0 1}
 ::tcltest::removeFile terminal-mock.tcl
 # Use tclsh deliberately: --help and malformed arguments need no Tk display.
 foreach {name launch} {gui wish terminal tclsh} {
