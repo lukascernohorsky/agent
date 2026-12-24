@@ -11,6 +11,7 @@ Build libai first. With C17, make, pkg-config and libcurl installed, run
     make
     make check
     make integration
+    ./build/agent --help
     printf '%s' 'Ahoj' | ./build/agent ollama http://127.0.0.1:11434/api/chat aoo-agent-debug
     printf '%s' 'Hello' | ./build/agent llama http://127.0.0.1:8080/v1/chat/completions local-model
 
@@ -19,7 +20,7 @@ TCLSH=tclsh8.6 for integration tests. Only tests need Tcl.
 The CLI reads a single prompt until EOF, sends it to the explicit endpoint
 and writes the reply bytes to stdout. Only use trusted endpoints. HTTP
 is plaintext. The core limits each buffer to 1 MiB and discards failed
-responses. No implicit workspace reads, shell access, stored history,
+responses. No implicit workspace reads, shell access, persistent history,
 automatic fallback or autonomous tools. The output is raw model data.
 
 CI runs make check against an injected backend without cross-repo credentials.
@@ -27,10 +28,14 @@ make integration builds the CLI and tests both protocols on loopback.
 Linux local checks passed. Live model, BSD and Windows verification pending.
 
 The optional final argument `--interactive` enables line-oriented input.
-Each nonempty line is a separate request, with no conversation history.
+Complete user/assistant turns are kept in memory during the session.
 Prompts go to stderr; replies go to stdout followed by a newline.
 Use `/quit` or EOF to exit. Invalid lines and failed requests are reported
 without ending the session; an error produces a nonzero final exit status.
+`/help` lists the local commands; `/history`, `/context`, `/drop`,
+`/undo`, `/trim BYTES` and `/clear` inspect or manage the in-memory history. `/undo` removes the latest complete turn.
+The trim byte limit accepts spaces or tabs around its decimal argument.
+`--help` and `--version` do not require provider arguments or send a request.
 
 Next steps are A05 TUI, A06 optional Tk GUI,
 A07–A08 context and sessions, A09–A11 permissions and reviewed tools,

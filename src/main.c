@@ -74,6 +74,17 @@ int main(int argc,char **argv)
 {
     static char prompt[AGENT_LIMIT+1],response[AGENT_LIMIT];
     if(argc==2 && !strcmp(argv[1],"--version")) {puts("agent 0.1.0-dev");return 0;}
+    if(argc==2 && !strcmp(argv[1],"--help")) {
+        puts("Usage: agent ollama|llama FULL_CHAT_URL MODEL [--interactive] < prompt.txt");
+        puts("       agent --help | --version");
+        puts("Read a single prompt from stdin, or use --interactive for line-oriented conversations.");
+        puts("Interactive commands: /help /history /drop /undo /clear /quit /context /trim BYTES");
+#ifdef AGENT_ENABLE_TOKEN_USAGE
+        puts("                      /usage");
+#endif
+        puts("Optional settings: AGENT_CONTEXT_TOKENS, AGENT_CONTEXT_RESERVE.");
+        return 0;
+    }
     int interactive=argc==5 && !strcmp(argv[4],"--interactive");
     if((argc!=4 && !interactive) || (strcmp(argv[1],"ollama") && strcmp(argv[1],"llama")) ||
         !*argv[2] || !*argv[3]) {
@@ -154,13 +165,19 @@ int main(int argc,char **argv)
                 continue;
             }
 #endif
-            if(n>=6 && !memcmp(prompt,"/trim ",6)) {
-                size_t limit=0;
-                int valid=n>6;
-                for(size_t i=6;i<n && valid;i++) {
-                    if(prompt[i]<'0'||prompt[i]>'9'||limit>(SIZE_MAX-(size_t)(prompt[i]-'0'))/10) valid=0;
-                    else limit=limit*10+(size_t)(prompt[i]-'0');
+            if((n==5 && !memcmp(prompt,"/trim",5)) ||
+               (n>5 && !memcmp(prompt,"/trim",5) && (prompt[5]==' ' || prompt[5]=='\t'))) {
+                size_t limit=0, i=5;
+                while(i<n && (prompt[i]==' ' || prompt[i]=='\t')) ++i;
+                size_t start=i;
+                int valid=1;
+                while(i<n && prompt[i]>='0' && prompt[i]<='9') {
+                    if(limit>(SIZE_MAX-(size_t)(prompt[i]-'0'))/10) {valid=0;break;}
+                    limit=limit*10+(size_t)(prompt[i++]-'0');
                 }
+                if(i==start) valid=0;
+                while(i<n && (prompt[i]==' ' || prompt[i]=='\t')) ++i;
+                if(i!=n) valid=0;
                 if(!valid || limit>AGENT_SESSION_BYTES) fputs("Invalid history byte limit\n",stderr);
                 else if(agent_session_trim(&session,limit)) fputs("History trim failed\n",stderr);
                 else {

@@ -23,7 +23,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: lukascernohorsky/libai
-          ref: 1c98ffeec15f299c529dc969efb72215dd5546dc070b25bab16ec20529ab36fe
+          ref: 0aa4743d7e36b80f6ecc1c4a9f4b92475dea62bc47e2660e0529d98a298022bc
           path: .ci-libai
           persist-credentials: false
       - name: Build libai
