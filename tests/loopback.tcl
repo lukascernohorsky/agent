@@ -77,3 +77,9 @@ foreach {provider endpoint} {ollama /api/chat llama /llama-chat} {
     set reply [exec -keepnewline -- $exe $provider $base$endpoint abc --interactive << "hi\n/undo\nhi\n/undo\n/undo\n/quit\n" 2>@ stderr]
     if {$reply ne "a\x00b\na\x00b\n"} {error "Undo did not restore empty conversation: $provider"}
 }
+
+# Repeated local clearing must leave the next request independent.
+foreach {provider endpoint} {ollama /api/chat llama /llama-chat} {
+    set reply [exec -keepnewline -- $exe $provider $base$endpoint abc --interactive << "hi\n/clear\n/clear\nhi\n/drop\n/clear\nhi\n/quit\n" 2>@ stderr]
+    if {$reply ne "a\x00b\na\x00b\na\x00b\n"} {error "Repeated clear failed: $provider"}
+}
