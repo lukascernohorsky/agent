@@ -271,3 +271,25 @@ foreach {provider endpoint} {ollama /api/chat llama /llama-chat} {
     }
 }
 puts "PASS: local keep-turn preview in both adapters"
+
+foreach {provider endpoint} {ollama /api/chat llama /llama-chat} {
+    set channel [file tempfile diagnostic]
+    try {
+        set reply [exec -keepnewline -- $exe $provider $base$endpoint abc --interactive << "/status\nhi\n/status\n/clear\n/status\n/quit\n" 2>@ $channel]
+        if {$reply ne "a\x00b\n"} {error "Status issued an unexpected request: $provider"}
+        flush $channel
+        seek $channel 0
+        set report [read $channel]
+        set offset 0
+        foreach fragment {{Complete turns in memory: 0; 0 bytes} {Complete turns in memory: 1; 5 bytes} {Complete turns in memory: 0; 0 bytes}} {
+            set match [string first $fragment $report $offset]
+            if {$match < 0} {error "Missing status transition ($provider): $fragment"}
+            set offset [expr {$match + [string length $fragment]}]
+        }
+        if {[regexp -all {Session exit status so far: 0} $report] != 3} {error "Incorrect clean status: $provider"}
+    } finally {
+        close $channel
+        file delete -force -- $diagnostic
+    }
+}
+puts "PASS: status tracks populated and cleared history"

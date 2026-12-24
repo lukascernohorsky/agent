@@ -32,6 +32,10 @@ Complete user/assistant turns are kept in memory during the session.
 Prompts go to stderr; replies go to stdout followed by a newline.
 Use `/quit` or EOF to exit. Invalid lines and failed requests are reported
 without ending the session; an error produces a nonzero final exit status.
+`/status` shows the cumulative exit status (0 clean, 1 request failed,
+2 invalid input), history completeness and stored turn/byte counts. It
+does not contact the provider or reset the exit status; `/clear` resets
+history, not earlier errors.
 `/provider` shows local provider and model settings without printing the endpoint URL or contacting the provider.
 
 With libai generation-options support, Ollama requests can explicitly set

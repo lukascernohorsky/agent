@@ -148,3 +148,38 @@ foreach provider {ollama llama} {
     }
 }
 puts "PASS: local history turn retention"
+
+# Status is local, even following an input preflight failure. Clearing
+# history does not silently clear the cumulative exit status.
+foreach provider {ollama llama} {
+    foreach {input expected fragment} [list "/status\n/quit\n" 0 {0 (clean)} "$fullLine\n/status\n/clear\n/status\n/quit\n" 1 {1 (request failed)} "$invalidLine\n/status\n/clear\n/status\n/quit\n" 2 {2 (invalid input)}] {
+        set channel [file tempfile diagnostic]
+        set replyChannel [file tempfile replyFile]
+        try {
+            set failed [catch {exec -keepnewline -- $exe $provider http://127.0.0.1:1/api/chat local-demo --interactive << $input >@ $replyChannel 2>@ $channel} output options]
+            flush $replyChannel
+            seek $replyChannel 0
+            set reply [read $replyChannel]
+            if {$expected == 0} {
+                if {$failed || $reply ne {}} {error "Status produced output or error: $provider"}
+            } elseif {!$failed || [lindex [dict get $options -errorcode] 0] ne "CHILDSTATUS" || [lindex [dict get $options -errorcode] 2] != $expected || $reply ne {}} {
+                error "Unexpected cumulative status: $provider ($expected)"
+            }
+            flush $channel
+            seek $channel 0
+            set report [read $channel]
+            set count [expr {$expected == 0 ? 1 : 2}]
+            if {[regexp -all -- {Session exit status so far:} $report] != $count ||
+                [string first "Session exit status so far: $fragment" $report] < 0 ||
+                [regexp -all -- {History state: complete} $report] != $count ||
+                [regexp -all -- {Complete turns in memory: 0; 0 bytes} $report] != $count} {
+                error "Unexpected local status report: $provider ($expected)"
+            }
+        } finally {
+            close $replyChannel
+            close $channel
+            file delete -force -- $diagnostic $replyFile
+        }
+    }
+}
+puts "PASS: local status reports cumulative exit status and stored history"
