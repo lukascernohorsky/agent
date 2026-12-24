@@ -14,6 +14,14 @@ static int oversized(void *ctx,const char *s,size_t n,answer *a)
     a->len=AGENT_LIMIT+1u;
     return 0;
 }
+static int fragmented(void *ctx,const char *s,size_t n,answer *a)
+{
+    (void)s; (void)n;
+    const int *fail=ctx;
+    if (agent_append(a,"A",1) || agent_append(a,"\xc4",1) ||
+        agent_append(a,"\x8d",1) || agent_append(a,"Z",1)) return -1;
+    return *fail;
+}
 int main(void)
 {
     static char buffer[AGENT_LIMIT];
@@ -40,5 +48,14 @@ int main(void)
     calls=0;
     CHECK(!agent_ask(mock,&calls,"again",5,&a) && a.len==5);
     CHECK(!memcmp(buffer,"again",5));
+    /* Ordinary reply fragments may split a multibyte character. */
+    int fail=0;
+    CHECK(!agent_ask(fragmented,&fail,"test",4,&a) &&
+          a.len==4 && !memcmp(buffer,"A\xc4\x8d" "Z",4));
+    fail=1;
+    CHECK(agent_ask(fragmented,&fail,"test",4,&a) && a.len==0);
+    fail=0;
+    CHECK(!agent_ask(fragmented,&fail,"test",4,&a) &&
+          a.len==4 && !memcmp(buffer,"A\xc4\x8d" "Z",4));
     return 0;
 }
