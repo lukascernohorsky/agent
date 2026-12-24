@@ -11,6 +11,7 @@ Build libai first. With C17, make, pkg-config and libcurl installed, run
     make
     make check
     make integration
+    ./build/agent --help
     printf '%s' 'Ahoj' | ./build/agent ollama http://127.0.0.1:11434/api/chat aoo-agent-debug
     printf '%s' 'Hello' | ./build/agent llama http://127.0.0.1:8080/v1/chat/completions local-model
 
@@ -19,7 +20,7 @@ TCLSH=tclsh8.6 for integration tests. Only tests need Tcl.
 The CLI reads a single prompt until EOF, sends it to the explicit endpoint
 and writes the reply bytes to stdout. Only use trusted endpoints. HTTP
 is plaintext. The core limits each buffer to 1 MiB and discards failed
-responses. No implicit workspace reads, shell access, stored history,
+responses. No implicit workspace reads, shell access, persistent history,
 automatic fallback or autonomous tools. The output is raw model data.
 
 CI runs make check against an injected backend without cross-repo credentials.
@@ -27,12 +28,42 @@ make integration builds the CLI and tests both protocols on loopback.
 Linux local checks passed. Live model, BSD and Windows verification pending.
 
 The optional final argument `--interactive` enables line-oriented input.
-Each nonempty line is a separate request, with no conversation history.
+Complete user/assistant turns are kept in memory during the session.
 Prompts go to stderr; replies go to stdout followed by a newline.
 Use `/quit` or EOF to exit. Invalid lines and failed requests are reported
 without ending the session; an error produces a nonzero final exit status.
+`/provider` shows local provider and model settings without printing the endpoint URL or contacting the provider.
+
+With libai generation-options support, Ollama requests can explicitly set
+`AGENT_OLLAMA_NUM_CTX=32768` and `AGENT_OLLAMA_NUM_PREDICT=4096`.
+Unset values retain server defaults. The separate `AGENT_CONTEXT_TOKENS`
+and `AGENT_CONTEXT_RESERVE` settings remain diagnostic only: they do not
+change requests. `/provider` reports requested values, not verified model
+limits. Older libai builds or other providers reject these Ollama-specific
+options instead of silently ignoring them.
+
+For llama.cpp/OpenAI-compatible generation use `AGENT_LLAMA_MAX_TOKENS=4096`
+with a supporting libai build. It requests an output cap, not a context
+window size or a verified server limit. Unset retains server defaults;
+wrong-provider and unsupported-build requests are rejected.
+
+`/help` lists the local commands; `/history`, `/context`, `/drop`,
+`/undo`, `/trim BYTES` and `/clear` inspect or manage the in-memory history. `/undo` removes the latest complete turn.
+The trim byte limit accepts spaces or tabs around its decimal argument.
+`/trim-preview BYTES` predicts the same complete-turn removal and remaining
+storage without changing the conversation or contacting a provider.
+`--help` and `--version` do not require provider arguments or send a request.
 
 Next steps are A05 TUI, A06 optional Tk GUI,
 A07–A08 context and sessions, A09–A11 permissions and reviewed tools,
 A12–A15 VCS, MCP, ACP and optional IDE integration, A16–A20 remote
 sessions, service mode, delegation, adapters and packaging.
+
+### Terminal frontend exit status
+
+The Tcl terminal frontend continues accepting input after a failed request
+or rejected prompt. On EOF or `/quit` it exits with status 0 for a clean
+session, 1 if a request failed, or 2 if any input was invalid or oversized.
+This lets callers distinguish a clean session without ending it early.
+
+The Tcl frontends also support headless usage help: `tclsh ui/terminal.tcl --help` and `tclsh ui/gui.tcl --help`. Help exits with status 0; an incorrect argument count exits with status 2 before loading Tk.

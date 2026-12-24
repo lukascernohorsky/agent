@@ -20,9 +20,14 @@ foreach {provider endpoint} {ollama /api/chat llama /llama-chat} {
 }
 
 # CLI argument errors must fail before contacting the provider.
+set help [exec -- $exe --help]
+foreach expected {Usage: --interactive --version /history /undo AGENT_CONTEXT_TOKENS AGENT_CONTEXT_RESERVE} {
+    if {[string first $expected $help] < 0} {error "Help omitted $expected"}
+}
+if {[exec -- $exe --version] ne "agent 0.1.0-dev"} {error "Unexpected agent version"}
 foreach args [list {} {ollama} [list unknown $base/api/chat abc] \
     [list ollama {} abc] [list ollama $base/api/chat {}] \
-    [list ollama $base/api/chat abc --unknown]] {
+    [list ollama $base/api/chat abc --unknown] {--help extra}] {
     set failed [catch {exec -- $exe {*}$args << {} 2>@1} output options]
     if {!$failed || [lindex [dict get $options -errorcode] 0] ne "CHILDSTATUS" ||
         [lindex [dict get $options -errorcode] 2] != 2 ||
@@ -82,4 +87,154 @@ foreach {provider endpoint} {ollama /api/chat llama /llama-chat} {
 foreach {provider endpoint} {ollama /api/chat llama /llama-chat} {
     set reply [exec -keepnewline -- $exe $provider $base$endpoint abc --interactive << "hi\n/clear\n/clear\nhi\n/drop\n/clear\nhi\n/quit\n" 2>@ stderr]
     if {$reply ne "a\x00b\na\x00b\na\x00b\n"} {error "Repeated clear failed: $provider"}
+}
+
+# Context configuration is local CLI state, not a provider request. Keep
+# diagnostics on stderr so no command output is mistaken for model text.
+set contextKeys {AGENT_CONTEXT_TOKENS AGENT_CONTEXT_RESERVE}
+set savedContext {}
+foreach key $contextKeys {
+    if {[info exists ::env($key)]} {dict set savedContext $key $::env($key)}
+}
+try {
+    foreach {capacity reserve expected} {
+        unset unset {Model context capacity: unknown}
+        1024 unset {Reserved output: 0 tokens; input budget: 1024 tokens}
+        1024 0 {Reserved output: 0 tokens; input budget: 1024 tokens}
+        2048 256 {Reserved output: 256 tokens; input budget: 1792 tokens}
+    } {
+        foreach key $contextKeys value [list $capacity $reserve] {
+            if {$value eq "unset"} {unset -nocomplain ::env($key)} else {set ::env($key) $value}
+        }
+        set channel [file tempfile diagnostic]
+        try {
+            set reply [exec -keepnewline -- $exe ollama $base/api/chat abc --interactive << "/context\n/history\n/drop\n/clear\n/quit\n" 2>@ $channel]
+            if {$reply ne {}} {error "Local context commands produced model output"}
+            flush $channel
+            seek $channel 0
+            set report [read $channel]
+            foreach fragment [list $expected {History storage: 0/} {History: 0 turns, 0 bytes} {No complete turn to remove}] {
+                if {[string first $fragment $report] < 0} {error "Missing context diagnostic: $fragment"}
+            }
+        } finally {
+            close $channel
+            file delete -force -- $diagnostic
+        }
+    }
+    foreach {capacity reserve expected} {
+        0 unset {Invalid AGENT_CONTEXT_TOKENS}
+        twelve unset {Invalid AGENT_CONTEXT_TOKENS}
+        unset 1 {Context reserve requires a larger configured capacity}
+        1024 1024 {Context reserve requires a larger configured capacity}
+        1024 1025 {Context reserve requires a larger configured capacity}
+        1024 abc {Invalid AGENT_CONTEXT_RESERVE}
+    } {
+        foreach key $contextKeys value [list $capacity $reserve] {
+            if {$value eq "unset"} {unset -nocomplain ::env($key)} else {set ::env($key) $value}
+        }
+        set failed [catch {exec -- $exe ollama $base/api/chat abc --interactive << "/quit\n" 2>@1} output options]
+        if {!$failed || [lindex [dict get $options -errorcode] 0] ne "CHILDSTATUS" ||
+            [lindex [dict get $options -errorcode] 2] != 2 || [string first $expected $output] < 0} {
+            error "Unexpected context validation: $capacity/$reserve"
+        }
+    }
+} finally {
+    foreach key $contextKeys {
+        unset -nocomplain ::env($key)
+        if {[dict exists $savedContext $key]} {set ::env($key) [dict get $savedContext $key]}
+    }
+}
+
+# Test populated history and discard complete turns before the next request.
+foreach {provider endpoint} {ollama /api/chat llama /llama-chat} {
+    set channel [file tempfile diagnostic]
+    try {
+        set input "hi\n/history\n/trim\t5\n/history\n/trim  4 \n/history\nhi\n/history\n/drop\n/history\nhi\n/history\n/clear\n/history\n/quit\n"
+        set reply [exec -keepnewline -- $exe $provider $base$endpoint abc --interactive << $input 2>@ $channel]
+        if {$reply ne "a\x00b\na\x00b\na\x00b\n"} {error "Unexpected history lifecycle reply: $provider"}
+        flush $channel
+        seek $channel 0
+        set report [read $channel]
+        set offset 0
+        foreach fragment {
+            {History: 1 turns, 5 bytes}
+            {History retained: 5 bytes, 1 turns}
+            {History: 1 turns, 5 bytes}
+            {History retained: 0 bytes, 0 turns}
+            {History: 0 turns, 0 bytes}
+            {History: 1 turns, 5 bytes}
+            {History: 0 turns, 0 bytes}
+            {History: 1 turns, 5 bytes}
+            {History: 0 turns, 0 bytes}
+        } {
+            set match [string first $fragment $report $offset]
+            if {$match < 0} {error "Missing history transition ($provider): $fragment"}
+            set offset [expr {$match + [string length $fragment]}]
+        }
+    } finally {
+        close $channel
+        file delete -force -- $diagnostic
+    }
+}
+
+# A malformed local history command must not be sent to a provider.
+foreach {provider endpoint} {ollama /api/chat llama /llama-chat} {
+    set channel [file tempfile diagnostic]
+    try {
+        set input "/trim\n/trim \n/trim invalid\n/trim 1048577\n/trim\t\n/trim 4 extra\nhi\n/quit\n"
+        set reply [exec -keepnewline -- $exe $provider $base$endpoint abc --interactive << $input 2>@ $channel]
+        if {$reply ne "a\x00b\n"} {error "Unexpected malformed history command reply: $provider"}
+        flush $channel
+        seek $channel 0
+        set report [read $channel]
+        if {[regexp -all {Invalid history byte limit} $report] != 6} {
+            error "Malformed history commands were not handled locally ($provider): $report"
+        }
+    } finally {
+        close $channel
+        file delete -force -- $diagnostic
+    }
+}
+
+# Local commands also work in CRLF input, with both ordinary and spaced trims.
+foreach {provider endpoint} {ollama /api/chat llama /llama-chat} {
+    set channel [file tempfile diagnostic]
+    try {
+        set input "hi\r\n/trim 5\r\n/trim\t4\r\n/history\r\n/help\r\n/quit\r\nignored\r\n"
+        set reply [exec -keepnewline -- $exe $provider $base$endpoint abc --interactive << $input 2>@ $channel]
+        if {$reply ne "a\x00b\n"} {error "Unexpected CRLF history reply: $provider"}
+        flush $channel
+        seek $channel 0
+        set report [read $channel]
+        foreach fragment {{History retained: 5 bytes, 1 turns} {History retained: 0 bytes, 0 turns} {History: 0 turns, 0 bytes} {/help /history /drop /undo /clear /quit /context /trim BYTES}} {
+            if {[string first $fragment $report] < 0} {
+                error "Missing CRLF local diagnostic ($provider): $fragment"
+            }
+        }
+    } finally {
+        close $channel
+        file delete -force -- $diagnostic
+    }
+}
+
+# Decimal local limits accept leading zeroes, including a zero byte trim.
+foreach {provider endpoint} {ollama /api/chat llama /llama-chat} {
+    set channel [file tempfile diagnostic]
+    try {
+        set input "hi\n/trim 0005\t\n/history\n/trim 0000\n/history\n/quit\n"
+        set reply [exec -keepnewline -- $exe $provider $base$endpoint abc --interactive << $input 2>@ $channel]
+        if {$reply ne "a\x00b\n"} {error "Unexpected decimal trim reply: $provider"}
+        flush $channel
+        seek $channel 0
+        set report [read $channel]
+        set offset 0
+        foreach fragment {{History retained: 5 bytes, 1 turns} {History: 1 turns, 5 bytes} {History retained: 0 bytes, 0 turns} {History: 0 turns, 0 bytes}} {
+            set match [string first $fragment $report $offset]
+            if {$match < 0} {error "Missing decimal trim transition ($provider): $fragment"}
+            set offset [expr {$match + [string length $fragment]}]
+        }
+    } finally {
+        close $channel
+        file delete -force -- $diagnostic
+    }
 }

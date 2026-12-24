@@ -10,7 +10,7 @@ TOKEN_USAGE_CPPFLAGS ?=
 # Set TOKEN_USAGE_CPPFLAGS=-DAGENT_ENABLE_TOKEN_USAGE with matching libai headers/archive.
 all: build/agent
 
-build/agent: src/main.c src/agent.c src/agent.h src/session.h $(LIBAI_ARCHIVE) Makefile force-agent-build
+build/agent: src/main.c src/agent.c src/agent.h src/session.h src/context_display.h $(LIBAI_ARCHIVE) Makefile force-agent-build
 	mkdir -p build
 	$(CC) $(CPPFLAGS) $(TOKEN_USAGE_CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -I"$(LIBAI_INCLUDE)" src/agent.c src/main.c $(LIBAI_ARCHIVE) $(LDFLAGS) `$(PKG_CONFIG) --libs libcurl` -o $@
 
@@ -34,18 +34,19 @@ force-agent-build:
 
 TCLSH ?= tclsh
 integration: all check
+	$(TCLSH) tests/interactive-status.tcl ./build/agent
 	$(TCLSH) "$(LIBAI_FIXTURE)" $(TCLSH) tests/loopback.tcl ./build/agent
+	$(TCLSH) tests/generation-options.tcl ./build/agent "$(LIBAI_FIXTURE)"
 .PHONY: integration
 
 # Verify both configuration transitions without removing build artifacts.
 check-token-toggle:
 	$(MAKE) all TOKEN_USAGE_CPPFLAGS=
-	printf '/usage\n/quit\n' | ./build/agent ollama http://127.0.0.1:1/api/chat test --interactive 2>build/token-toggle.log
-	grep -F 'Token usage support not compiled in' build/token-toggle.log
+	$(TCLSH) tests/token-toggle.tcl ./build/agent off
 	$(MAKE) all TOKEN_USAGE_CPPFLAGS=-DAGENT_ENABLE_TOKEN_USAGE
-	printf '/usage\n/quit\n' | ./build/agent ollama http://127.0.0.1:1/api/chat test --interactive 2>build/token-toggle.log
-	grep -F 'Token usage unavailable' build/token-toggle.log
+	$(TCLSH) tests/token-toggle.tcl ./build/agent on
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -Isrc -I"$(LIBAI_INCLUDE)" tests/context_display.c -o build/context-display
+	./build/context-display
 	$(MAKE) all TOKEN_USAGE_CPPFLAGS=
-	printf '/usage\n/quit\n' | ./build/agent ollama http://127.0.0.1:1/api/chat test --interactive 2>build/token-toggle.log
-	grep -F 'Token usage support not compiled in' build/token-toggle.log
+	$(TCLSH) tests/token-toggle.tcl ./build/agent off
 .PHONY: check-token-toggle

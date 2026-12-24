@@ -1,0 +1,116 @@
+# SPDX-License-Identifier: Apache-2.0
+package require tcltest 2
+namespace import ::tcltest::test
+set root [file dirname [file dirname [file normalize [info script]]]]
+source [file join $root ui text.tcl]
+set emoji [encoding convertfrom utf-8 [binary format H* f09f9880]]
+test text-ascii {Count ordinary ASCII and an empty string} -body {
+    list [::agent::utf8Bytes {}] [::agent::utf8Bytes hello]
+} -result {0 5}
+test text-czech {Count ordinary two-byte UTF-8 characters} -body {
+    ::agent::utf8Bytes "\u010d\u00e9"
+} -result 4
+test text-supplementary {Count supplementary character in external UTF-8} -body {
+    ::agent::utf8Bytes $emoji
+} -result 4
+test text-boundary {One MiB of ordinary Unicode text fits the byte budget} -body {
+    set text [string repeat $emoji 262144]
+    list [::agent::utf8Bytes $text] [::agent::utf8Bytes "${text}x"]
+} -result {1048576 1048577}
+test text-combined {Count the combined ordinary Unicode response} -body {
+    list [::agent::utf8Bytes "A$emoji\u010d"] [::agent::utf8Bytes "\u0000"]
+} -result {7 1}
+# Terminal's existing pipeline uses the system encoding; qualify its
+# byte-budget verdict directly on hosts where it is already UTF-8.
+::tcltest::testConstraint utf8locale [expr {[encoding system] eq "utf-8"}]
+test text-final-newline {Preserve intentional final newlines and add only if missing} -body {
+    list [::agent::withFinalNewline {}] [::agent::withFinalNewline word] \
+        [::agent::withFinalNewline "word\n"] [::agent::withFinalNewline "word\n\n"]
+} -result [list "\n" "word\n" "word\n" "word\n\n"]
+test text-terminal-budget {Actual terminal accepts exact UTF-8 bytes and rejects excess} -constraints utf8locale -body {
+    set text [string repeat $emoji 262144]
+    set terminal [file join $root ui terminal.tcl]
+    set absent [file join [::tcltest::temporaryDirectory] "missing-agent-[pid]"]
+    set verdicts {}
+    foreach {prompt expected expectedStatus} [list $text "Request failed" 1 "${text}x" "Invalid or oversized prompt" 2] {
+        catch {exec -- [info nameofexecutable] $terminal $absent ollama nowhere model << "$prompt\n/quit\n" 2>@1} result options
+        lappend verdicts [expr {[string first $expected $result] >= 0 && [lindex [dict get $options -errorcode] 0] eq "CHILDSTATUS" && [lindex [dict get $options -errorcode] 2] == $expectedStatus}]
+    }
+    set verdicts
+} -result {1 1}
+# The terminal continues its interactive session after an ordinary error,
+# but must report a useful process status to its caller at /quit or EOF.
+proc terminal_run {input} {
+    global root mock
+    set terminal [file join $root ui terminal.tcl]
+    set rc [catch {exec -keepnewline -- [info nameofexecutable] $terminal \
+        [info nameofexecutable] $mock unused unused << $input 2>@1} out opts]
+    if {!$rc} {return [list 0 $out]}
+    set code [dict get $opts -errorcode]
+    if {[lindex $code 0] ne "CHILDSTATUS"} {return -options $opts $out}
+    return [list [lindex $code 2] $out]
+}
+set mock [::tcltest::makeFile {
+    set x [read stdin]
+    if {$x eq "fail"} {exit 1}
+    if {$x eq "line"} {puts "reply:$x"; exit 0}
+    if {$x eq "paragraph"} {puts "reply:$x\n"; exit 0}
+    puts -nonewline "reply:$x"
+} terminal-mock.tcl]
+test terminal-clean {Clean session and EOF return success} -body {
+    lassign [terminal_run "hi\n/quit\n"] status out
+    list $status [expr {[string first "reply:hi" $out] >= 0}] [lindex [terminal_run ""] 0]
+} -result {0 1 0}
+test terminal-request-error {Child failure is reported but later input works} -body {
+    lassign [terminal_run "fail\nhi\n/quit\n"] status out
+    list $status [expr {[string first "Request failed" $out] >= 0}] \
+        [expr {[string first "reply:hi" $out] >= 0}]
+} -result {1 1 1}
+test terminal-invalid-error {Oversize prompts report status 2 and later input works} -body {
+    lassign [terminal_run "[string repeat x 1048577]\nhi\n/quit\n"] status out
+    list $status [expr {[string first "Invalid or oversized prompt" $out] >= 0}] \
+        [expr {[string first "reply:hi" $out] >= 0}]
+} -result {2 1 1}
+test terminal-error-precedence {Invalid input remains distinct after child failure} -body {
+    lindex [terminal_run "[string repeat x 1048577]\nfail\n/quit\n"] 0
+} -result 2
+test terminal-unicode-roundtrip {Ordinary Czech and supplementary characters reach the child and return intact} -constraints utf8locale -body {
+    set first "P\u0159\u00edli\u0161 \u017elu\u0165ou\u010dk\u00fd k\u016f\u0148"
+    set second "Hello $emoji"
+    lassign [terminal_run "$first\n$second\n/quit\n"] status out
+    set p1 [string first "reply:$first" $out]
+    set p2 [string first "reply:$second" $out]
+    list $status [expr {$p1 >= 0 && $p2 > $p1}]
+} -result {0 1}
+test terminal-whitespace-roundtrip {Keep user-entered spacing and ignore only truly empty input} -body {
+    set first "  a  b \t "
+    set second " \t "
+    lassign [terminal_run "$first\n\n$second\n/quit\n"] status out
+    set p1 [string first "reply:$first\n" $out]
+    set p2 [string first "reply:$second\n" $out]
+    list $status [regexp -all {reply:} $out] [expr {$p1 >= 0 && $p2 > $p1}]
+} -result {0 2 1}
+test terminal-response-newlines {Preserve existing endlines and start the next prompt on its own line} -body {
+    lassign [terminal_run "line\nparagraph\nhi\n/quit\n"] status out
+    list $status [expr {[string first "> reply:line\n> reply:paragraph\n\n> reply:hi\n> " $out] >= 0}]
+} -result {0 1}
+::tcltest::removeFile terminal-mock.tcl
+# Use tclsh deliberately: --help and malformed arguments need no Tk display.
+foreach {name launch} {gui wish terminal tclsh} {
+    test frontend-help-$name {Help succeeds before loading any GUI or agent} -body {
+        exec -- [info nameofexecutable] [file join $root ui $name.tcl] --help
+    } -result "Usage: $launch $name.tcl AGENT PROVIDER URL MODEL"
+    test frontend-argc-$name {Missing and excess arguments both report usage and exit 2} -body {
+        set outcomes {}
+        foreach args [list {} {one two three four five}] {
+            set code [catch {exec -- [info nameofexecutable] [file join $root ui $name.tcl] {*}$args 2>@1} out opts]
+            lappend outcomes [expr {$code && [lindex [dict get $opts -errorcode] 0] eq "CHILDSTATUS" &&
+                [lindex [dict get $opts -errorcode] 2] == 2 &&
+                [string first "Usage: $launch $name.tcl" $out] == 0}]
+        }
+        set outcomes
+    } -result {1 1}
+}
+set failed $::tcltest::numTests(Failed)
+::tcltest::cleanupTests
+exit [expr {$failed != 0}]

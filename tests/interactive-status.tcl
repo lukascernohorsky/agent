@@ -1,0 +1,127 @@
+# SPDX-License-Identifier: Apache-2.0
+# Local preflight: neither input fits a complete turn, so the provider
+# is never called. Verify the distinct interactive input error status.
+if {$argc != 1} {error "usage: interactive-status.tcl PATH_TO_AGENT"}
+set exe [file normalize [lindex $argv 0]]
+foreach key {AGENT_OLLAMA_NUM_CTX AGENT_OLLAMA_NUM_PREDICT AGENT_CONTEXT_TOKENS AGENT_CONTEXT_RESERVE AGENT_LLAMA_MAX_TOKENS} {
+    unset -nocomplain ::env($key)
+}
+set fullLine [string repeat x 1048576]
+set invalidLine "${fullLine}x"
+foreach {input expected} [list "$fullLine\n/quit\n" 1 "$invalidLine\n$fullLine\n/quit\n" 2 "$fullLine\n$invalidLine\n/quit\n" 2] {
+    set failed [catch {exec -- $exe ollama http://127.0.0.1:1/api/chat abc --interactive << $input 2>@1} output options]
+    if {!$failed || [lindex [dict get $options -errorcode] 0] ne "CHILDSTATUS" ||
+        [lindex [dict get $options -errorcode] 2] != $expected ||
+        [string first "History full" $output] < 0 ||
+        ($expected == 2 && [string first "Invalid input line" $output] < 0)} {
+        error "Unexpected interactive exit status: $expected"
+    }
+}
+puts "PASS: three local interactive exit-status checks"
+
+foreach provider {ollama llama} {
+    set channel [file tempfile diagnostic]
+    try {
+        set endpoint http://127.0.0.1:1/api/chat
+        set reply [exec -keepnewline -- $exe $provider $endpoint local-demo --interactive << "/provider\n/help\n/quit\n" 2>@ $channel]
+        if {$reply ne {}} {error "Provider info produced stdout"}
+        flush $channel
+        seek $channel 0
+        set report [read $channel]
+        foreach fragment [list "Provider: $provider" "Model: local-demo" {Chat endpoint: configured (not verified)} {Model listing endpoint: not configured} {CLI request mode: chat (non-streaming)} /provider] {
+            if {[string first $fragment $report] < 0} {error "Missing local provider info ($provider): $fragment"}
+        }
+        if {[string first $endpoint $report] >= 0} {error "Provider info exposed endpoint URL"}
+    } finally {
+        close $channel
+        file delete -force -- $diagnostic
+    }
+}
+if {[string first /provider [exec -- $exe --help]] < 0} {error "Provider info omitted from CLI help"}
+puts "PASS: local provider information for both adapters"
+
+set ::env(AGENT_CONTEXT_TOKENS) 32768
+set ::env(AGENT_CONTEXT_RESERVE) 4096
+set help [exec -- $exe --help]
+set supports [expr {[string first {Ollama generation options: AGENT_OLLAMA_NUM_CTX, AGENT_OLLAMA_NUM_PREDICT.} $help] >= 0}]
+proc diagnostic {provider expect fragment} {
+    global exe
+    set rc [catch {exec -- $exe $provider http://127.0.0.1:1/api/chat local-demo --interactive << "/provider\n/context\n/quit\n" 2>@1} out opts]
+    set status [expr {$rc ? [lindex [dict get $opts -errorcode] 2] : 0}]
+    if {$status != $expect || [string first $fragment $out] < 0} {
+        error "Unexpected local generation configuration: $status $out"
+    }
+    return $out
+}
+set report [diagnostic ollama 0 {Requested Ollama num_ctx: server default}]
+if {[string first "Runtime context capacity: unknown\n" $report] < 0} {
+    error "A configured diagnostic limit was incorrectly treated as a measured runtime limit"
+}
+if {[string first {Requested Ollama num_predict: server default} $report] < 0} {
+    error "Diagnostic context setting affected generation defaults"
+}
+set ::env(AGENT_OLLAMA_NUM_CTX) 32768
+set ::env(AGENT_OLLAMA_NUM_PREDICT) 4096
+diagnostic llama 2 {Ollama generation settings require provider ollama}
+if {$supports} {
+    set report [diagnostic ollama 0 {Requested Ollama num_ctx: 32768 (not verified)}]
+    if {[string first {Runtime context capacity: unknown (requested limit not verified)} $report] < 0} {
+        error "Requested runtime limit was not distinguished from verified runtime"
+    }
+    if {[string first {Requested Ollama num_predict: 4096 (not verified)} $report] < 0} {
+        error "Missing explicit output request"
+    }
+    unset ::env(AGENT_OLLAMA_NUM_PREDICT)
+    diagnostic ollama 0 {Requested Ollama num_predict: server default}
+    unset ::env(AGENT_OLLAMA_NUM_CTX)
+    set ::env(AGENT_OLLAMA_NUM_PREDICT) 4096
+    diagnostic ollama 0 {Requested Ollama num_ctx: server default}
+    foreach key {AGENT_OLLAMA_NUM_CTX AGENT_OLLAMA_NUM_PREDICT} {
+        unset -nocomplain ::env(AGENT_OLLAMA_NUM_CTX) ::env(AGENT_OLLAMA_NUM_PREDICT)
+        foreach value {{} 0 -1 +1 abc 999999999999999999999999999999999999} {
+            set ::env($key) $value
+            diagnostic ollama 2 "Invalid $key"
+        }
+    }
+} else {
+    diagnostic ollama 2 {Ollama generation settings require a newer libai build}
+}
+puts "PASS: local opt-in generation configuration and validation"
+
+unset -nocomplain ::env(AGENT_OLLAMA_NUM_CTX) ::env(AGENT_OLLAMA_NUM_PREDICT)
+set supportsLlama [expr {[string first {llama generation options: AGENT_LLAMA_MAX_TOKENS.} $help] >= 0}]
+diagnostic llama 0 {Requested llama max_tokens: server default}
+set ::env(AGENT_LLAMA_MAX_TOKENS) 4096
+diagnostic ollama 2 {llama generation settings require provider llama}
+if {$supportsLlama} {
+    diagnostic llama 0 {Requested llama max_tokens: 4096 (not verified)}
+    foreach value {{} 0 -1 +1 abc 999999999999999999999999999999999999} {
+        set ::env(AGENT_LLAMA_MAX_TOKENS) $value
+        diagnostic llama 2 {Invalid AGENT_LLAMA_MAX_TOKENS}
+    }
+} else {
+    diagnostic llama 2 {llama generation settings require a newer libai build}
+}
+unset ::env(AGENT_LLAMA_MAX_TOKENS)
+puts "PASS: local opt-in llama generation configuration and validation"
+
+foreach provider {ollama llama} {
+    set channel [file tempfile diagnostic]
+    try {
+        set reply [exec -keepnewline -- $exe $provider http://127.0.0.1:1/api/chat local-demo --interactive << "/trim-preview 0\n/trim-preview\t10\n/trim-preview\n/trim-preview abc\n/history\n/help\n/quit\n" 2>@ $channel]
+        if {$reply ne {}} {error "Trim preview produced stdout"}
+        flush $channel
+        seek $channel 0
+        set report [read $channel]
+        if {[regexp -all {History trim preview: 0 turns would be removed, 0 bytes would remain \(unchanged\)} $report] != 2 ||
+            [regexp -all {Invalid history byte limit} $report] != 2 ||
+            [string first {History: 0 turns, 0 bytes} $report] < 0 ||
+            [string first {/trim-preview BYTES} $report] < 0} {
+            error "Unexpected trim preview report"
+        }
+    } finally {
+        close $channel
+        file delete -force -- $diagnostic
+    }
+}
+puts "PASS: local history trim preview"
