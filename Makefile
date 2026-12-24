@@ -34,3 +34,16 @@ TCLSH ?= tclsh
 integration: all check
 	$(TCLSH) "$(LIBAI_FIXTURE)" $(TCLSH) tests/loopback.tcl ./build/agent
 .PHONY: integration
+
+# Verify both configuration transitions without removing build artifacts.
+check-token-toggle:
+	$(MAKE) all TOKEN_USAGE_CPPFLAGS=
+	printf '/usage\n/quit\n' | ./build/agent ollama http://127.0.0.1:1/api/chat test --interactive 2>build/token-toggle.log
+	grep -F 'Token usage support not compiled in' build/token-toggle.log
+	$(MAKE) all TOKEN_USAGE_CPPFLAGS=-DAGENT_ENABLE_TOKEN_USAGE
+	printf '/usage\n/quit\n' | ./build/agent ollama http://127.0.0.1:1/api/chat test --interactive 2>build/token-toggle.log
+	grep -F 'Token usage unavailable' build/token-toggle.log
+	$(MAKE) all TOKEN_USAGE_CPPFLAGS=
+	printf '/usage\n/quit\n' | ./build/agent ollama http://127.0.0.1:1/api/chat test --interactive 2>build/token-toggle.log
+	grep -F 'Token usage support not compiled in' build/token-toggle.log
+.PHONY: check-token-toggle
