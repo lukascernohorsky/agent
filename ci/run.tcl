@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-# Provider-independent native CI entry point.
+# Provider-independent native CI entry point, including token configuration regression.
 set root [file dirname [file dirname [file normalize [info script]]]]
 set make make
 set stage {}
