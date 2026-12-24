@@ -107,6 +107,14 @@ static inline int agent_session_trim(agent_session *s, size_t limit)
     }
     return 0;
 }
+/* Explicitly retain at most the newest complete turns. */
+static inline int agent_session_keep_turns(agent_session *s,size_t limit)
+{
+    if (agent_session_validate(s) || limit>AGENT_SESSION_MESSAGES/2) return -1;
+    while (s->count/2>limit)
+        if (agent_session_drop_oldest(s)) return -1;
+    return 0;
+}
 /* Explicitly reserve room for a future complete turn, including message slots. */
 static inline int agent_session_reserve(agent_session *s, size_t bytes)
 {
