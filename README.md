@@ -59,7 +59,8 @@ storage without changing the conversation or contacting a provider.
 oldest first, without displaying message text or estimating token usage.
 `/keep-turns N` explicitly keeps at most the newest N complete turns (0–128),
 without contacting a provider. Zero discards complete turns; use `/clear`
-to reset incomplete history.
+to reset incomplete history. `/keep-preview N` predicts the same removal
+and retained bytes without changing history or contacting a provider.
 `--help` and `--version` do not require provider arguments or send a request.
 
 Next steps are A05 TUI, A06 optional Tk GUI,

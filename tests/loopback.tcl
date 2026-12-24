@@ -240,3 +240,34 @@ foreach {provider endpoint} {ollama /api/chat llama /llama-chat} {
         file delete -force -- $diagnostic
     }
 }
+
+# Explicit turn-count preview is local and non-mutating; actual retention
+# remains a separate command. Both adapters see only ordinary fixture input.
+foreach {provider endpoint} {ollama /api/chat llama /llama-chat} {
+    set channel [file tempfile diagnostic]
+    try {
+        set input "hi\n/keep-preview 0\n/history\n/keep-preview\t1\n/keep-preview 129\n/keep-preview\n/keep-preview abc\n/keep-turns 0\n/history\n/quit\n"
+        set reply [exec -keepnewline -- $exe $provider $base$endpoint abc --interactive << $input 2>@ $channel]
+        if {$reply ne "a\x00b\n"} {error "Unexpected preview reply: $provider"}
+        flush $channel
+        seek $channel 0
+        set report [read $channel]
+        set offset 0
+        foreach fragment {
+            {History keep preview: 1 turns would be removed, 0 bytes would remain (unchanged)}
+            {History: 1 turns, 5 bytes}
+            {History keep preview: 0 turns would be removed, 5 bytes would remain (unchanged)}
+            {History retained: 0 bytes, 0 turns}
+            {History: 0 turns, 0 bytes}
+        } {
+            set match [string first $fragment $report $offset]
+            if {$match < 0} {error "Missing keep preview ($provider): $fragment"}
+            set offset [expr {$match + [string length $fragment]}]
+        }
+        if {[regexp -all {Invalid history turn limit} $report] != 3} {error "Invalid preview handling: $provider"}
+    } finally {
+        close $channel
+        file delete -force -- $diagnostic
+    }
+}
+puts "PASS: local keep-turn preview in both adapters"
