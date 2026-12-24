@@ -229,8 +229,8 @@ int main(int argc,char **argv)
                 continue;
             }
             if(!n) continue;
-            if(agent_ask(ask,&c,prompt,n,&result)) {status=1;continue;}
-            if(fwrite(response,1,result.len,stdout)!=result.len || fputc('\n',stdout)==EOF || fflush(stdout)) {status=1;break;}
+            if(agent_ask(ask,&c,prompt,n,&result)) {if(!status) status=1;continue;}
+            if(fwrite(response,1,result.len,stdout)!=result.len || fputc('\n',stdout)==EOF || fflush(stdout)) {if(!status) status=1;break;}
         }
     } else {
         size_t n=fread(prompt,1,sizeof prompt,stdin);

@@ -34,6 +34,7 @@ force-agent-build:
 
 TCLSH ?= tclsh
 integration: all check
+	$(TCLSH) tests/interactive-status.tcl ./build/agent
 	$(TCLSH) "$(LIBAI_FIXTURE)" $(TCLSH) tests/loopback.tcl ./build/agent
 .PHONY: integration
 
