@@ -128,7 +128,7 @@ int main(int argc,char **argv)
             if(n && prompt[n-1]=='\r') --n;
             if(n==5 && !memcmp(prompt,"/quit",5)) break;
             if(n==5 && !memcmp(prompt,"/help",5)) {
-                fputs("/help /history /drop /clear /quit /context /trim BYTES",stderr);
+                fputs("/help /history /drop /undo /clear /quit /context /trim BYTES",stderr);
 #ifdef AGENT_ENABLE_TOKEN_USAGE
                 fputs(" /usage",stderr);
 #endif
@@ -163,7 +163,12 @@ int main(int argc,char **argv)
                 }
                 if(!valid || limit>AGENT_SESSION_BYTES) fputs("Invalid history byte limit\n",stderr);
                 else if(agent_session_trim(&session,limit)) fputs("History trim failed\n",stderr);
-                else fprintf(stderr,"History retained: %zu bytes, %zu turns\n",session.used,session.count/2);
+                else {
+#ifdef AGENT_ENABLE_TOKEN_USAGE
+                    c.last_usage=(libai_token_usage){0};
+#endif
+                    fprintf(stderr,"History retained: %zu bytes, %zu turns\n",session.used,session.count/2);
+                }
                 continue;
             }
             if(n==8 && !memcmp(prompt,"/context",8)) {
@@ -188,8 +193,22 @@ int main(int argc,char **argv)
                 fprintf(stderr,"History: %zu turns, %zu bytes; free: %zu turns, %zu bytes\n",session.count/2,session.used,(AGENT_SESSION_MESSAGES-session.count)/2,AGENT_SESSION_BYTES-session.used);
                 continue;
             }
+            if(n==5 && !memcmp(prompt,"/undo",5)) {
+                if(c.history_incomplete) fputs("History incomplete; use /clear to reset\n",stderr);
+                else if(agent_session_drop_latest(&session)) fputs("No complete turn to remove\n",stderr);
+                else {
+#ifdef AGENT_ENABLE_TOKEN_USAGE
+                    c.last_usage=(libai_token_usage){0};
+#endif
+                    fputs("Latest turn removed\n",stderr);
+                }
+                continue;
+            }
             if(n==5 && !memcmp(prompt,"/drop",5)) {
                 if(agent_session_drop_oldest(&session)) fputs("No complete turn to remove\n",stderr);
+#ifdef AGENT_ENABLE_TOKEN_USAGE
+                else c.last_usage=(libai_token_usage){0};
+#endif
                 continue;
             }
             if(!n) continue;
