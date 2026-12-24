@@ -10,7 +10,7 @@ TOKEN_USAGE_CPPFLAGS ?=
 # Set TOKEN_USAGE_CPPFLAGS=-DAGENT_ENABLE_TOKEN_USAGE with matching libai headers/archive.
 all: build/agent
 
-build/agent: src/main.c src/agent.c src/agent.h src/session.h $(LIBAI_ARCHIVE) Makefile
+build/agent: src/main.c src/agent.c src/agent.h src/session.h $(LIBAI_ARCHIVE) Makefile force-agent-build
 	mkdir -p build
 	$(CC) $(CPPFLAGS) $(TOKEN_USAGE_CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -I"$(LIBAI_INCLUDE)" src/agent.c src/main.c $(LIBAI_ARCHIVE) $(LDFLAGS) `$(PKG_CONFIG) --libs libcurl` -o $@
 
@@ -27,7 +27,8 @@ install: all
 
 clean:
 	rm -rf build
-.PHONY: all check clean install
+.PHONY: all check clean install force-agent-build
+force-agent-build:
 
 TCLSH ?= tclsh
 integration: all check
