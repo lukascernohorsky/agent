@@ -109,5 +109,25 @@ int main(void)
                     if (agent_session_token_preflight(cap,used,reserve,incoming,&reclaim)!=expected ||
                         reclaim!=(expected==0?incoming-available:0)) return 53;
                 }
+    /* Variable-sized complete turns, including an empty assistant reply. */
+    agent_session_clear(&s);
+    if (agent_session_append(&s,"one",3,"",0) ||
+        agent_session_append(&s,"two",3,"answer",6) ||
+        agent_session_append(&s,"three",5,"ok",2)) return 54;
+    if (s.used!=19 || s.count!=6) return 55;
+    if (agent_session_get(&s,1,&data,&length) || length!=0) return 56;
+    for (size_t budget=0;budget<=19;budget++) {
+        const size_t expected=budget>=19?0:budget>=16?1:budget>=7?2:3;
+        static agent_session copy;
+        memcpy(&copy,&s,sizeof s);
+        if (agent_session_plan(&copy,AGENT_SESSION_BYTES-budget,&turns) ||
+            turns!=expected || memcmp(&copy,&s,sizeof s)) return 57;
+        if (agent_session_reserve(&copy,AGENT_SESSION_BYTES-budget) ||
+            copy.count!=6-2*expected || agent_session_validate(&copy)) return 58;
+        if (copy.used!=(expected==0?19:expected==1?16:expected==2?7:0)) return 59;
+        if (expected<3 &&
+            (agent_session_get(&copy,copy.count-2,&data,&length) ||
+             length!=5 || memcmp(data,"three",5))) return 60;
+    }
     return 0;
 }
