@@ -94,7 +94,7 @@ int main(int argc,char **argv)
         puts("Usage: agent ollama|llama FULL_CHAT_URL MODEL [--interactive] < prompt.txt");
         puts("       agent --help | --version");
         puts("Read a single prompt from stdin, or use --interactive for line-oriented conversations.");
-        puts("Interactive commands: /help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes /keep-turns N");
+        puts("Interactive commands: /help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes /keep-turns N /keep-preview N");
 #ifdef AGENT_ENABLE_TOKEN_USAGE
         puts("                      /usage");
 #endif
@@ -211,7 +211,7 @@ int main(int argc,char **argv)
             if(n && prompt[n-1]=='\r') --n;
             if(n==5 && !memcmp(prompt,"/quit",5)) break;
             if(n==5 && !memcmp(prompt,"/help",5)) {
-                fputs("/help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes /keep-turns N",stderr);
+                fputs("/help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes /keep-turns N /keep-preview N",stderr);
 #ifdef AGENT_ENABLE_TOKEN_USAGE
                 fputs(" /usage",stderr);
 #endif
@@ -247,6 +247,10 @@ int main(int argc,char **argv)
                 (n==11 || prompt[11]==' ' || prompt[11]=='\t')) {
                 trim_prefix=11;
                 keep_turns=1;
+            } else if(n>=13 && !memcmp(prompt,"/keep-preview",13) &&
+                (n==13 || prompt[13]==' ' || prompt[13]=='\t')) {
+                trim_prefix=13;
+                keep_turns=2;
             }
             if(trim_prefix) {
                 size_t limit=0, i=trim_prefix;
@@ -262,6 +266,12 @@ int main(int argc,char **argv)
                 if(i!=n) valid=0;
                 if(!valid || limit>(keep_turns?AGENT_SESSION_MESSAGES/2:AGENT_SESSION_BYTES))
                     fputs(keep_turns?"Invalid history turn limit\n":"Invalid history byte limit\n",stderr);
+                else if(keep_turns==2) {
+                    size_t turns,retained;
+                    if(agent_session_keep_preview(&session,limit,&turns,&retained))
+                        fputs("History keep preview failed\n",stderr);
+                    else fprintf(stderr,"History keep preview: %zu turns would be removed, %zu bytes would remain (unchanged)\n",turns,retained);
+                }
                 else if(keep_turns) {
 #ifdef AGENT_ENABLE_TOKEN_USAGE
                     size_t before=session.count;
