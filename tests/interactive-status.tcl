@@ -15,3 +15,24 @@ foreach {input expected} [list "$fullLine\n/quit\n" 1 "$invalidLine\n$fullLine\n
     }
 }
 puts "PASS: three local interactive exit-status checks"
+
+foreach provider {ollama llama} {
+    set channel [file tempfile diagnostic]
+    try {
+        set endpoint http://127.0.0.1:1/api/chat
+        set reply [exec -keepnewline -- $exe $provider $endpoint local-demo --interactive << "/provider\n/help\n/quit\n" 2>@ $channel]
+        if {$reply ne {}} {error "Provider info produced stdout"}
+        flush $channel
+        seek $channel 0
+        set report [read $channel]
+        foreach fragment [list "Provider: $provider" "Model: local-demo" {Chat endpoint: configured (not verified)} {Model listing endpoint: not configured} {CLI request mode: chat (non-streaming)} /provider] {
+            if {[string first $fragment $report] < 0} {error "Missing local provider info ($provider): $fragment"}
+        }
+        if {[string first $endpoint $report] >= 0} {error "Provider info exposed endpoint URL"}
+    } finally {
+        close $channel
+        file delete -force -- $diagnostic
+    }
+}
+if {[string first /provider [exec -- $exe --help]] < 0} {error "Provider info omitted from CLI help"}
+puts "PASS: local provider information for both adapters"

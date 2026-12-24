@@ -79,7 +79,7 @@ int main(int argc,char **argv)
         puts("Usage: agent ollama|llama FULL_CHAT_URL MODEL [--interactive] < prompt.txt");
         puts("       agent --help | --version");
         puts("Read a single prompt from stdin, or use --interactive for line-oriented conversations.");
-        puts("Interactive commands: /help /history /drop /undo /clear /quit /context /trim BYTES");
+        puts("Interactive commands: /help /history /drop /undo /clear /quit /context /trim BYTES /provider");
 #ifdef AGENT_ENABLE_TOKEN_USAGE
         puts("                      /usage");
 #endif
@@ -140,7 +140,7 @@ int main(int argc,char **argv)
             if(n && prompt[n-1]=='\r') --n;
             if(n==5 && !memcmp(prompt,"/quit",5)) break;
             if(n==5 && !memcmp(prompt,"/help",5)) {
-                fputs("/help /history /drop /undo /clear /quit /context /trim BYTES",stderr);
+                fputs("/help /history /drop /undo /clear /quit /context /trim BYTES /provider",stderr);
 #ifdef AGENT_ENABLE_TOKEN_USAGE
                 fputs(" /usage",stderr);
 #endif
@@ -187,6 +187,13 @@ int main(int argc,char **argv)
 #endif
                     fprintf(stderr,"History retained: %zu bytes, %zu turns\n",session.used,session.count/2);
                 }
+                continue;
+            }
+            if(n==9 && !memcmp(prompt,"/provider",9)) {
+                fprintf(stderr,"Provider: %s\nModel: %s\n",argv[1],c.model);
+                fputs("Chat endpoint: configured (not verified)\n"
+                    "Model listing endpoint: not configured\n"
+                    "CLI request mode: chat (non-streaming)\n",stderr);
                 continue;
             }
             if(n==8 && !memcmp(prompt,"/context",8)) {

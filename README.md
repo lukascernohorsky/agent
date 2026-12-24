@@ -32,6 +32,8 @@ Complete user/assistant turns are kept in memory during the session.
 Prompts go to stderr; replies go to stdout followed by a newline.
 Use `/quit` or EOF to exit. Invalid lines and failed requests are reported
 without ending the session; an error produces a nonzero final exit status.
+`/provider` shows local provider and model settings without printing the endpoint URL or contacting the provider.
+
 `/help` lists the local commands; `/history`, `/context`, `/drop`,
 `/undo`, `/trim BYTES` and `/clear` inspect or manage the in-memory history. `/undo` removes the latest complete turn.
 The trim byte limit accepts spaces or tabs around its decimal argument.
