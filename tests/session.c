@@ -132,5 +132,11 @@ int main(void)
         un!=3 || an || memcmp(u,"two",3)) return 62;
     if (agent_session_turn(&s,(size_t)-1,&u,&un,&a,&an)!=-1 ||
         un!=3 || an || memcmp(u,"two",3)) return 63;
+    if (agent_session_turn(&s,0,NULL,&un,&a,&an)!=-1 ||
+        agent_session_turn(&s,0,&u,NULL,&a,&an)!=-1 ||
+        agent_session_turn(&s,0,&u,&un,NULL,&an)!=-1 ||
+        agent_session_turn(&s,0,&u,&un,&a,NULL)!=-1) return 64;
+    s.entries[1].offset=0;
+    if (agent_session_turn(&s,0,&u,&un,&a,&an)!=-1) return 65;
     return 0;
 }
