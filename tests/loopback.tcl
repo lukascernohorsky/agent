@@ -71,3 +71,9 @@ try {
     close $channel
     file delete -force -- $diagnostic
 }
+
+# Undo is local, and the next request must contain only the new user turn.
+foreach {provider endpoint} {ollama /api/chat llama /llama-chat} {
+    set reply [exec -keepnewline -- $exe $provider $base$endpoint abc --interactive << "hi\n/undo\nhi\n/undo\n/undo\n/quit\n" 2>@ stderr]
+    if {$reply ne "a\x00b\na\x00b\n"} {error "Undo did not restore empty conversation: $provider"}
+}
