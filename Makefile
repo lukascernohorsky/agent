@@ -36,22 +36,17 @@ TCLSH ?= tclsh
 integration: all check
 	$(TCLSH) tests/interactive-status.tcl ./build/agent
 	$(TCLSH) "$(LIBAI_FIXTURE)" $(TCLSH) tests/loopback.tcl ./build/agent
+	$(TCLSH) tests/generation-options.tcl ./build/agent "$(LIBAI_FIXTURE)"
 .PHONY: integration
 
 # Verify both configuration transitions without removing build artifacts.
 check-token-toggle:
 	$(MAKE) all TOKEN_USAGE_CPPFLAGS=
-	printf '/usage\n/context\n/quit\n' | ./build/agent ollama http://127.0.0.1:1/api/chat test --interactive 2>build/token-toggle.log
-	grep -F 'Token usage support not compiled in' build/token-toggle.log
-	grep -F 'Last measured input budget used: unknown (token usage support not compiled in)' build/token-toggle.log
+	$(TCLSH) tests/token-toggle.tcl ./build/agent off
 	$(MAKE) all TOKEN_USAGE_CPPFLAGS=-DAGENT_ENABLE_TOKEN_USAGE
-	printf '/usage\n/context\n/quit\n' | ./build/agent ollama http://127.0.0.1:1/api/chat test --interactive 2>build/token-toggle.log
-	grep -F 'Token usage unavailable' build/token-toggle.log
-	grep -F 'Last measured input budget used: unknown' build/token-toggle.log
+	$(TCLSH) tests/token-toggle.tcl ./build/agent on
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -Isrc -I"$(LIBAI_INCLUDE)" tests/context_display.c -o build/context-display
 	./build/context-display
 	$(MAKE) all TOKEN_USAGE_CPPFLAGS=
-	printf '/usage\n/context\n/quit\n' | ./build/agent ollama http://127.0.0.1:1/api/chat test --interactive 2>build/token-toggle.log
-	grep -F 'Token usage support not compiled in' build/token-toggle.log
-	grep -F 'Last measured input budget used: unknown (token usage support not compiled in)' build/token-toggle.log
+	$(TCLSH) tests/token-toggle.tcl ./build/agent off
 .PHONY: check-token-toggle

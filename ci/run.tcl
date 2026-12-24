@@ -30,7 +30,7 @@ if {[auto_execok xvfb-run] ne {}} {
 if {$libai ne {}} {
     set flags [list LIBAI_INCLUDE=[file join $libai include libai] LIBAI_ARCHIVE=[file join $libai lib libai.a]]
     run $make {*}$flags all
-    run $make {*}$flags check-token-toggle
+    run $make {*}$flags TCLSH=[info nameofexecutable] check-token-toggle
     if {$fixture ne {}} {run $make {*}$flags LIBAI_FIXTURE=$fixture TCLSH=[info nameofexecutable] integration}
     if {$stage ne {}} {
         run $make {*}$flags install DESTDIR=$stage PREFIX=/usr/local
