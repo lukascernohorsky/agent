@@ -333,8 +333,13 @@ int main(int argc,char **argv)
                 if (!agent_context_occupancy(c.last_usage,context_capacity,context_reserve,&percent))
                     fprintf(stderr,"Last measured input budget used: %u%% (configured diagnostic budget; not next request size)\n",percent);
                 else fputs("Last measured input budget used: unknown\n",stderr);
+                size_t remaining;
+                if (!agent_context_remaining(c.last_usage,context_capacity,context_reserve,&remaining))
+                    fprintf(stderr,"Last measured input budget remaining: %zu tokens (configured diagnostic budget; not verified)\n",remaining);
+                else fputs("Last measured input budget remaining: unknown\n",stderr);
 #else
                 fputs("Last measured input budget used: unknown (token usage support not compiled in)\n",stderr);
+                fputs("Last measured input budget remaining: unknown (token usage support not compiled in)\n",stderr);
 #endif
                 continue;
             }
