@@ -132,3 +132,35 @@ try {
         if {[dict exists $savedContext $key]} {set ::env($key) [dict get $savedContext $key]}
     }
 }
+
+# Test populated history and discard complete turns before the next request.
+foreach {provider endpoint} {ollama /api/chat llama /llama-chat} {
+    set channel [file tempfile diagnostic]
+    try {
+        set input "hi\n/history\n/trim 5\n/history\n/trim 4\n/history\nhi\n/history\n/drop\n/history\nhi\n/history\n/clear\n/history\n/quit\n"
+        set reply [exec -keepnewline -- $exe $provider $base$endpoint abc --interactive << $input 2>@ $channel]
+        if {$reply ne "a\x00b\na\x00b\na\x00b\n"} {error "Unexpected history lifecycle reply: $provider"}
+        flush $channel
+        seek $channel 0
+        set report [read $channel]
+        set offset 0
+        foreach fragment {
+            {History: 1 turns, 5 bytes}
+            {History retained: 5 bytes, 1 turns}
+            {History: 1 turns, 5 bytes}
+            {History retained: 0 bytes, 0 turns}
+            {History: 0 turns, 0 bytes}
+            {History: 1 turns, 5 bytes}
+            {History: 0 turns, 0 bytes}
+            {History: 1 turns, 5 bytes}
+            {History: 0 turns, 0 bytes}
+        } {
+            set match [string first $fragment $report $offset]
+            if {$match < 0} {error "Missing history transition ($provider): $fragment"}
+            set offset [expr {$match + [string length $fragment]}]
+        }
+    } finally {
+        close $channel
+        file delete -force -- $diagnostic
+    }
+}
