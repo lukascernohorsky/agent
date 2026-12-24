@@ -149,5 +149,16 @@ int main(void)
             agent_session_drop_latest(&s) || agent_session_validate(&s)) return 67;
     }
     if (s.count || s.used) return 68;
+    static char full[AGENT_SESSION_BYTES];
+    memset(full,'x',sizeof full);
+    if (agent_session_append(&s,full,sizeof full,"",0)) return 69;
+    memcpy(&snapshot,&s,sizeof s);
+    if (agent_session_append(&s,"x",1,"",0)!=-1 ||
+        memcmp(&snapshot,&s,sizeof s)) return 70;
+    if (agent_session_turn(&s,0,&u,&un,&a,&an) ||
+        un!=sizeof full || an || memcmp(u,full,sizeof full)) return 71;
+    if (agent_session_drop_latest(&s) || s.used || s.count) return 72;
+    for (size_t i=0;i<sizeof s.bytes;i++)
+        if (s.bytes[i]) return 73;
     return 0;
 }
