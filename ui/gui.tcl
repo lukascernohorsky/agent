@@ -10,16 +10,27 @@ set channel ""
 set output ""
 set outputLimit 1048576
 wm title . "Agent"
-text .log -wrap word -state disabled
+text .log -wrap word -state disabled -yscrollcommand [list .scroll set]
+ttk::scrollbar .scroll -orient vertical -command [list .log yview]
 ttk::entry .prompt
 ttk::button .send -text Send -command send
+ttk::button .clear -text "Clear transcript" -command clearTranscript
 ttk::label .status -text Ready
 grid .log -row 0 -column 0 -columnspan 2 -sticky nsew
+grid .scroll -row 0 -column 2 -sticky ns
 grid .prompt -row 1 -column 0 -sticky ew
 grid .send -row 1 -column 1
-grid .status -row 2 -column 0 -columnspan 2 -sticky w
+grid .status -row 2 -column 0 -sticky w
+grid .clear -row 2 -column 1 -sticky e
 grid rowconfigure . 0 -weight 1
 grid columnconfigure . 0 -weight 1
+proc clearTranscript {} {
+    global channel
+    if {$channel ne ""} return
+    .log configure -state normal
+    .log delete 1.0 end
+    .log configure -state disabled
+}
 proc logText {s} {
     .log configure -state normal
     .log insert end $s
@@ -50,6 +61,7 @@ proc send {} {
     fconfigure $ch -blocking 0 -encoding utf-8 -translation lf
     .prompt delete 0 end
     .send configure -state disabled
+    .clear configure -state disabled
     .status configure -text Working
     logText "You: $prompt\n"
     fileevent $ch readable receive
@@ -82,6 +94,7 @@ proc finish {failed} {
     }
     set output ""
     .send configure -state normal
+    .clear configure -state normal
 }
 proc quit {} {
     global channel

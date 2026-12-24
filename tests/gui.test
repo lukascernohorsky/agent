@@ -110,6 +110,44 @@ test agent-gui-11 {UTF-8 byte limit permits exactly one MiB of ordinary Unicode}
     .prompt delete 0 end
     .status configure -text Ready
 } -result {1 {} {Prompt too large}}
+test agent-gui-12 {Native scrollbar is connected to transcript} -body {
+    list [.log cget -yscrollcommand] [.scroll cget -command] [.scroll cget -orient]
+} -result {{.scroll set} {.log yview} vertical}
+test agent-gui-13 {Clear transcript preserves typed prompt and read-only state} -setup {
+    logText "old conversation\n"
+    .prompt insert 0 pending
+} -body {
+    .clear invoke
+    list [.log get 1.0 end-1c] [.log cget -state] [.prompt get]
+} -cleanup {
+    .prompt delete 0 end
+} -result {{} disabled pending}
+test agent-gui-14 {Clear is refused while a request is active} -setup {
+    set channel [file tempfile tmp]
+    logText "active conversation\n"
+    set oldText [.log get 1.0 end-1c]
+} -body {
+    clearTranscript
+    expr {[.log get 1.0 end-1c] eq $oldText && $channel ne {} &&
+        [.log cget -state] eq "disabled"}
+} -cleanup {
+    close $channel
+    set channel {}
+    file delete -- $tmp
+    clearTranscript
+} -result 1
+test agent-gui-15 {Completion restores clear control} -setup {
+    set channel [file tempfile tmp]
+    set output "done"
+    .send configure -state disabled
+    .clear configure -state disabled
+} -body {
+    finish 0
+    list [.send cget -state] [.clear cget -state] [.log cget -state]
+} -cleanup {
+    file delete -- $tmp
+    clearTranscript
+} -result {normal normal disabled}
 set failed $::tcltest::numTests(Failed)
 ::tcltest::cleanupTests
 destroy .
