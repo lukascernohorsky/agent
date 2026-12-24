@@ -163,7 +163,12 @@ int main(int argc,char **argv)
                 }
                 if(!valid || limit>AGENT_SESSION_BYTES) fputs("Invalid history byte limit\n",stderr);
                 else if(agent_session_trim(&session,limit)) fputs("History trim failed\n",stderr);
-                else fprintf(stderr,"History retained: %zu bytes, %zu turns\n",session.used,session.count/2);
+                else {
+#ifdef AGENT_ENABLE_TOKEN_USAGE
+                    c.last_usage=(libai_token_usage){0};
+#endif
+                    fprintf(stderr,"History retained: %zu bytes, %zu turns\n",session.used,session.count/2);
+                }
                 continue;
             }
             if(n==8 && !memcmp(prompt,"/context",8)) {
@@ -201,6 +206,9 @@ int main(int argc,char **argv)
             }
             if(n==5 && !memcmp(prompt,"/drop",5)) {
                 if(agent_session_drop_oldest(&session)) fputs("No complete turn to remove\n",stderr);
+#ifdef AGENT_ENABLE_TOKEN_USAGE
+                else c.last_usage=(libai_token_usage){0};
+#endif
                 continue;
             }
             if(!n) continue;
