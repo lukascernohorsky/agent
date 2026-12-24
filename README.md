@@ -54,7 +54,9 @@ with a supporting libai build. It requests an output cap, not a context
 window size or a verified server limit. Unset retains server defaults;
 wrong-provider and unsupported-build requests are rejected.
 
-`/help` lists the local commands; `/history`, `/context`, `/drop`,
+`/help` lists the local commands; `/help COMMAND` describes a single command
+(with or without its leading slash). Unknown help topics remain local.
+`/history`, `/context`, `/drop`,
 `/undo`, `/trim BYTES` and `/clear` inspect or manage the in-memory history. `/undo` removes the latest complete turn.
 The trim byte limit accepts spaces or tabs around its decimal argument.
 `/trim-preview BYTES` predicts the same complete-turn removal and remaining

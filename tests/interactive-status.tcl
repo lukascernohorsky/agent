@@ -183,3 +183,33 @@ foreach provider {ollama llama} {
     }
 }
 puts "PASS: local status reports cumulative exit status and stored history"
+
+# Topic help is entirely local, including unsupported or malformed topics.
+foreach provider {ollama llama} {
+    set channel [file tempfile diagnostic]
+    try {
+        set reply [exec -keepnewline -- $exe $provider http://127.0.0.1:1/api/chat local-demo --interactive << "/help trim-preview\n/help\t/keep-preview  \n/help status\n/help usage\n/help nonsense\n/help trim 1\n/help /\n/help\t\n/quit\n" 2>@ $channel]
+        if {$reply ne {}} {error "Help topic produced stdout: $provider"}
+        flush $channel
+        seek $channel 0
+        set report [read $channel]
+        foreach fragment {
+            {/trim-preview BYTES: predict byte-limit trimming}
+            {/keep-preview N: predict turn retention}
+            {/status: show cumulative exit status}
+        } {
+            if {[string first $fragment $report] < 0} {error "Missing help topic: $provider ($fragment)"}
+        }
+        if {[regexp -all -- {Unknown help topic} $report] != 4} {error "Unexpected unknown help topics: $provider"}
+        if {[string first /usage [exec -- $exe --help]] >= 0} {
+            set expected {/usage: report the last measured token usage}
+        } else {
+            set expected {/usage: token usage support is not compiled in.}
+        }
+        if {[string first $expected $report] < 0} {error "Incorrect local token help: $provider"}
+    } finally {
+        close $channel
+        file delete -force -- $diagnostic
+    }
+}
+puts "PASS: local topic help for both adapters and token configurations"
