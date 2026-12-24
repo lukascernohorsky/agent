@@ -1,0 +1,24 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+#ifndef AGENT_CONTEXT_DISPLAY_H
+#define AGENT_CONTEXT_DISPLAY_H
+#include "token_usage.h"
+#if defined(__has_include)
+# if __has_include("context_policy.h")
+#  include "context_policy.h"
+# endif
+#endif
+static inline int agent_context_occupancy(libai_token_usage usage,size_t capacity,
+    size_t reserve,unsigned *out)
+{
+    if (!out) return -1;
+    *out=0;
+#ifdef LIBAI_HAVE_CONTEXT_USED_PERCENT
+    if (!(usage.known & LIBAI_USAGE_INPUT)) return -1;
+    return libai_context_used_percent((libai_model_context){.runtime_limit=capacity},
+        usage.input,reserve,out);
+#else
+    (void)usage; (void)capacity; (void)reserve;
+    return -1;
+#endif
+}
+#endif

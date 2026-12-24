@@ -6,6 +6,7 @@
 #include "ollama_tags.h"
 #ifdef AGENT_ENABLE_TOKEN_USAGE
 #include "token_usage.h"
+#include "context_display.h"
 #endif
 #include <stdio.h>
 #include <stdlib.h>
@@ -203,6 +204,12 @@ int main(int argc,char **argv)
                    (LIBAI_USAGE_INPUT|LIBAI_USAGE_OUTPUT) &&
                    c.last_usage.output<=SIZE_MAX-c.last_usage.input)
                     fprintf(stderr,"Last measured total: %zu tokens (not next request size)\n",c.last_usage.input+c.last_usage.output);
+                unsigned percent;
+                if (!agent_context_occupancy(c.last_usage,context_capacity,context_reserve,&percent))
+                    fprintf(stderr,"Last measured input budget used: %u%% (not next request size)\n",percent);
+                else fputs("Last measured input budget used: unknown\n",stderr);
+#else
+                fputs("Last measured input budget used: unknown (token usage support not compiled in)\n",stderr);
 #endif
                 continue;
             }
