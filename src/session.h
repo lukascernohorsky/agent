@@ -140,6 +140,17 @@ static inline int agent_session_token_preflight(size_t capacity,size_t used,size
     *reclaim=incoming-remaining;
     return 0;
 }
+/* Remove the newest complete turn without disturbing earlier messages. */
+static inline int agent_session_drop_latest(agent_session *s)
+{
+    if (agent_session_validate(s) || s->count < 2) return -1;
+    size_t start=s->entries[s->count-2].offset;
+    memset(s->bytes+start,0,s->used-start);
+    s->used=start;
+    s->count-=2;
+    memset(s->entries+s->count,0,2*sizeof s->entries[0]);
+    return 0;
+}
 static inline void agent_session_clear(agent_session *s)
 {
     if (s) memset(s,0,sizeof *s);
