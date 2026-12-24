@@ -1,0 +1,92 @@
+# SPDX-License-Identifier: Apache-2.0
+package require Tk 8.6 9
+package require tcltest 2
+namespace import ::tcltest::test
+set root [file dirname [file dirname [file normalize [info script]]]]
+set argv [list [file join $root build agent] ollama http://127.0.0.1:1/api/chat abc]
+source [file join $root ui gui.tcl]
+update
+test agent-gui-1 {Empty prompt does not launch a request} -body {
+    .send invoke
+    list $channel [.status cget -text]
+} -result {{} Ready}
+test agent-gui-2 {Oversize prompt is rejected before launch} -body {
+    .prompt insert 0 [string repeat x 1048577]
+    .send invoke
+    list $channel [.status cget -text]
+} -cleanup {
+    .prompt delete 0 end
+} -result {{} {Prompt too large}}
+test agent-gui-3 {Transcript remains read only} -body {
+    logText "test\n"
+    list [.log get 1.0 end-1c] [.log cget -state]
+} -result [list "test\n" disabled]
+test agent-gui-4 {Return binding rejects oversized prompt} -body {
+    .prompt insert 0 [string repeat x 1048577]
+    .status configure -text Ready
+    focus -force .prompt
+    update
+    event generate .prompt <KeyPress-Return>
+    update
+    list $channel [.status cget -text]
+} -cleanup {
+    .prompt delete 0 end
+} -result {{} {Prompt too large}}
+test agent-gui-5 {Quit refuses to destroy window during active request} -setup {
+    set channel [file tempfile tmp]
+} -body {
+    quit
+    list [winfo exists .] [.status cget -text]
+} -cleanup {
+    close $channel
+    set channel {}
+    file delete -- $tmp
+    .status configure -text Ready
+} -result {1 {Wait for active request}}
+test agent-gui-6 {Active request prevents duplicate send} -setup {
+    set channel [file tempfile tmp]
+    .prompt insert 0 pending
+} -body {
+    set original $channel
+    send
+    list [expr {$channel eq $original}] [.prompt get]
+} -cleanup {
+    close $channel
+    set channel {}
+    file delete -- $tmp
+    .prompt delete 0 end
+} -result {1 pending}
+test agent-gui-7 {Transcript retains Unicode and stays read only} -body {
+    logText "Příliš žluťoučký kůň\n"
+    list [string match "*Příliš žluťoučký kůň\n" [.log get 1.0 end-1c]] [.log cget -state]
+} -result {1 disabled}
+test agent-gui-8 {Transcript retention is bounded} -body {
+    logText [string repeat "line\n" 2200]
+    expr {[lindex [split [.log index end] .] 0] <= 2001 && [.log cget -state] eq "disabled"}
+} -result 1
+test agent-gui-9 {Successful completion restores controls} -setup {
+    set channel [file tempfile tmp]
+    set output "kůň"
+    .send configure -state disabled
+} -body {
+    finish 0
+    list $channel $output [.send cget -state] [.status cget -text] \
+        [string match "*Agent: kůň\n" [.log get 1.0 end-1c]]
+} -cleanup {
+    file delete -- $tmp
+} -result {{} {} normal Ready 1}
+test agent-gui-10 {Failed completion discards partial response} -setup {
+    set channel [file tempfile tmp]
+    set output "unique-partial-response"
+    .send configure -state disabled
+} -body {
+    finish 1
+    list $channel $output [.send cget -state] [.status cget -text] \
+        [string first unique-partial-response [.log get 1.0 end-1c]]
+} -cleanup {
+    file delete -- $tmp
+} -result {{} {} normal {Request failed} -1}
+set failed $::tcltest::numTests(Failed)
+::tcltest::cleanupTests
+destroy .
+exit [expr {$failed != 0}]

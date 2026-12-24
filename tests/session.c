@@ -43,5 +43,122 @@ int main(void)
     if (agent_session_token_preflight(32768,26000,4096,2672,&reclaim)!=1 || reclaim) return 29;
     if (agent_session_token_preflight(32768,26000,4096,3000,&reclaim)!=0 || reclaim!=328) return 30;
     if (agent_session_token_preflight(32768,26000,4096,30000,&reclaim)!=-1) return 31;
+    agent_session_clear(&s);
+    for (size_t i=0;i<10000;i++) {
+        char user=(char)(i%127+1);
+        if (agent_session_append(&s,&user,1,"a\0b",3)) return 32;
+        if (agent_session_get(&s,1,&data,&length) || length!=3 || memcmp(data,"a\0b",3)) return 33;
+        if (agent_session_drop_oldest(&s) || s.used || s.count) return 34;
+    }
+    for (size_t i=0;i<64;i++)
+        if (agent_session_append(&s,"abc",3,"def",3)) return 35;
+    for (size_t i=0;i<64;i++) {
+        size_t requested=AGENT_SESSION_BYTES-s.used+1;
+        if (agent_session_plan(&s,requested,&turns) || turns!=1) return 36;
+        if (agent_session_reserve(&s,requested)) return 37;
+        if (s.count!=2*(63-i) || s.used!=6*(63-i)) return 38;
+    }
+    /* Invalid history must never be extended or reserved. */
+    static agent_session snapshot;
+    for (int kind=0;kind<6;kind++) {
+        agent_session_clear(&s);
+        if (agent_session_append(&s,"abc",3,"def",3)) return 39;
+        switch (kind) {
+        case 0: s.entries[1].offset=2; break;
+        case 1: s.entries[1].length=(size_t)-1; break;
+        case 2: s.count=1; break;
+        case 3: s.used=AGENT_SESSION_BYTES+1u; break;
+        case 4: s.entries[0].length=0; break;
+        case 5: s.used++; break;
+        }
+        memcpy(&snapshot,&s,sizeof s);
+        if (agent_session_validate(&s)!=-1 ||
+            agent_session_get(&s,0,&data,&length)!=-1 ||
+            agent_session_drop_oldest(&s)!=-1 ||
+            agent_session_append(&s,"x",1,"y",1)!=-1 ||
+            agent_session_can_reserve(&s,2)!=-1 ||
+            agent_session_plan(&s,2,&turns)!=-1 ||
+            agent_session_reserve(&s,2)!=-1 ||
+            memcmp(&snapshot,&s,sizeof s)) return 40+kind;
+    }
+    agent_session_clear(&s);
+    if (agent_session_validate(&s)) return 46;
+    if (agent_session_append(&s,"x",1,"",0) ||
+        agent_session_validate(&s)) return 47;
+    agent_session_clear(&s);
+    for (size_t i=0;i<128;i++) {
+        unsigned char u=(unsigned char)(i+1), a=(unsigned char)(255-i);
+        if (agent_session_append(&s,(const char *)&u,1,(const char *)&a,1)) return 48;
+    }
+    for (size_t i=0;i<64;i++)
+        if (agent_session_drop_oldest(&s)) return 49;
+    for (size_t i=0;i<64;i++) {
+        if (agent_session_get(&s,2*i,&data,&length) ||
+            length!=1 || (unsigned char)*data!=i+65) return 50;
+        if (agent_session_get(&s,2*i+1,&data,&length) ||
+            length!=1 || (unsigned char)*data!=191-i) return 51;
+    }
+    if (agent_session_validate(&s)) return 52;
+    for (size_t cap=1;cap<=16;cap++)
+        for (size_t reserve=0;reserve<=cap;reserve++)
+            for (size_t used=0;used<=cap-reserve;used++)
+                for (size_t incoming=0;incoming<=cap+1;incoming++) {
+                    size_t available=cap-reserve-used;
+                    int expected=incoming>cap-reserve?-1:incoming>available?0:1;
+                    reclaim=99;
+                    if (agent_session_token_preflight(cap,used,reserve,incoming,&reclaim)!=expected ||
+                        reclaim!=(expected==0?incoming-available:0)) return 53;
+                }
+    agent_session_clear(&s);
+    if (agent_session_drop_latest(&s)!=-1) return 54;
+    if (agent_session_append(&s,"one",3,"first",5) ||
+        agent_session_append(&s,"two",3,"",0)) return 55;
+    if (agent_session_drop_latest(&s) || s.count!=2 || s.used!=8 ||
+        memcmp(s.bytes,"onefirst",8) || s.bytes[8]) return 56;
+    if (agent_session_validate(&s) || agent_session_drop_latest(&s) ||
+        s.count || s.used || s.bytes[0]) return 57;
+    if (agent_session_append(&s,"x",1,"y",1)) return 58;
+    s.entries[1].offset=0;
+    memcpy(&snapshot,&s,sizeof s);
+    if (agent_session_drop_latest(&s)!=-1 || memcmp(&snapshot,&s,sizeof s)) return 59;
+    agent_session_clear(&s);
+    const char *u=NULL,*a=NULL;
+    size_t un=0,an=0;
+    if (agent_session_append(&s,"one",3,"first",5) ||
+        agent_session_append(&s,"two",3,"",0)) return 60;
+    if (agent_session_turn(&s,0,&u,&un,&a,&an) ||
+        un!=3 || an!=5 || memcmp(u,"one",3) || memcmp(a,"first",5)) return 61;
+    if (agent_session_turn(&s,1,&u,&un,&a,&an) ||
+        un!=3 || an || memcmp(u,"two",3)) return 62;
+    if (agent_session_turn(&s,(size_t)-1,&u,&un,&a,&an)!=-1 ||
+        un!=3 || an || memcmp(u,"two",3)) return 63;
+    if (agent_session_turn(&s,0,NULL,&un,&a,&an)!=-1 ||
+        agent_session_turn(&s,0,&u,NULL,&a,&an)!=-1 ||
+        agent_session_turn(&s,0,&u,&un,NULL,&an)!=-1 ||
+        agent_session_turn(&s,0,&u,&un,&a,NULL)!=-1) return 64;
+    s.entries[1].offset=0;
+    if (agent_session_turn(&s,0,&u,&un,&a,&an)!=-1) return 65;
+    agent_session_clear(&s);
+    for (size_t i=0;i<AGENT_SESSION_MESSAGES/2;i++) {
+        char value=(char)(i+1);
+        if (agent_session_append(&s,&value,1,"",0)) return 66;
+    }
+    for (size_t i=AGENT_SESSION_MESSAGES/2;i>0;i--) {
+        if (agent_session_turn(&s,i-1,&u,&un,&a,&an) ||
+            un!=1 || an!=0 || (unsigned char)*u!=i ||
+            agent_session_drop_latest(&s) || agent_session_validate(&s)) return 67;
+    }
+    if (s.count || s.used) return 68;
+    static char full[AGENT_SESSION_BYTES];
+    memset(full,'x',sizeof full);
+    if (agent_session_append(&s,full,sizeof full,"",0)) return 69;
+    memcpy(&snapshot,&s,sizeof s);
+    if (agent_session_append(&s,"x",1,"",0)!=-1 ||
+        memcmp(&snapshot,&s,sizeof s)) return 70;
+    if (agent_session_turn(&s,0,&u,&un,&a,&an) ||
+        un!=sizeof full || an || memcmp(u,full,sizeof full)) return 71;
+    if (agent_session_drop_latest(&s) || s.used || s.count) return 72;
+    for (size_t i=0;i<sizeof s.bytes;i++)
+        if (s.bytes[i]) return 73;
     return 0;
 }

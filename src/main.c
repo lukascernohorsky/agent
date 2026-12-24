@@ -1,11 +1,21 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "agent.h"
+#include "session.h"
 #include "http.h"
 #include "llama_provider.h"
 #include "ollama_tags.h"
+#ifdef AGENT_ENABLE_TOKEN_USAGE
+#include "token_usage.h"
+#endif
 #include <stdio.h>
+#include <stdlib.h>
+#include <stdint.h>
 #include <string.h>
-typedef struct {ide_provider provider; const char *model;} client;
+typedef struct {ide_provider provider; const char *model; agent_session *session; int history_incomplete; size_t context_capacity, context_reserve;
+#ifdef AGENT_ENABLE_TOKEN_USAGE
+    libai_token_usage last_usage;
+#endif
+} client;
 static int receive(ide_provider_event e,ide_provider_text t,void *ctx)
 {
     if(e==IDE_PROVIDER_DONE) return 0;
@@ -14,11 +24,50 @@ static int receive(ide_provider_event e,ide_provider_text t,void *ctx)
 static int ask(void *ctx,const char *text,size_t n,answer *out)
 {
     client *c=ctx;
-    ide_provider_message msg={IDE_PROVIDER_USER,{text,n}};
+    ide_provider_message msgs[AGENT_SESSION_MESSAGES+1];
+    size_t count=0;
+    if(c->session) {
+        if(c->history_incomplete) {fputs("History incomplete; use /clear to reset\n",stderr); return 1;}
+        if(c->session->count % 2 || c->session->count > AGENT_SESSION_MESSAGES-2 ||
+           c->session->used > AGENT_SESSION_BYTES ||
+           n >= AGENT_SESSION_BYTES-c->session->used) {
+            fputs("History full; use /drop or /clear to free space\n",stderr);
+            return 1;
+        }
+        for(size_t i=0;i<c->session->count;i++) {
+            const char *data; size_t len;
+            if(agent_session_get(c->session,i,&data,&len)) return 1;
+            msgs[count++]=(ide_provider_message){i%2?IDE_PROVIDER_ASSISTANT:IDE_PROVIDER_USER,{data,len}};
+        }
+    }
+    msgs[count++]=(ide_provider_message){IDE_PROVIDER_USER,{text,n}};
     ide_provider_request req={.operation=IDE_PROVIDER_CHAT,
-        .model={c->model,strlen(c->model)},.messages=&msg,.count=1};
+        .model={c->model,strlen(c->model)},.messages=msgs,.count=count};
+#ifdef AGENT_ENABLE_TOKEN_USAGE
+    libai_token_usage usage={0};
+    req.usage=&usage;
+#endif
     ide_provider_result r=ide_provider_execute(&c->provider,&req,receive,out);
+#ifdef AGENT_ENABLE_TOKEN_USAGE
+    if(r==IDE_PROVIDER_OK && c->session) {
+        c->last_usage=usage;
+        if(usage.known & LIBAI_USAGE_INPUT) fprintf(stderr,"Input tokens: %zu\n",usage.input);
+        if(usage.known & LIBAI_USAGE_OUTPUT) fprintf(stderr,"Output tokens: %zu\n",usage.output);
+        if(c->context_capacity && (usage.known & LIBAI_USAGE_INPUT)) {
+            size_t budget=c->context_capacity-c->context_reserve;
+            if(usage.input>=budget)
+                fputs("Context budget reached; use /trim or /drop before continuing.\n",stderr);
+            else if(usage.input>=budget-budget/5)
+                fputs("Context warning: at least 80% of input budget used.\n",stderr);
+        }
+    }
+#endif
     if(r!=IDE_PROVIDER_OK) fprintf(stderr,"%s\n",ide_provider_result_message(r));
+    if(r==IDE_PROVIDER_OK && c->session &&
+       agent_session_append(c->session,text,n,out->data,out->len)) {
+        fputs("Response not saved: history full; use /clear to reset\n",stderr);
+        c->history_incomplete=1;
+    }
     return r!=IDE_PROVIDER_OK;
 }
 int main(int argc,char **argv)
@@ -31,10 +80,37 @@ int main(int argc,char **argv)
         fputs("Usage: agent ollama|llama FULL_CHAT_URL MODEL [--interactive] < prompt.txt\n",stderr);
         return 2;
     }
+    size_t context_capacity=0;
+    const char *configured=getenv("AGENT_CONTEXT_TOKENS");
+    if(configured) {
+        for(const char *p=configured;*p;p++) {
+            if(*p<'0'||*p>'9'||context_capacity>(SIZE_MAX-(size_t)(*p-'0'))/10) {
+                fputs("Invalid AGENT_CONTEXT_TOKENS\n",stderr);return 2;
+            }
+            context_capacity=context_capacity*10+(size_t)(*p-'0');
+        }
+        if(!context_capacity) {fputs("Invalid AGENT_CONTEXT_TOKENS\n",stderr);return 2;}
+    }
+    size_t context_reserve=0;
+    const char *reserve=getenv("AGENT_CONTEXT_RESERVE");
+    if(reserve) {
+        if(!*reserve) {fputs("Invalid AGENT_CONTEXT_RESERVE\n",stderr);return 2;}
+        for(const char *p=reserve;*p;p++) {
+            if(*p<'0'||*p>'9'||context_reserve>(SIZE_MAX-(size_t)(*p-'0'))/10) {
+                fputs("Invalid AGENT_CONTEXT_RESERVE\n",stderr);return 2;
+            }
+            context_reserve=context_reserve*10+(size_t)(*p-'0');
+        }
+        if(!context_capacity || context_reserve>=context_capacity) {
+            fputs("Context reserve requires a larger configured capacity\n",stderr);return 2;
+        }
+    }
     if(ide_http_init()) return 1;
     ide_ollama_config o={NULL,120000,argv[2]};
     ide_llama_config l={NULL,120000,argv[2]};
-    client c={strcmp(argv[1],"ollama")?ide_llama_provider(&l):ide_ollama_provider(&o),argv[3]};
+    client c={.provider=strcmp(argv[1],"ollama")?ide_llama_provider(&l):ide_ollama_provider(&o),.model=argv[3],.context_capacity=context_capacity,.context_reserve=context_reserve};
+    static agent_session session;
+    c.session=interactive?&session:NULL;
     answer result={response,0};
     int status=0;
     if(interactive) {
@@ -51,6 +127,90 @@ int main(int argc,char **argv)
             if(invalid) {fputs("Invalid input line\n",stderr);status=2;continue;}
             if(n && prompt[n-1]=='\r') --n;
             if(n==5 && !memcmp(prompt,"/quit",5)) break;
+            if(n==5 && !memcmp(prompt,"/help",5)) {
+                fputs("/help /history /drop /undo /clear /quit /context /trim BYTES",stderr);
+#ifdef AGENT_ENABLE_TOKEN_USAGE
+                fputs(" /usage",stderr);
+#endif
+                fputc('\n',stderr);
+                continue;
+            }
+#ifndef AGENT_ENABLE_TOKEN_USAGE
+            if(n==6 && !memcmp(prompt,"/usage",6)) {
+                fputs("Token usage support not compiled in\n",stderr);
+                continue;
+            }
+#endif
+            if(n==6 && !memcmp(prompt,"/clear",6)) {agent_session_clear(&session);c.history_incomplete=0;
+#ifdef AGENT_ENABLE_TOKEN_USAGE
+                c.last_usage=(libai_token_usage){0};
+#endif
+                continue;}
+#ifdef AGENT_ENABLE_TOKEN_USAGE
+            if(n==6 && !memcmp(prompt,"/usage",6)) {
+                if(c.last_usage.known & LIBAI_USAGE_INPUT) fprintf(stderr,"Last input tokens: %zu\n",c.last_usage.input);
+                if(c.last_usage.known & LIBAI_USAGE_OUTPUT) fprintf(stderr,"Last output tokens: %zu\n",c.last_usage.output);
+                if(!c.last_usage.known) fputs("Token usage unavailable\n",stderr);
+                continue;
+            }
+#endif
+            if(n>=6 && !memcmp(prompt,"/trim ",6)) {
+                size_t limit=0;
+                int valid=n>6;
+                for(size_t i=6;i<n && valid;i++) {
+                    if(prompt[i]<'0'||prompt[i]>'9'||limit>(SIZE_MAX-(size_t)(prompt[i]-'0'))/10) valid=0;
+                    else limit=limit*10+(size_t)(prompt[i]-'0');
+                }
+                if(!valid || limit>AGENT_SESSION_BYTES) fputs("Invalid history byte limit\n",stderr);
+                else if(agent_session_trim(&session,limit)) fputs("History trim failed\n",stderr);
+                else {
+#ifdef AGENT_ENABLE_TOKEN_USAGE
+                    c.last_usage=(libai_token_usage){0};
+#endif
+                    fprintf(stderr,"History retained: %zu bytes, %zu turns\n",session.used,session.count/2);
+                }
+                continue;
+            }
+            if(n==8 && !memcmp(prompt,"/context",8)) {
+                fprintf(stderr,"History storage: %zu/%zu bytes\n",session.used,(size_t)AGENT_SESSION_BYTES);
+                if(context_capacity) fprintf(stderr,"Configured context capacity: %zu tokens (not verified)\n",context_capacity);
+                else fputs("Model context capacity: unknown\n",stderr);
+                if(context_capacity) fprintf(stderr,"Reserved output: %zu tokens; input budget: %zu tokens\n",context_reserve,context_capacity-context_reserve);
+#ifdef AGENT_ENABLE_TOKEN_USAGE
+                if(c.last_usage.known & LIBAI_USAGE_INPUT) {
+                    fprintf(stderr,"Last measured input: %zu tokens\n",c.last_usage.input);
+                    if(context_capacity && c.last_usage.input>=context_capacity-context_reserve)
+                        fputs("Last input reached configured budget; consider /drop or /clear\n",stderr);
+                }
+                if((c.last_usage.known & (LIBAI_USAGE_INPUT|LIBAI_USAGE_OUTPUT)) ==
+                   (LIBAI_USAGE_INPUT|LIBAI_USAGE_OUTPUT) &&
+                   c.last_usage.output<=SIZE_MAX-c.last_usage.input)
+                    fprintf(stderr,"Last measured total: %zu tokens (not next request size)\n",c.last_usage.input+c.last_usage.output);
+#endif
+                continue;
+            }
+            if(n==8 && !memcmp(prompt,"/history",8)) {
+                fprintf(stderr,"History: %zu turns, %zu bytes; free: %zu turns, %zu bytes\n",session.count/2,session.used,(AGENT_SESSION_MESSAGES-session.count)/2,AGENT_SESSION_BYTES-session.used);
+                continue;
+            }
+            if(n==5 && !memcmp(prompt,"/undo",5)) {
+                if(c.history_incomplete) fputs("History incomplete; use /clear to reset\n",stderr);
+                else if(agent_session_drop_latest(&session)) fputs("No complete turn to remove\n",stderr);
+                else {
+#ifdef AGENT_ENABLE_TOKEN_USAGE
+                    c.last_usage=(libai_token_usage){0};
+#endif
+                    fputs("Latest turn removed\n",stderr);
+                }
+                continue;
+            }
+            if(n==5 && !memcmp(prompt,"/drop",5)) {
+                if(agent_session_drop_oldest(&session)) fputs("No complete turn to remove\n",stderr);
+#ifdef AGENT_ENABLE_TOKEN_USAGE
+                else c.last_usage=(libai_token_usage){0};
+#endif
+                continue;
+            }
             if(!n) continue;
             if(agent_ask(ask,&c,prompt,n,&result)) {status=1;continue;}
             if(fwrite(response,1,result.len,stdout)!=result.len || fputc('\n',stdout)==EOF || fflush(stdout)) {status=1;break;}

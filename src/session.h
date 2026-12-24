@@ -11,12 +11,25 @@ typedef struct {
     agent_session_entry entries[AGENT_SESSION_MESSAGES];
     size_t used, count;
 } agent_session;
+/* Validate complete turn layout before mutating session state. */
+static inline int agent_session_validate(const agent_session *s)
+{
+    if (!s || s->used > AGENT_SESSION_BYTES ||
+        s->count > AGENT_SESSION_MESSAGES || s->count % 2) return -1;
+    size_t end = 0;
+    for (size_t i = 0; i < s->count; ++i) {
+        agent_session_entry e = s->entries[i];
+        if (e.offset != end || e.length > s->used-end ||
+            (!(i%2) && !e.length)) return -1;
+        end += e.length;
+    }
+    return end == s->used ? 0 : -1;
+}
 /* Borrowed message view, valid until the session is modified. */
 static inline int agent_session_get(const agent_session *s, size_t index,
     const char **data, size_t *length)
 {
-    if (!s || !data || !length || s->count > AGENT_SESSION_MESSAGES ||
-        index >= s->count || s->used > AGENT_SESSION_BYTES) return -1;
+    if (!data || !length || agent_session_validate(s) || index >= s->count) return -1;
     agent_session_entry e = s->entries[index];
     if (e.offset > s->used || e.length > s->used-e.offset) return -1;
     *data = s->bytes+e.offset;
@@ -27,7 +40,7 @@ static inline int agent_session_get(const agent_session *s, size_t index,
 static inline int agent_session_append(agent_session *s, const char *u, size_t un,
     const char *a, size_t an)
 {
-    if (!s || !u || !a || !un || s->count % 2 || s->count > AGENT_SESSION_MESSAGES-2 ||
+    if (agent_session_validate(s) || !u || !a || !un || s->count % 2 || s->count > AGENT_SESSION_MESSAGES-2 ||
         s->used > AGENT_SESSION_BYTES || un > AGENT_SESSION_BYTES-s->used ||
         an > AGENT_SESSION_BYTES-s->used-un) return -1;
     memcpy(s->bytes+s->used,u,un);
@@ -41,8 +54,7 @@ static inline int agent_session_append(agent_session *s, const char *u, size_t u
 /* Drop one complete oldest turn; caller decides when eviction is allowed. */
 static inline int agent_session_drop_oldest(agent_session *s)
 {
-    if (!s || s->count < 2 || s->count > AGENT_SESSION_MESSAGES ||
-        s->count % 2 || s->used > AGENT_SESSION_BYTES) return -1;
+    if (agent_session_validate(s) || s->count < 2) return -1;
     size_t cut = 0;
     for (size_t i=0;i<s->count;i++) {
         agent_session_entry e=s->entries[i];
@@ -91,7 +103,7 @@ static inline int agent_session_reserve(agent_session *s, size_t bytes)
 /* Non-destructive preflight; callers choose whether eviction is permitted. */
 static inline int agent_session_can_reserve(const agent_session *s, size_t bytes)
 {
-    if (!s || s->used>AGENT_SESSION_BYTES || s->count>AGENT_SESSION_MESSAGES || s->count%2 || bytes>AGENT_SESSION_BYTES) return -1;
+    if (agent_session_validate(s) || bytes>AGENT_SESSION_BYTES) return -1;
     return s->count<=AGENT_SESSION_MESSAGES-2 && bytes<=AGENT_SESSION_BYTES-s->used;
 }
 /* Calculate complete turns to evict for a future byte reservation. */
@@ -126,6 +138,28 @@ static inline int agent_session_token_preflight(size_t capacity,size_t used,size
     size_t remaining=capacity-reserve-used;
     if (incoming<=remaining) return 1;
     *reclaim=incoming-remaining;
+    return 0;
+}
+/* Remove the newest complete turn without disturbing earlier messages. */
+static inline int agent_session_drop_latest(agent_session *s)
+{
+    if (agent_session_validate(s) || s->count < 2) return -1;
+    size_t start=s->entries[s->count-2].offset;
+    memset(s->bytes+start,0,s->used-start);
+    s->used=start;
+    s->count-=2;
+    memset(s->entries+s->count,0,2*sizeof s->entries[0]);
+    return 0;
+}
+/* Borrow both messages of a complete turn, indexed oldest first. */
+static inline int agent_session_turn(const agent_session *s,size_t turn,
+    const char **user,size_t *un,const char **assistant,size_t *an)
+{
+    if (!user || !un || !assistant || !an || agent_session_validate(s) ||
+        turn>=s->count/2) return -1;
+    agent_session_entry u=s->entries[2*turn], a=s->entries[2*turn+1];
+    *user=s->bytes+u.offset; *un=u.length;
+    *assistant=s->bytes+a.offset; *an=a.length;
     return 0;
 }
 static inline void agent_session_clear(agent_session *s)
