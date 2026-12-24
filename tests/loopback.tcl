@@ -183,3 +183,24 @@ foreach {provider endpoint} {ollama /api/chat llama /llama-chat} {
         file delete -force -- $diagnostic
     }
 }
+
+# Local commands also work in CRLF input, with both ordinary and spaced trims.
+foreach {provider endpoint} {ollama /api/chat llama /llama-chat} {
+    set channel [file tempfile diagnostic]
+    try {
+        set input "hi\r\n/trim 5\r\n/trim\t4\r\n/history\r\n/help\r\n/quit\r\nignored\r\n"
+        set reply [exec -keepnewline -- $exe $provider $base$endpoint abc --interactive << $input 2>@ $channel]
+        if {$reply ne "a\x00b\n"} {error "Unexpected CRLF history reply: $provider"}
+        flush $channel
+        seek $channel 0
+        set report [read $channel]
+        foreach fragment {{History retained: 5 bytes, 1 turns} {History retained: 0 bytes, 0 turns} {History: 0 turns, 0 bytes} {/help /history /drop /clear /quit /context /trim BYTES}} {
+            if {[string first $fragment $report] < 0} {
+                error "Missing CRLF local diagnostic ($provider): $fragment"
+            }
+        }
+    } finally {
+        close $channel
+        file delete -force -- $diagnostic
+    }
+}
