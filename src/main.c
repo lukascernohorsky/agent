@@ -18,7 +18,7 @@ typedef struct {ide_provider provider; const char *model; agent_session *session
     libai_token_usage last_usage;
 #endif
 } client;
-#ifdef LIBAI_HAVE_OLLAMA_GENERATION_OPTIONS
+#if defined(LIBAI_HAVE_OLLAMA_GENERATION_OPTIONS) || defined(LIBAI_HAVE_LLAMA_GENERATION_OPTIONS)
 static int positive_generation_limit(const char *s,size_t *out)
 {
     size_t n=0;
@@ -104,6 +104,11 @@ int main(int argc,char **argv)
 #else
         puts("Ollama generation options unavailable in this libai build.");
 #endif
+#ifdef LIBAI_HAVE_LLAMA_GENERATION_OPTIONS
+        puts("llama generation options: AGENT_LLAMA_MAX_TOKENS.");
+#else
+        puts("llama generation options unavailable in this libai build.");
+#endif
         return 0;
     }
     int interactive=argc==5 && !strcmp(argv[4],"--interactive");
@@ -157,6 +162,22 @@ int main(int argc,char **argv)
         return 2;
 #endif
     }
+    size_t requested_llama_max=0;
+    const char *llama_option=getenv("AGENT_LLAMA_MAX_TOKENS");
+    if(llama_option) {
+        if(strcmp(argv[1],"llama")) {
+            fputs("llama generation settings require provider llama\n",stderr);
+            return 2;
+        }
+#ifdef LIBAI_HAVE_LLAMA_GENERATION_OPTIONS
+        if(positive_generation_limit(llama_option,&requested_llama_max)) {
+            fputs("Invalid AGENT_LLAMA_MAX_TOKENS\n",stderr); return 2;
+        }
+#else
+        fputs("llama generation settings require a newer libai build\n",stderr);
+        return 2;
+#endif
+    }
     if(ide_http_init()) return 1;
     ide_ollama_config o={NULL,120000,argv[2]};
     ide_llama_config l={NULL,120000,argv[2]};
@@ -165,6 +186,11 @@ int main(int argc,char **argv)
     libai_ollama_generation_config generation={.transport=o,
         .generation={.context_tokens=requested_ctx,.output_tokens=requested_predict}};
     if(requested_ctx || requested_predict) c.provider=libai_ollama_provider_generation(&generation);
+#endif
+#ifdef LIBAI_HAVE_LLAMA_GENERATION_OPTIONS
+    libai_llama_generation_config llama_generation={.transport=l,
+        .generation={.output_tokens=requested_llama_max}};
+    if(requested_llama_max) c.provider=libai_llama_provider_generation(&llama_generation);
 #endif
     static agent_session session;
     c.session=interactive?&session:NULL;
@@ -244,6 +270,9 @@ int main(int argc,char **argv)
                     else fputs("Requested Ollama num_ctx: server default\n",stderr);
                     if(requested_predict) fprintf(stderr,"Requested Ollama num_predict: %zu (not verified)\n",requested_predict);
                     else fputs("Requested Ollama num_predict: server default\n",stderr);
+                } else {
+                    if(requested_llama_max) fprintf(stderr,"Requested llama max_tokens: %zu (not verified)\n",requested_llama_max);
+                    else fputs("Requested llama max_tokens: server default\n",stderr);
                 }
                 continue;
             }

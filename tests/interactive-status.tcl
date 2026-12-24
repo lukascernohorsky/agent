@@ -3,7 +3,7 @@
 # is never called. Verify the distinct interactive input error status.
 if {$argc != 1} {error "usage: interactive-status.tcl PATH_TO_AGENT"}
 set exe [file normalize [lindex $argv 0]]
-foreach key {AGENT_OLLAMA_NUM_CTX AGENT_OLLAMA_NUM_PREDICT AGENT_CONTEXT_TOKENS AGENT_CONTEXT_RESERVE} {
+foreach key {AGENT_OLLAMA_NUM_CTX AGENT_OLLAMA_NUM_PREDICT AGENT_CONTEXT_TOKENS AGENT_CONTEXT_RESERVE AGENT_LLAMA_MAX_TOKENS} {
     unset -nocomplain ::env($key)
 }
 set fullLine [string repeat x 1048576]
@@ -81,3 +81,20 @@ if {$supports} {
     diagnostic ollama 2 {Ollama generation settings require a newer libai build}
 }
 puts "PASS: local opt-in generation configuration and validation"
+
+unset -nocomplain ::env(AGENT_OLLAMA_NUM_CTX) ::env(AGENT_OLLAMA_NUM_PREDICT)
+set supportsLlama [expr {[string first {llama generation options: AGENT_LLAMA_MAX_TOKENS.} $help] >= 0}]
+diagnostic llama 0 {Requested llama max_tokens: server default}
+set ::env(AGENT_LLAMA_MAX_TOKENS) 4096
+diagnostic ollama 2 {llama generation settings require provider llama}
+if {$supportsLlama} {
+    diagnostic llama 0 {Requested llama max_tokens: 4096 (not verified)}
+    foreach value {{} 0 -1 +1 abc 999999999999999999999999999999999999} {
+        set ::env(AGENT_LLAMA_MAX_TOKENS) $value
+        diagnostic llama 2 {Invalid AGENT_LLAMA_MAX_TOKENS}
+    }
+} else {
+    diagnostic llama 2 {llama generation settings require a newer libai build}
+}
+unset ::env(AGENT_LLAMA_MAX_TOKENS)
+puts "PASS: local opt-in llama generation configuration and validation"
