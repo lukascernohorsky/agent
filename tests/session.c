@@ -138,5 +138,16 @@ int main(void)
         agent_session_turn(&s,0,&u,&un,&a,NULL)!=-1) return 64;
     s.entries[1].offset=0;
     if (agent_session_turn(&s,0,&u,&un,&a,&an)!=-1) return 65;
+    agent_session_clear(&s);
+    for (size_t i=0;i<AGENT_SESSION_MESSAGES/2;i++) {
+        char value=(char)(i+1);
+        if (agent_session_append(&s,&value,1,"",0)) return 66;
+    }
+    for (size_t i=AGENT_SESSION_MESSAGES/2;i>0;i--) {
+        if (agent_session_turn(&s,i-1,&u,&un,&a,&an) ||
+            un!=1 || an!=0 || (unsigned char)*u!=i ||
+            agent_session_drop_latest(&s) || agent_session_validate(&s)) return 67;
+    }
+    if (s.count || s.used) return 68;
     return 0;
 }
