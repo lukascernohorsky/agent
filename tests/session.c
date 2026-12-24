@@ -223,5 +223,19 @@ int main(void)
     if (agent_session_trim_preview(NULL,0,&removed,&retained)!=-1 ||
         agent_session_trim_preview(&s,0,NULL,&retained)!=-1 ||
         agent_session_trim_preview(&s,0,&removed,NULL)!=-1) return 90;
+    const size_t lengths[][2]={{3,0},{3,6},{5,2}};
+    for(size_t i=0;i<3;i++) {
+        if(agent_session_turn_sizes(&s,i,&un,&an) ||
+            un!=lengths[i][0] || an!=lengths[i][1] ||
+            memcmp(&snapshot,&s,sizeof s)) return 91;
+    }
+    if(agent_session_turn_sizes(&s,3,&un,&an)!=-1 ||
+        agent_session_turn_sizes(&s,0,NULL,&an)!=-1 ||
+        agent_session_turn_sizes(&s,0,&un,NULL)!=-1 ||
+        memcmp(&snapshot,&s,sizeof s)) return 92;
+    if(agent_session_drop_oldest(&s)) return 93;
+    for(size_t i=0;i<2;i++)
+        if(agent_session_turn_sizes(&s,i,&un,&an) ||
+            un!=lengths[i+1][0] || an!=lengths[i+1][1]) return 94;
     return 0;
 }

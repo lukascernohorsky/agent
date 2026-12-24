@@ -177,6 +177,12 @@ static inline int agent_session_turn(const agent_session *s,size_t turn,
     *assistant=s->bytes+a.offset; *an=a.length;
     return 0;
 }
+static inline int agent_session_turn_sizes(const agent_session *s,size_t turn,
+    size_t *user_bytes,size_t *assistant_bytes)
+{
+    const char *u,*a;
+    return agent_session_turn(s,turn,&u,user_bytes,&a,assistant_bytes);
+}
 static inline void agent_session_clear(agent_session *s)
 {
     if (s) memset(s,0,sizeof *s);
