@@ -107,6 +107,26 @@ static inline int agent_session_trim(agent_session *s, size_t limit)
     }
     return 0;
 }
+/* Preview explicit turn retention without changing the session. */
+static inline int agent_session_keep_preview(const agent_session *s,size_t limit,
+    size_t *turns,size_t *retained)
+{
+    if (!turns || !retained || agent_session_validate(s) ||
+        limit>AGENT_SESSION_MESSAGES/2) return -1;
+    size_t remove=s->count/2>limit?s->count/2-limit:0;
+    size_t cut=remove?s->entries[2*remove-1].offset+s->entries[2*remove-1].length:0;
+    *turns=remove;
+    *retained=s->used-cut;
+    return 0;
+}
+/* Explicitly retain at most the newest complete turns. */
+static inline int agent_session_keep_turns(agent_session *s,size_t limit)
+{
+    if (agent_session_validate(s) || limit>AGENT_SESSION_MESSAGES/2) return -1;
+    while (s->count/2>limit)
+        if (agent_session_drop_oldest(s)) return -1;
+    return 0;
+}
 /* Explicitly reserve room for a future complete turn, including message slots. */
 static inline int agent_session_reserve(agent_session *s, size_t bytes)
 {
@@ -176,6 +196,12 @@ static inline int agent_session_turn(const agent_session *s,size_t turn,
     *user=s->bytes+u.offset; *un=u.length;
     *assistant=s->bytes+a.offset; *an=a.length;
     return 0;
+}
+static inline int agent_session_turn_sizes(const agent_session *s,size_t turn,
+    size_t *user_bytes,size_t *assistant_bytes)
+{
+    const char *u,*a;
+    return agent_session_turn(s,turn,&u,user_bytes,&a,assistant_bytes);
 }
 static inline void agent_session_clear(agent_session *s)
 {

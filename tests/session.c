@@ -5,7 +5,8 @@ int main(void)
 {
     if (agent_session_append(&s,"hi",2,"ok",2)) return 1;
     if (s.count != 2 || s.used != 4 || memcmp(s.bytes,"hiok",4)) return 2;
-    if (!agent_session_append(&s,"x",AGENT_SESSION_BYTES,"y",1)) return 3;
+    static const char full_input[AGENT_SESSION_BYTES];
+    if (!agent_session_append(&s,full_input,sizeof full_input,"y",1)) return 3;
     if (s.count != 2 || s.used != 4) return 4;
     const char *data = NULL;
     size_t length = 0;
@@ -223,5 +224,53 @@ int main(void)
     if (agent_session_trim_preview(NULL,0,&removed,&retained)!=-1 ||
         agent_session_trim_preview(&s,0,NULL,&retained)!=-1 ||
         agent_session_trim_preview(&s,0,&removed,NULL)!=-1) return 90;
+    const size_t lengths[][2]={{3,0},{3,6},{5,2}};
+    for(size_t i=0;i<3;i++) {
+        if(agent_session_turn_sizes(&s,i,&un,&an) ||
+            un!=lengths[i][0] || an!=lengths[i][1] ||
+            memcmp(&snapshot,&s,sizeof s)) return 91;
+    }
+    if(agent_session_turn_sizes(&s,3,&un,&an)!=-1 ||
+        agent_session_turn_sizes(&s,0,NULL,&an)!=-1 ||
+        agent_session_turn_sizes(&s,0,&un,NULL)!=-1 ||
+        memcmp(&snapshot,&s,sizeof s)) return 92;
+    if(agent_session_drop_oldest(&s)) return 93;
+    for(size_t i=0;i<2;i++)
+        if(agent_session_turn_sizes(&s,i,&un,&an) ||
+            un!=lengths[i+1][0] || an!=lengths[i+1][1]) return 94;
+    const size_t kept_bytes[]={0,7,16,19};
+    for(size_t limit=0;limit<=3;limit++) {
+        memcpy(&preview_copy,&snapshot,sizeof snapshot);
+        if(agent_session_keep_turns(&preview_copy,limit) ||
+            preview_copy.count!=2*limit || preview_copy.used!=kept_bytes[limit] ||
+            agent_session_validate(&preview_copy)) return 95;
+        for(size_t i=0;i<limit;i++)
+            if(agent_session_turn_sizes(&preview_copy,i,&un,&an) ||
+                un!=lengths[3-limit+i][0] || an!=lengths[3-limit+i][1]) return 96;
+    }
+    memcpy(&preview_copy,&snapshot,sizeof snapshot);
+    if(agent_session_keep_turns(&preview_copy,AGENT_SESSION_MESSAGES/2) ||
+        memcmp(&preview_copy,&snapshot,sizeof snapshot)) return 97;
+    if(agent_session_keep_turns(&preview_copy,AGENT_SESSION_MESSAGES/2+1)!=-1 ||
+        memcmp(&preview_copy,&snapshot,sizeof snapshot) ||
+        agent_session_keep_turns(NULL,0)!=-1) return 98;
+    memcpy(&s,&snapshot,sizeof s);
+    for(size_t limit=0;limit<=AGENT_SESSION_MESSAGES/2;limit++) {
+        size_t count=99,bytes=99;
+        memcpy(&preview_copy,&snapshot,sizeof snapshot);
+        if(agent_session_keep_preview(&snapshot,limit,&count,&bytes) ||
+            memcmp(&snapshot,&s,sizeof s) ||
+            agent_session_keep_turns(&preview_copy,limit) ||
+            count!=(snapshot.count-preview_copy.count)/2 ||
+            bytes!=preview_copy.used || agent_session_validate(&preview_copy)) return 99;
+    }
+    removed=retained=99;
+    if(agent_session_keep_preview(&snapshot,AGENT_SESSION_MESSAGES/2+1,&removed,&retained)!=-1 ||
+        removed!=99 || retained!=99 ||
+        agent_session_keep_preview(NULL,0,&removed,&retained)!=-1 ||
+        agent_session_keep_preview(&snapshot,0,NULL,&retained)!=-1 ||
+        agent_session_keep_preview(&snapshot,0,&removed,NULL)!=-1) return 100;
+    agent_session_clear(&s);
+    if(agent_session_keep_preview(&s,0,&removed,&retained) || removed || retained) return 101;
     return 0;
 }

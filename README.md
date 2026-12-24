@@ -38,7 +38,10 @@ With libai generation-options support, Ollama requests can explicitly set
 `AGENT_OLLAMA_NUM_CTX=32768` and `AGENT_OLLAMA_NUM_PREDICT=4096`.
 Unset values retain server defaults. The separate `AGENT_CONTEXT_TOKENS`
 and `AGENT_CONTEXT_RESERVE` settings remain diagnostic only: they do not
-change requests. `/provider` reports requested values, not verified model
+change requests. With known token usage, `/context` shows remaining input
+budget computed from the last measured input and configured diagnostics,
+not verified runtime capacity or the size of the next request.
+`/provider` reports requested values, not verified model
 limits. Older libai builds or other providers reject these Ollama-specific
 options instead of silently ignoring them.
 
@@ -52,6 +55,12 @@ wrong-provider and unsupported-build requests are rejected.
 The trim byte limit accepts spaces or tabs around its decimal argument.
 `/trim-preview BYTES` predicts the same complete-turn removal and remaining
 storage without changing the conversation or contacting a provider.
+`/history-sizes` lists each complete turn's user and assistant byte counts
+oldest first, without displaying message text or estimating token usage.
+`/keep-turns N` explicitly keeps at most the newest N complete turns (0–128),
+without contacting a provider. Zero discards complete turns; use `/clear`
+to reset incomplete history. `/keep-preview N` predicts the same removal
+and retained bytes without changing history or contacting a provider.
 `--help` and `--version` do not require provider arguments or send a request.
 
 Next steps are A05 TUI, A06 optional Tk GUI,

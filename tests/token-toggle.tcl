@@ -14,9 +14,9 @@ foreach provider {ollama llama} {
         seek $channel 0
         set report [read $channel]
         if {$mode eq "on"} {
-            set required [list {Token usage unavailable} {Last measured input budget used: unknown}]
+            set required [list {Token usage unavailable} {Last measured input budget used: unknown} {Last measured input budget remaining: unknown}]
         } else {
-            set required [list {Token usage support not compiled in} {Last measured input budget used: unknown (token usage support not compiled in)}]
+            set required [list {Token usage support not compiled in} {Last measured input budget used: unknown (token usage support not compiled in)} {Last measured input budget remaining: unknown (token usage support not compiled in)}]
         }
         lappend required {Runtime context capacity: unknown} {History trim preview: 0 turns would be removed, 0 bytes would remain (unchanged)} {History: 0 turns, 0 bytes}
         foreach fragment $required {
