@@ -38,7 +38,10 @@ With libai generation-options support, Ollama requests can explicitly set
 `AGENT_OLLAMA_NUM_CTX=32768` and `AGENT_OLLAMA_NUM_PREDICT=4096`.
 Unset values retain server defaults. The separate `AGENT_CONTEXT_TOKENS`
 and `AGENT_CONTEXT_RESERVE` settings remain diagnostic only: they do not
-change requests. `/provider` reports requested values, not verified model
+change requests. With known token usage, `/context` shows remaining input
+budget computed from the last measured input and configured diagnostics,
+not verified runtime capacity or the size of the next request.
+`/provider` reports requested values, not verified model
 limits. Older libai builds or other providers reject these Ollama-specific
 options instead of silently ignoring them.
 
