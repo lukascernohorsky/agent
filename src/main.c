@@ -86,6 +86,41 @@ static int ask(void *ctx,const char *text,size_t n,answer *out)
     }
     return r!=IDE_PROVIDER_OK;
 }
+/* Only an explicit /help followed by spaces or tabs selects a local topic. */
+static void help_topic(const char *topic,size_t length)
+{
+    static const struct { const char *name,*description; } topics[]={
+        {"help","/help [COMMAND]: list commands or describe one local command."},
+        {"history","/history: show complete turns, stored bytes and free local storage."},
+        {"history-sizes","/history-sizes: list byte counts for complete turns, without content."},
+        {"status","/status: show cumulative exit status and stored history completeness."},
+        {"context","/context: show diagnostic token budget and stored history; not verified runtime capacity."},
+        {"provider","/provider: show configured provider and model without a request."},
+        {"trim","/trim BYTES: discard oldest complete turns until the local byte limit is met."},
+        {"trim-preview","/trim-preview BYTES: predict byte-limit trimming without changing history."},
+        {"keep-turns","/keep-turns N: retain at most the newest N complete turns."},
+        {"keep-preview","/keep-preview N: predict turn retention without changing history."},
+        {"drop","/drop: discard the oldest complete turn."},
+        {"undo","/undo: discard the latest complete turn."},
+        {"clear","/clear: reset stored history; earlier exit errors remain."},
+        {"quit","/quit: exit using the cumulative session status."},
+#ifdef AGENT_ENABLE_TOKEN_USAGE
+        {"usage","/usage: report the last measured token usage, when available."}
+#else
+        {"usage","/usage: token usage support is not compiled in."}
+#endif
+    };
+    while(length && (*topic==' ' || *topic=='\t')) {++topic;--length;}
+    while(length && (topic[length-1]==' ' || topic[length-1]=='\t')) --length;
+    if(length && *topic=='/') {++topic;--length;}
+    for(size_t i=0;i<sizeof topics/sizeof topics[0];++i) {
+        if(strlen(topics[i].name)==length && !memcmp(topic,topics[i].name,length)) {
+            fprintf(stderr,"%s\n",topics[i].description);
+            return;
+        }
+    }
+    fputs("Unknown help topic; use /help to list local commands.\n",stderr);
+}
 int main(int argc,char **argv)
 {
     static char prompt[AGENT_LIMIT+1],response[AGENT_LIMIT];
@@ -98,6 +133,7 @@ int main(int argc,char **argv)
 #ifdef AGENT_ENABLE_TOKEN_USAGE
         puts("                      /usage");
 #endif
+        puts("Use /help COMMAND for a local command description.");
         puts("Optional settings: AGENT_CONTEXT_TOKENS, AGENT_CONTEXT_RESERVE.");
 #ifdef LIBAI_HAVE_OLLAMA_GENERATION_OPTIONS
         puts("Ollama generation options: AGENT_OLLAMA_NUM_CTX, AGENT_OLLAMA_NUM_PREDICT.");
@@ -210,6 +246,10 @@ int main(int argc,char **argv)
             if(invalid) {fputs("Invalid input line\n",stderr);status=2;continue;}
             if(n && prompt[n-1]=='\r') --n;
             if(n==5 && !memcmp(prompt,"/quit",5)) break;
+            if(n>5 && !memcmp(prompt,"/help",5) && (prompt[5]==' ' || prompt[5]=='\t')) {
+                help_topic(prompt+5,n-5);
+                continue;
+            }
             if(n==5 && !memcmp(prompt,"/help",5)) {
                 fputs("/help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes /keep-turns N /keep-preview N /status",stderr);
 #ifdef AGENT_ENABLE_TOKEN_USAGE
