@@ -151,6 +151,17 @@ static inline int agent_session_drop_latest(agent_session *s)
     memset(s->entries+s->count,0,2*sizeof s->entries[0]);
     return 0;
 }
+/* Borrow both messages of a complete turn, indexed oldest first. */
+static inline int agent_session_turn(const agent_session *s,size_t turn,
+    const char **user,size_t *un,const char **assistant,size_t *an)
+{
+    if (!user || !un || !assistant || !an || agent_session_validate(s) ||
+        turn>=s->count/2) return -1;
+    agent_session_entry u=s->entries[2*turn], a=s->entries[2*turn+1];
+    *user=s->bytes+u.offset; *un=u.length;
+    *assistant=s->bytes+a.offset; *an=a.length;
+    return 0;
+}
 static inline void agent_session_clear(agent_session *s)
 {
     if (s) memset(s,0,sizeof *s);
