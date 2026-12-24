@@ -109,5 +109,17 @@ int main(void)
                     if (agent_session_token_preflight(cap,used,reserve,incoming,&reclaim)!=expected ||
                         reclaim!=(expected==0?incoming-available:0)) return 53;
                 }
+    agent_session_clear(&s);
+    if (agent_session_drop_latest(&s)!=-1) return 54;
+    if (agent_session_append(&s,"one",3,"first",5) ||
+        agent_session_append(&s,"two",3,"",0)) return 55;
+    if (agent_session_drop_latest(&s) || s.count!=2 || s.used!=8 ||
+        memcmp(s.bytes,"onefirst",8) || s.bytes[8]) return 56;
+    if (agent_session_validate(&s) || agent_session_drop_latest(&s) ||
+        s.count || s.used || s.bytes[0]) return 57;
+    if (agent_session_append(&s,"x",1,"y",1)) return 58;
+    s.entries[1].offset=0;
+    memcpy(&snapshot,&s,sizeof s);
+    if (agent_session_drop_latest(&s)!=-1 || memcmp(&snapshot,&s,sizeof s)) return 59;
     return 0;
 }
