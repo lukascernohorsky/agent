@@ -94,7 +94,7 @@ int main(int argc,char **argv)
         puts("Usage: agent ollama|llama FULL_CHAT_URL MODEL [--interactive] < prompt.txt");
         puts("       agent --help | --version");
         puts("Read a single prompt from stdin, or use --interactive for line-oriented conversations.");
-        puts("Interactive commands: /help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes /keep-turns N /keep-preview N");
+        puts("Interactive commands: /help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes /keep-turns N /keep-preview N /status");
 #ifdef AGENT_ENABLE_TOKEN_USAGE
         puts("                      /usage");
 #endif
@@ -211,7 +211,7 @@ int main(int argc,char **argv)
             if(n && prompt[n-1]=='\r') --n;
             if(n==5 && !memcmp(prompt,"/quit",5)) break;
             if(n==5 && !memcmp(prompt,"/help",5)) {
-                fputs("/help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes /keep-turns N /keep-preview N",stderr);
+                fputs("/help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes /keep-turns N /keep-preview N /status",stderr);
 #ifdef AGENT_ENABLE_TOKEN_USAGE
                 fputs(" /usage",stderr);
 #endif
@@ -314,6 +314,17 @@ int main(int argc,char **argv)
                     if(requested_llama_max) fprintf(stderr,"Requested llama max_tokens: %zu (not verified)\n",requested_llama_max);
                     else fputs("Requested llama max_tokens: server default\n",stderr);
                 }
+                continue;
+            }
+            if(n==7 && !memcmp(prompt,"/status",7)) {
+                fprintf(stderr,"Session exit status so far: %d (%s)\n",status,
+                    status==2?"invalid input":status==1?"request failed":"clean");
+                if(c.history_incomplete)
+                    fputs("History state: incomplete; use /clear to reset\n",stderr);
+                else
+                    fputs("History state: complete\n",stderr);
+                fprintf(stderr,"Complete turns in memory: %zu; %zu bytes\n",
+                    session.count/2,session.used);
                 continue;
             }
             if(n==8 && !memcmp(prompt,"/context",8)) {
