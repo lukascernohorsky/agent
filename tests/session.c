@@ -180,5 +180,27 @@ int main(void)
             (agent_session_get(&copy,copy.count-2,&data,&length) ||
              length!=5 || memcmp(data,"three",5))) return 80;
     }
+    /* Mixed eviction directions preserve every remaining complete turn. */
+    agent_session_clear(&s);
+    for (size_t i=0;i<32;i++) {
+        char word[3]={(char)('A'+i%26),(char)('0'+i%10),'!'};
+        if (agent_session_append(&s,word,sizeof word,"ok",i%3)) return 81;
+    }
+    for (size_t i=0;i<8;i++) {
+        if (agent_session_drop_oldest(&s) ||
+            agent_session_drop_latest(&s) ||
+            agent_session_validate(&s)) return 82;
+    }
+    if (s.count!=32) return 83;
+    for (size_t i=8;i<24;i++) {
+        char word[3]={(char)('A'+i%26),(char)('0'+i%10),'!'};
+        if (agent_session_turn(&s,i-8,&u,&un,&a,&an) ||
+            un!=sizeof word || an!=i%3 ||
+            memcmp(u,word,sizeof word) || memcmp(a,"ok",an)) return 84;
+    }
+    if (agent_session_append(&s,"next",4,"done",4) ||
+        agent_session_turn(&s,16,&u,&un,&a,&an) ||
+        un!=4 || an!=4 || memcmp(u,"next",4) ||
+        memcmp(a,"done",4) || agent_session_validate(&s)) return 85;
     return 0;
 }
