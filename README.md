@@ -199,8 +199,8 @@ test-exit checks, measured token diagnostics, native integration and
 installed frontend checks. The 43 native GUI scenarios were not run on the
 local headless host.
 
-The next native workflow pin is libai PR #61 at
-`ef37198711babe35f502efed7ffff1047fe794f8568f6f3c4295de0e97e9a079`.
+The native workflow pins the qualified libai PR #62 test revision at
+`a956547acd6026cedf1ff35e2d8524bdb4da7b15d19b7bcc103ce0bbc39917d1`.
 The merged Agent candidate also passed local strict GNU and BSD make
 qualification using this version's relocated CMake installation (API
 0.1.0), including 39/39 text, 4/4 FreeBSD baseline and 1/1 modeled GUI
