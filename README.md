@@ -103,6 +103,10 @@ The existing transcript retention limit remains in effect. Use the search
 field and **Find next** (or Return in the search field) to highlight the
 next case-insensitive literal match, or **Find previous** (Shift+Return) to
 search backwards. Both directions wrap around the transcript. Search does
-not send a request or edit the transcript.
+not send a request or edit the transcript. **Save transcript...** opens
+a local file chooser and writes the currently retained visible transcript as
+UTF-8 text with LF line endings, even while a request is running. It excludes
+unsent prompts and the text widget's implicit final newline. Canceling the
+dialog leaves the transcript unchanged.
 
 The Tcl frontends also support headless usage help: `tclsh ui/terminal.tcl --help` and `tclsh ui/gui.tcl --help`. Help exits with status 0; an incorrect argument count exits with status 2 before loading Tk.

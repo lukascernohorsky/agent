@@ -38,6 +38,11 @@ ttk::button .search.previous -text "Find previous" -command [list findTranscript
 ttk::label .search.result -text ""
 pack .search.query -side left -fill x -expand 1
 pack .search.previous .search.next .search.result -side left
+ttk::frame .export
+ttk::label .export.status -text ""
+ttk::button .export.save -text "Save transcript..." -command saveTranscript
+pack .export.save -side right
+pack .export.status -side left
 grid .log -row 0 -column 0 -columnspan 2 -sticky nsew
 grid .scroll -row 0 -column 2 -sticky ns
 grid .hscroll -row 1 -column 0 -columnspan 2 -sticky ew
@@ -49,6 +54,7 @@ grid .clear -row 3 -column 1 -sticky e
 grid .wrap -row 4 -column 0 -sticky w
 grid .follow -row 4 -column 1 -sticky e
 grid .search -row 5 -column 0 -columnspan 2 -sticky ew
+grid .export -row 6 -column 0 -columnspan 2 -sticky ew
 grid rowconfigure . 0 -weight 1
 grid columnconfigure . 0 -weight 1
 proc updateTranscriptWrap {} {
@@ -98,6 +104,16 @@ proc findTranscript {{direction next}} {
     .log tag add searchMatch $match "$match + $chars chars"
     .log see $match
     .search.result configure -text "Found"
+}
+proc saveTranscript {} {
+    set path [tk_getSaveFile -parent . -title "Save transcript" \
+        -defaultextension .txt -filetypes {{{Text files} {.txt}} {{All files} {*}}}]
+    if {$path eq ""} return
+    if {[catch {::agent::writeTranscript $path [.log get 1.0 end-1c]}]} {
+        .export.status configure -text "Unable to save transcript"
+        return
+    }
+    .export.status configure -text "Transcript saved"
 }
 proc clearTranscript {} {
     global channel lastTranscriptQuery

@@ -13,3 +13,14 @@ proc ::agent::withFinalNewline {text} {
 proc ::agent::sessionCounts {completed failed rejected} {
     return "Session: $completed completed, $failed failed, $rejected rejected"
 }
+# A user-selected transcript export preserves text, without Tk's implicit
+# trailing newline or platform-dependent newline conversion.
+proc ::agent::writeTranscript {path text} {
+    set channel [open [file normalize $path] w]
+    try {
+        fconfigure $channel -encoding utf-8 -translation lf
+        puts -nonewline $channel $text
+    } finally {
+        close $channel
+    }
+}
