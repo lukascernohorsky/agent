@@ -29,7 +29,7 @@ while {1} {
         continue
     }
     if {$prompt eq "/status"} {
-        puts "Session: $completed completed, $failed failed, $rejected rejected; exit status so far: $status"
+        puts "[::agent::sessionCounts $completed $failed $rejected]; exit status so far: $status"
         continue
     }
     if {[::agent::utf8Bytes $prompt] > 1048576 || [string first "\u0000" $prompt] >= 0} {

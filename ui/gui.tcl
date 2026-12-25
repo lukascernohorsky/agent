@@ -13,6 +13,9 @@ lassign $argv exe provider url model
 set channel ""
 set output ""
 set outputLimit 1048576
+set completed 0
+set failedRequests 0
+set rejected 0
 wm title . "Agent"
 text .log -wrap word -state disabled -yscrollcommand [list .scroll set]
 ttk::scrollbar .scroll -orient vertical -command [list .log yview]
@@ -48,15 +51,28 @@ proc logText {s} {
     .log see end
 }
 proc send {} {
-    global exe provider url model channel output
+    global exe provider url model channel output completed failedRequests rejected
     if {$channel ne ""} return
     set prompt [.prompt get]
     if {$prompt eq ""} return
+    if {$prompt eq "/help"} {
+        .prompt delete 0 end
+        logText "Local commands: /help, /status\n"
+        logText "Each ordinary prompt starts an independent request; this frontend does not keep conversation history.\n"
+        return
+    }
+    if {$prompt eq "/status"} {
+        .prompt delete 0 end
+        logText "[::agent::sessionCounts $completed $failedRequests $rejected]\n"
+        return
+    }
     if {[::agent::utf8Bytes $prompt] > 1048576} {
+        incr rejected
         .status configure -text "Prompt too large"
         return
     }
     if {[catch {open [list | $exe $provider $url $model << $prompt] r} ch]} {
+        incr failedRequests
         .status configure -text "Unable to start agent"
         return
     }
@@ -84,15 +100,17 @@ proc receive {} {
     if {[eof $channel]} {finish 0}
 }
 proc finish {failed} {
-    global channel output
+    global channel output completed failedRequests
     fileevent $channel readable {}
     # On a read failure do not wait synchronously for the child.
     if {!$failed} {fconfigure $channel -blocking 1}
     if {[catch {close $channel}]} {set failed 1}
     set channel ""
     if {$failed} {
+        incr failedRequests
         .status configure -text "Request failed"
     } else {
+        incr completed
         logText [::agent::withFinalNewline "Agent: $output"]
         .status configure -text Ready
     }
