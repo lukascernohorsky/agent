@@ -87,10 +87,10 @@ static int ask(void *ctx,const char *text,size_t n,answer *out)
     return r!=IDE_PROVIDER_OK;
 }
 /* Only an explicit /help followed by spaces or tabs selects a local topic. */
-static void help_topic(const char *topic,size_t length)
+static void help_topic(FILE *stream,const char *topic,size_t length)
 {
     static const struct { const char *name,*description; } topics[]={
-        {"help","/help [COMMAND]: list commands or describe one local command."},
+        {"help","/help [COMMAND|all]: list commands, describe one, or show all descriptions."},
         {"history","/history: show complete turns, stored bytes by role and free local storage."},
         {"history-sizes","/history-sizes [N]: list byte counts for all or the newest N complete turns, without content."},
         {"status","/status: show cumulative exit status and stored history completeness."},
@@ -113,13 +113,18 @@ static void help_topic(const char *topic,size_t length)
     while(length && (*topic==' ' || *topic=='\t')) {++topic;--length;}
     while(length && (topic[length-1]==' ' || topic[length-1]=='\t')) --length;
     if(length && *topic=='/') {++topic;--length;}
+    if(length==3 && !memcmp(topic,"all",3)) {
+        for(size_t i=0;i<sizeof topics/sizeof topics[0];++i)
+            fprintf(stream,"%s\n",topics[i].description);
+        return;
+    }
     for(size_t i=0;i<sizeof topics/sizeof topics[0];++i) {
         if(strlen(topics[i].name)==length && !memcmp(topic,topics[i].name,length)) {
-            fprintf(stderr,"%s\n",topics[i].description);
+            fprintf(stream,"%s\n",topics[i].description);
             return;
         }
     }
-    fputs("Unknown help topic; use /help to list local commands.\n",stderr);
+    fputs("Unknown help topic; use /help to list local commands.\n",stream);
 }
 /* Display only the requested suffix, preserving the original turn numbers. */
 static void history_sizes(const agent_session *session,size_t limit)
@@ -140,15 +145,16 @@ int main(int argc,char **argv)
 {
     static char prompt[AGENT_LIMIT+1],response[AGENT_LIMIT];
     if(argc==2 && !strcmp(argv[1],"--version")) {puts("agent 0.1.0-dev");return 0;}
+    if(argc==2 && !strcmp(argv[1],"--help-commands")) {help_topic(stdout,"all",3);return 0;}
     if(argc==2 && !strcmp(argv[1],"--help")) {
         puts("Usage: agent ollama|llama FULL_CHAT_URL MODEL [--interactive] < prompt.txt");
-        puts("       agent --help | --version");
+        puts("       agent --help | --help-commands | --version");
         puts("Read a single prompt from stdin, or use --interactive for line-oriented conversations.");
         puts("Interactive commands: /help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes [N] /keep-turns N /keep-preview N /status");
 #ifdef AGENT_ENABLE_TOKEN_USAGE
         puts("                      /usage");
 #endif
-        puts("Use /help COMMAND for a local command description.");
+        puts("Use /help COMMAND for a local description, or /help all for every description.");
         puts("Optional settings: AGENT_CONTEXT_TOKENS, AGENT_CONTEXT_RESERVE.");
 #ifdef LIBAI_HAVE_OLLAMA_GENERATION_OPTIONS
         puts("Ollama generation options: AGENT_OLLAMA_NUM_CTX, AGENT_OLLAMA_NUM_PREDICT.");
@@ -262,7 +268,7 @@ int main(int argc,char **argv)
             if(n && prompt[n-1]=='\r') --n;
             if(n==5 && !memcmp(prompt,"/quit",5)) break;
             if(n>5 && !memcmp(prompt,"/help",5) && (prompt[5]==' ' || prompt[5]=='\t')) {
-                help_topic(prompt+5,n-5);
+                help_topic(stderr,prompt+5,n-5);
                 continue;
             }
             if(n==5 && !memcmp(prompt,"/help",5)) {

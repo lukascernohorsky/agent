@@ -213,3 +213,25 @@ foreach provider {ollama llama} {
     }
 }
 puts "PASS: local topic help for both adapters and token configurations"
+
+# Detailed reference comes from the same table in both CLI and conversation.
+set detailed [exec -keepnewline -- $exe --help-commands]
+foreach command {help history history-sizes status context provider trim trim-preview keep-turns keep-preview drop undo clear quit usage} {
+    set pattern [format {^/%s([ :\[])} $command]
+    if {[regexp -line -all -- $pattern $detailed] != 1} {error "Missing or duplicate command description: $command"}
+}
+foreach {provider endpoint} {ollama /api/chat llama /llama-chat} {
+    set channel [file tempfile diagnostic]
+    try {
+        set reply [exec -keepnewline -- $exe $provider http://127.0.0.1:1$endpoint local-demo --interactive << "/help all\n/quit\n" 2>@ $channel]
+        if {$reply ne {}} {error "Detailed local help produced model output: $provider"}
+        flush $channel
+        seek $channel 0
+        set report [read $channel]
+        if {$report ne "> $detailed> "} {error "Interactive and standalone references differ: $provider"}
+    } finally {
+        close $channel
+        file delete -force -- $diagnostic
+    }
+}
+puts "PASS: standalone and interactive detailed help agree for both adapters"
