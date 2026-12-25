@@ -620,7 +620,5 @@ test agent-gui-35 {Retention notice combines line and byte limits with no implic
     set transcriptByteLimit $oldLimit
     clearTranscript
 } -result {1 {Older lines discarded: 2200} x disabled}
-set failed $::tcltest::numTests(Failed)
-::tcltest::cleanupTests
-destroy .
-exit [expr {$failed != 0}]
+source [file join $root tests gui-test-finish.tcl]
+finishGuiTests

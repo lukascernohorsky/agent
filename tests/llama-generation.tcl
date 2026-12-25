@@ -7,6 +7,8 @@ set base $::env(IDE_TEST_ENDPOINT)
 set reply [exec -keepnewline -- $exe llama $base/llama-options abc << hi]
 if {$reply ne "a\x00b"} {error "Unexpected local llama generation reply"}
 puts "PASS: explicit llama output setting reached local request fixture"
+if {[info exists ::env(AGENT_REQUIRE_TOKEN_USAGE)] && $::env(AGENT_REQUIRE_TOKEN_USAGE) eq "1" &&
+    [string first /usage [exec -- $exe --help]] < 0} {error "Required token usage diagnostics unavailable"}
 if {[string first /usage [exec -- $exe --help]] >= 0} {
     set ::env(AGENT_CONTEXT_TOKENS) 100
     set ::env(AGENT_CONTEXT_RESERVE) 20
