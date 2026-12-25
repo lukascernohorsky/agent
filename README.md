@@ -152,9 +152,9 @@ not evidence that the Tk event tests passed.
 
 The original A01/A03 local qualification used libai at
 `3a2cb7bb8d0e7492e61cc528f5c42ff8d8691aa308c16686e565ca41b11fb8c6`.
-The native workflow now pins libai PR #49 at
+The earlier Agent #58 and #59 qualification used libai PR #49 at
 `3c42e14156d503f1a1e7122716da592d91768fb7b764cfecb84ef6dfe3294c27`.
-The #58 checkpoint passed three hosted jobs
+The Agent #58 checkpoint passed three hosted jobs
 ([C17 #204](https://github.com/lukascernohorsky/agent/actions/runs/51755493285),
 [native make #98](https://github.com/lukascernohorsky/agent/actions/runs/51755493199)).
 The subsequent #59 transcript-save change passed the local strict
@@ -163,6 +163,15 @@ same installed dependency (23 Tcl text tests and 19 native regression
 groups). Its two new Tk event tests await hosted GUI qualification.
 Neither checkpoint alone establishes live-model, native BSD-host or
 Windows qualification.
+
+The current native workflow pin is libai PR #58 at
+`d86c1b259e36e31f98ed37272cd974bf68ba18122e021255225897abe29d135e`.
+The coordinated qualification uses its installed headers and static archive,
+not a libai build from Agent's source tree. Local strict C17 GNU and BSD
+make checks both passed: 32 Tcl text tests, four synthetic FreeBSD release
+baseline tests, 19 native regression groups, token usage off/on/off, and
+installed frontend checks. The GUI event tests were skipped on the local
+headless host; hosted and native FreeBSD qualification remain separate.
 
 ## Development roadmap
 
