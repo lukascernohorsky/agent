@@ -93,6 +93,9 @@ prompt as an independent request without retained conversational history.
 
 The Tk GUI accepts `/help` and `/status` in the prompt field without starting
 a provider request. Status reports cumulative completed, failed and rejected
-counts, retained even when the visible transcript is cleared.
+counts, retained even when the visible transcript is cleared. The
+**Wrap transcript** option is on by default; turn it off to inspect long
+code or output lines using the horizontal scrollbar. This changes only
+presentation, not the transcript or pending prompt.
 
 The Tcl frontends also support headless usage help: `tclsh ui/terminal.tcl --help` and `tclsh ui/gui.tcl --help`. Help exits with status 0; an incorrect argument count exits with status 2 before loading Tk.
