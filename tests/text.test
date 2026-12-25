@@ -82,6 +82,15 @@ test text-transcript-byte-limit-real-size {A 4 MiB transcript retains the newest
     set text [string repeat "$line\n" 5]
     ::agent::transcriptLinesToTrim $text 4194304
 } -result 1
+test text-transcript-retention-notice {Combine counts of removed logical lines without a phantom final line} -body {
+    set count 0
+    set notices [list [::agent::transcriptRetentionNotice $count]]
+    foreach discarded [list "old\nnext\n" "\n" "\u010d$emoji" {}] {
+        incr count [::agent::transcriptLineCount $discarded]
+        lappend notices [::agent::transcriptRetentionNotice $count]
+    }
+    set notices
+} -result {{} {Older lines discarded: 2} {Older lines discarded: 3} {Older lines discarded: 4} {Older lines discarded: 4}}
 # Terminal's existing pipeline uses the system encoding; qualify its
 # byte-budget verdict directly on hosts where it is already UTF-8.
 ::tcltest::testConstraint utf8locale [expr {[encoding system] eq "utf-8"}]

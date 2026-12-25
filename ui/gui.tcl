@@ -14,6 +14,7 @@ set channel ""
 set output ""
 set outputLimit 1048576
 set transcriptByteLimit 4194304
+set discardedTranscriptLines 0
 set completed 0
 set failedRequests 0
 set rejected 0
@@ -44,6 +45,7 @@ pack .search.query -side left -fill x -expand 1
 pack .search.previous .search.next .search.case .search.result -side left
 ttk::frame .export
 ttk::label .export.status -text ""
+ttk::label .retention -text ""
 ttk::button .export.save -text "Save transcript..." -command saveTranscript
 ttk::button .export.info -text "Transcript info" -command showTranscriptInfo
 pack .export.save .export.info -side right
@@ -60,6 +62,7 @@ grid .wrap -row 4 -column 0 -sticky w
 grid .follow -row 4 -column 1 -sticky e
 grid .search -row 5 -column 0 -columnspan 2 -sticky ew
 grid .export -row 6 -column 0 -columnspan 2 -sticky ew
+grid .retention -row 7 -column 0 -columnspan 2 -sticky w
 grid rowconfigure . 0 -weight 1
 grid columnconfigure . 0 -weight 1
 proc updateTranscriptWrap {} {
@@ -124,16 +127,23 @@ proc saveTranscript {} {
     .export.status configure -text "Transcript saved"
 }
 proc clearTranscript {} {
-    global channel
+    global channel discardedTranscriptLines
     if {$channel ne ""} return
     .log configure -state normal
     .log delete 1.0 end
     .log configure -state disabled
     resetTranscriptSearch
     .export.status configure -text ""
+    set discardedTranscriptLines 0
+    .retention configure -text ""
 }
 # Retention only changes the visible transcript, not the current request.
 proc trimTranscriptBefore {cutoff} {
+    global discardedTranscriptLines
+    # The widget has an implicit final LF that is not retained user text.
+    if {[.log compare $cutoff > end-1c]} {set cutoff end-1c}
+    set removed [::agent::transcriptLineCount [.log get 1.0 $cutoff]]
+    if {!$removed} return
     set ranges [.log tag ranges searchMatch]
     if {[llength $ranges] == 2 && [.log compare [lindex $ranges 0] < $cutoff]} {
         resetTranscriptSearch
@@ -141,6 +151,8 @@ proc trimTranscriptBefore {cutoff} {
     .log configure -state normal
     .log delete 1.0 $cutoff
     .log configure -state disabled
+    incr discardedTranscriptLines $removed
+    .retention configure -text [::agent::transcriptRetentionNotice $discardedTranscriptLines]
 }
 proc logText {s} {
     global followTranscript transcriptByteLimit

@@ -576,6 +576,50 @@ test agent-gui-33 {An individually oversized unterminated line is discarded whol
     set transcriptByteLimit $oldLimit
     clearTranscript
 } -result {{} ok disabled}
+test agent-gui-34 {Retention notice counts byte-limit discards and resets only on transcript clear} -setup {
+    clearTranscript
+    set oldLimit $transcriptByteLimit
+    set transcriptByteLimit 9
+    logText "old\nstay\n"
+    set oldCounts [list $completed $failedRequests $rejected]
+    .prompt insert 0 pending
+} -body {
+    set initial [.retention cget -text]
+    logText "x\n"
+    set first [.retention cget -text]
+    logText "more\n"
+    set second [.retention cget -text]
+    set retained [.log get 1.0 end-1c]
+    .export.info invoke
+    set info [.export.status cget -text]
+    clearTranscript
+    set cleared [.retention cget -text]
+    set transcriptByteLimit 4
+    logText "12345"
+    set oversized [.retention cget -text]
+    list $initial $first $second $retained $info $cleared $oversized \
+        [.log get 1.0 end-1c] [.prompt get] [.log cget -state] \
+        [expr {[list $completed $failedRequests $rejected] eq $oldCounts}] $channel
+} -cleanup {
+    set transcriptByteLimit $oldLimit
+    .prompt delete 0 end
+    clearTranscript
+} -result [list {} {Older lines discarded: 1} {Older lines discarded: 2} "x\nmore\n" {Lines: 2; UTF-8 bytes: 7} {} {Older lines discarded: 1} {} pending disabled 1 {}]
+test agent-gui-35 {Retention notice combines line and byte limits with no implicit final newline count} -setup {
+    clearTranscript
+    set oldLimit $transcriptByteLimit
+    logText [string repeat "line\n" 2200]
+} -body {
+    set retained [.log get 1.0 end-1c]
+    set dropped [expr {2200 - [::agent::transcriptLineCount $retained]}]
+    set initial [expr {$dropped > 0 && [.retention cget -text] eq "Older lines discarded: $dropped"}]
+    set transcriptByteLimit 1
+    logText x
+    list $initial [.retention cget -text] [.log get 1.0 end-1c] [.log cget -state]
+} -cleanup {
+    set transcriptByteLimit $oldLimit
+    clearTranscript
+} -result {1 {Older lines discarded: 2200} x disabled}
 set failed $::tcltest::numTests(Failed)
 ::tcltest::cleanupTests
 destroy .
