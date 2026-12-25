@@ -35,5 +35,7 @@ if {$libai ne {}} {
     if {$stage ne {}} {
         run $make {*}$flags install DESTDIR=$stage PREFIX=/usr/local
         run [file join $stage usr local bin agent] --version
+        run $make install-frontends DESTDIR=$stage PREFIX=/usr/local
+        run [info nameofexecutable] tests/install-frontends.tcl [file join $stage usr local]
     }
 } elseif {$stage ne {} || $fixture ne {}} {error "Specify --with-libai for integration or installation"}
