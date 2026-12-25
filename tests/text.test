@@ -105,6 +105,16 @@ test text-transcript-font-bounds {Usual and unusual platform baselines stay with
         [::agent::transcriptFontSize 40 40 larger] \
         [::agent::transcriptFontSize 40 40 reset]
 } -result {8 -36 6 40 40}
+test text-transcript-selection-summary {Count only selected snapshot text including UTF-8 bytes} -body {
+    list [::agent::transcriptSelectionSummary {}] \
+        [::agent::transcriptSelectionSummary "\u010d$emoji\n "] \
+        [::agent::transcriptSelectionSummary "  "]
+} -result {{No transcript selection} {Selection - Lines: 2; UTF-8 bytes: 8} {Selection - Lines: 1; UTF-8 bytes: 2}}
+test text-transcript-selection-query {Use literal single-line selection including whitespace and Unicode} -body {
+    lmap text [list {} { [x] } "\u010d$emoji" "\nword" "word\n" "word\rnext" "  "] {
+        ::agent::transcriptSelectionQuery $text
+    }
+} -result [list {} { [x] } "\u010d$emoji" {} {} {} "  "]
 # Terminal's existing pipeline uses the system encoding; qualify its
 # byte-budget verdict directly on hosts where it is already UTF-8.
 ::tcltest::testConstraint utf8locale [expr {[encoding system] eq "utf-8"}]

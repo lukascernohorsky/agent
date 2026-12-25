@@ -51,6 +51,13 @@ pack .search.previous .search.next .search.case .search.result -side left
 ttk::frame .export
 ttk::label .export.status -text ""
 ttk::label .retention -text ""
+ttk::frame .nav
+ttk::button .nav.first -text "Oldest" -command [list navigateTranscript oldest]
+ttk::button .nav.last -text "Latest" -command [list navigateTranscript latest]
+ttk::button .nav.select -text "Select transcript" -command selectTranscript
+ttk::button .nav.clear -text "Clear selection" -command clearTranscriptSelection
+ttk::button .nav.find -text "Find selection" -command findSelectedTranscript
+pack .nav.first .nav.last .nav.select .nav.clear .nav.find -side left
 ttk::frame .fontbar
 ttk::button .fontbar.smaller -text "Smaller text" -command [list zoomTranscript smaller]
 ttk::button .fontbar.larger -text "Larger text" -command [list zoomTranscript larger]
@@ -58,7 +65,8 @@ ttk::button .fontbar.reset -text "Reset text size" -command [list zoomTranscript
 pack .fontbar.smaller .fontbar.larger .fontbar.reset -side left
 ttk::button .export.save -text "Save transcript..." -command saveTranscript
 ttk::button .export.info -text "Transcript info" -command showTranscriptInfo
-pack .export.save .export.info -side right
+ttk::button .export.selectionInfo -text "Selection info" -command showTranscriptSelectionInfo
+pack .export.save .export.info .export.selectionInfo -side right
 pack .export.status -side left
 grid .log -row 0 -column 0 -columnspan 2 -sticky nsew
 grid .scroll -row 0 -column 2 -sticky ns
@@ -73,9 +81,56 @@ grid .follow -row 4 -column 1 -sticky e
 grid .search -row 5 -column 0 -columnspan 2 -sticky ew
 grid .export -row 6 -column 0 -columnspan 2 -sticky ew
 grid .retention -row 7 -column 0 -columnspan 2 -sticky w
-grid .fontbar -row 8 -column 0 -columnspan 2 -sticky e
+grid .nav -row 8 -column 0 -columnspan 2 -sticky w
+grid .fontbar -row 9 -column 0 -columnspan 2 -sticky e
 grid rowconfigure . 0 -weight 1
 grid columnconfigure . 0 -weight 1
+# Explicit navigation also synchronizes the Follow new output preference.
+proc navigateTranscript {destination} {
+    global followTranscript
+    switch -- $destination {
+        oldest {
+            set followTranscript 0
+            .log yview moveto 0.0
+        }
+        latest {
+            set followTranscript 1
+            .log yview moveto 1.0
+        }
+    }
+}
+proc clearTranscriptSelection {} {
+    .log tag remove sel 1.0 end
+    .export.status configure -text ""
+}
+proc selectTranscript {} {
+    clearTranscriptSelection
+    if {[.log compare 1.0 < end-1c]} {.log tag add sel 1.0 end-1c}
+}
+proc selectedTranscriptText {} {
+    set text ""
+    # Even a Tk-native selection that includes end must exclude the
+    # widget's implicit LF, just like exporting the whole transcript.
+    foreach {first last} [.log tag ranges sel] {
+        if {[.log compare $last > end-1c]} {set last end-1c}
+        if {[.log compare $first < $last]} {append text [.log get $first $last]}
+    }
+    return $text
+}
+proc showTranscriptSelectionInfo {} {
+    .export.status configure -text [::agent::transcriptSelectionSummary [selectedTranscriptText]]
+}
+proc findSelectedTranscript {} {
+    global transcriptQuery
+    set query [::agent::transcriptSelectionQuery [selectedTranscriptText]]
+    if {$query eq ""} {
+        .export.status configure -text "Select text on one transcript line"
+        return
+    }
+    set transcriptQuery $query
+    .export.status configure -text ""
+    findTranscript
+}
 proc zoomTranscript {action} {
     global transcriptBaseSize followTranscript
     set current [font configure AgentTranscriptFont -size]

@@ -227,6 +227,9 @@ other controls; **Reset text size** restores the original platform font size.
 The text, search highlights and request state are unchanged. **Follow new output**
 is also on by default. Turn it off to read earlier transcript lines while
 new output is appended; re-enable it to return to the newest output.
+**Oldest** moves to the beginning and pauses follow mode; **Latest** moves
+to the end and resumes it. Neither navigation button changes the prompt,
+transcript contents or search highlight.
 The visible transcript is retained up to approximately 2,000 logical lines
 and 4 MiB of UTF-8 text. The oldest whole lines are discarded as needed,
 without truncating a multibyte character. This limit affects only the local
@@ -248,7 +251,15 @@ unsent prompts and the text widget's implicit final newline. Canceling the
 dialog leaves the transcript unchanged. **Transcript info** reports the
 retained text's logical line count and UTF-8 byte count, not the model
 context or token usage. The summary is cleared when the transcript changes;
-use the button again for the current counts.
+use the button again for the current counts. **Select transcript** selects
+all retained visible text, without the implicit final newline; **Clear selection**
+removes the selection without deleting text or clearing the search highlight.
+**Selection info** reports a snapshot of the selected text's logical lines
+and UTF-8 bytes, not model data or tokens. **Find selection** uses a nonempty
+single-line selection as a literal query (including punctuation and
+whitespace) with the existing search options; multiline or empty selections
+leave the current query unchanged. These controls are local presentation
+only and do not send a request.
 
 The Tcl frontends also support headless usage help: `tclsh ui/terminal.tcl --help` and `tclsh ui/gui.tcl --help`. Help exits with status 0; an incorrect argument count exits with status 2 before loading Tk.
 

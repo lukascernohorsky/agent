@@ -672,5 +672,93 @@ test agent-gui-37 {Transcript zoom remains usable at either size bound and retur
 } -cleanup {
     .fontbar.reset invoke
 } -result {1 1 1 disabled}
+test agent-gui-38 {Oldest and Latest navigate the transcript and synchronize follow mode} -setup {
+    clearTranscript
+    set oldFollow $followTranscript
+    logText "marker\n[string repeat "line\n" 300]"
+    .search.query insert 0 marker
+    .search.next invoke
+    set oldRange [.log tag ranges searchMatch]
+    .prompt insert 0 pending
+    .nav.last invoke
+    update idletasks
+} -body {
+    .nav.first invoke
+    update idletasks
+    set oldest [list $followTranscript [expr {[lindex [.log yview] 0] <= 0.001}]]
+    logText "new output\n"
+    update idletasks
+    set stayed [expr {[lindex [.log yview] 0] <= 0.001}]
+    set content [.log get 1.0 end-1c]
+    .nav.last invoke
+    update idletasks
+    set latest [list $followTranscript [expr {[lindex [.log yview] 1] >= 0.999}]]
+    list $oldest $stayed $latest \
+        [expr {[.log get 1.0 end-1c] eq $content}] \
+        [expr {[.log tag ranges searchMatch] eq $oldRange}] \
+        [.prompt get] [.log cget -state] $channel
+} -cleanup {
+    set followTranscript $oldFollow
+    .prompt delete 0 end
+    .search.query delete 0 end
+    clearTranscript
+} -result {{0 1} 1 {1 1} 1 1 pending disabled {}}
+test agent-gui-39 {Selecting and clearing retained text excludes implicit LF and preserves other state} -setup {
+    clearTranscript
+    logText "kůň\nx\n"
+    set oldText [.log get 1.0 end-1c]
+    .search.query insert 0 kůň
+    .search.next invoke
+    set oldRange [.log tag ranges searchMatch]
+    .prompt insert 0 pending
+} -body {
+    .nav.select invoke
+    set whole [.log get {*}[.log tag ranges sel]]
+    .export.selectionInfo invoke
+    set first [.export.status cget -text]
+    # Tk-native selection can include end; do not report the implicit LF.
+    .log tag add sel 1.0 end
+    .export.selectionInfo invoke
+    set clamped [.export.status cget -text]
+    .nav.clear invoke
+    set cleared [list [.log tag ranges sel] [.export.status cget -text]]
+    .export.selectionInfo invoke
+    list [expr {$whole eq $oldText}] $first $clamped $cleared \
+        [.export.status cget -text] \
+        [expr {[.log get 1.0 end-1c] eq $oldText}] \
+        [expr {[.log tag ranges searchMatch] eq $oldRange}] \
+        [.prompt get] [.log cget -state] $channel
+} -cleanup {
+    .prompt delete 0 end
+    .search.query delete 0 end
+    clearTranscript
+} -result {1 {Selection - Lines: 2; UTF-8 bytes: 8} {Selection - Lines: 2; UTF-8 bytes: 8} {{} {}} {No transcript selection} 1 1 pending disabled {}}
+test agent-gui-40 {Find selected literal text without changing prompt, transcript or selection} -setup {
+    clearTranscript
+    set matchTranscriptCase 0
+    logText "kůň [format %c 91]x[format %c 93]\nother [format %c 91]x[format %c 93]\n"
+    set oldText [.log get 1.0 end-1c]
+    .prompt insert 0 pending
+    .log tag add sel 1.4 1.7
+} -body {
+    .export.selectionInfo invoke
+    set partial [.export.status cget -text]
+    .nav.find invoke
+    set query [.search.query get]
+    set matched [.log get {*}[.log tag ranges searchMatch]]
+    set range [.log tag ranges sel]
+    .search.next invoke
+    set next [.log tag ranges searchMatch]
+    .nav.clear invoke
+    .log tag add sel 1.0 2.1
+    .nav.find invoke
+    list $partial $query $matched $range $next [.export.status cget -text] \
+        [.search.query get] [.log tag ranges searchMatch] \
+        [expr {[.log get 1.0 end-1c] eq $oldText}] [.prompt get] [.log cget -state] $channel
+} -cleanup {
+    .prompt delete 0 end
+    .search.query delete 0 end
+    clearTranscript
+} -result {{Selection - Lines: 1; UTF-8 bytes: 3} {[x]} {[x]} {1.4 1.7} {2.6 2.9} {Select text on one transcript line} {[x]} {2.6 2.9} 1 pending disabled {}}
 source [file join $root tests gui-test-finish.tcl]
 finishGuiTests

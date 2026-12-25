@@ -89,3 +89,15 @@ proc ::agent::transcriptFontSize {current baseline action} {
     set size [expr {max(min(8,$base), min(max(36,$base),$size))}]
     return [expr {$baseline < 0 ? -$size : $size}]
 }
+# A selection is a local snapshot of visible transcript text, not model
+# history. Entry-based literal search accepts a nonempty single line only.
+proc ::agent::transcriptSelectionSummary {text} {
+    if {$text eq ""} {return "No transcript selection"}
+    return "Selection - [::agent::transcriptSummary $text]"
+}
+proc ::agent::transcriptSelectionQuery {text} {
+    if {[string first "\n" $text] >= 0 || [string first "\r" $text] >= 0} {
+        return ""
+    }
+    return $text
+}
