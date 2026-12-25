@@ -16,21 +16,46 @@ set outputLimit 1048576
 set completed 0
 set failedRequests 0
 set rejected 0
+set wrapTranscript 1
+set followTranscript 1
 wm title . "Agent"
-text .log -wrap word -state disabled -yscrollcommand [list .scroll set]
+text .log -wrap word -state disabled -yscrollcommand [list .scroll set] \
+    -xscrollcommand [list .hscroll set]
 ttk::scrollbar .scroll -orient vertical -command [list .log yview]
+ttk::scrollbar .hscroll -orient horizontal -command [list .log xview]
 ttk::entry .prompt
 ttk::button .send -text Send -command send
 ttk::button .clear -text "Clear transcript" -command clearTranscript
 ttk::label .status -text Ready
+ttk::checkbutton .wrap -text "Wrap transcript" -variable wrapTranscript -command updateTranscriptWrap
+ttk::checkbutton .follow -text "Follow new output" -variable followTranscript -command updateTranscriptFollow
 grid .log -row 0 -column 0 -columnspan 2 -sticky nsew
 grid .scroll -row 0 -column 2 -sticky ns
-grid .prompt -row 1 -column 0 -sticky ew
-grid .send -row 1 -column 1
-grid .status -row 2 -column 0 -sticky w
-grid .clear -row 2 -column 1 -sticky e
+grid .hscroll -row 1 -column 0 -columnspan 2 -sticky ew
+grid remove .hscroll
+grid .prompt -row 2 -column 0 -sticky ew
+grid .send -row 2 -column 1
+grid .status -row 3 -column 0 -sticky w
+grid .clear -row 3 -column 1 -sticky e
+grid .wrap -row 4 -column 0 -sticky w
+grid .follow -row 4 -column 1 -sticky e
 grid rowconfigure . 0 -weight 1
 grid columnconfigure . 0 -weight 1
+proc updateTranscriptWrap {} {
+    global wrapTranscript
+    if {$wrapTranscript} {
+        .log configure -wrap word
+        .log xview moveto 0
+        grid remove .hscroll
+    } else {
+        .log configure -wrap none
+        grid .hscroll
+    }
+}
+proc updateTranscriptFollow {} {
+    global followTranscript
+    if {$followTranscript} {.log see end}
+}
 proc clearTranscript {} {
     global channel
     if {$channel ne ""} return
@@ -39,6 +64,7 @@ proc clearTranscript {} {
     .log configure -state disabled
 }
 proc logText {s} {
+    global followTranscript
     .log configure -state normal
     .log insert end $s
     .log configure -state disabled
@@ -48,7 +74,7 @@ proc logText {s} {
         .log delete 1.0 end-2000lines
         .log configure -state disabled
     }
-    .log see end
+    if {$followTranscript} {.log see end}
 }
 proc send {} {
     global exe provider url model channel output completed failedRequests rejected
