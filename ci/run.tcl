@@ -12,6 +12,8 @@ foreach arg $argv {
     } elseif {[regexp {^--fixture=(.+)$} $arg -> value]} {set fixture [file normalize $value]
     } else {error "Unknown option: $arg"}
 }
+source [file join $root ci freebsd-baseline.tcl]
+::agent::ci::checkNativeHost
 cd $root
 proc run {args} {
     puts [list {*}$args]
@@ -22,6 +24,7 @@ proc run {args} {
 }
 run $make check
 run [info nameofexecutable] tests/text.test
+run [info nameofexecutable] tests/freebsd-baseline.test
 if {[auto_execok xvfb-run] ne {}} {
     run xvfb-run -a [info nameofexecutable] tests/gui.test
 } elseif {[info exists ::env(DISPLAY)] || $::tcl_platform(platform) eq "windows" || $::tcl_platform(os) eq "Darwin"} {
