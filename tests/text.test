@@ -23,6 +23,25 @@ test text-boundary {One MiB of ordinary Unicode text fits the byte budget} -body
 test text-combined {Count the combined ordinary Unicode response} -body {
     list [::agent::utf8Bytes "A$emoji\u010d"] [::agent::utf8Bytes "\u0000"]
 } -result {7 1}
+test text-transcript-export {Save literal Unicode and preserve newlines byte for byte} -setup {
+    close [file tempfile exportPath]
+} -body {
+    set content "Příliš žluťoučký kůň\n$emoji\n\nend"
+    ::agent::writeTranscript $exportPath $content
+    set fd [open $exportPath rb]
+    try {set bytes [read $fd]} finally {close $fd}
+    expr {$bytes eq [encoding convertto utf-8 $content]}
+} -cleanup {
+    file delete -- $exportPath
+} -result 1
+test text-transcript-empty {An empty transcript has no implicit newline} -setup {
+    close [file tempfile exportPath]
+} -body {
+    ::agent::writeTranscript $exportPath {}
+    file size $exportPath
+} -cleanup {
+    file delete -- $exportPath
+} -result 0
 # Terminal's existing pipeline uses the system encoding; qualify its
 # byte-budget verdict directly on hosts where it is already UTF-8.
 ::tcltest::testConstraint utf8locale [expr {[encoding system] eq "utf-8"}]
