@@ -148,3 +148,68 @@ foreach provider {ollama llama} {
     }
 }
 puts "PASS: local history turn retention"
+
+# Status is local, even following an input preflight failure. Clearing
+# history does not silently clear the cumulative exit status.
+foreach provider {ollama llama} {
+    foreach {input expected fragment} [list "/status\n/quit\n" 0 {0 (clean)} "$fullLine\n/status\n/clear\n/status\n/quit\n" 1 {1 (request failed)} "$invalidLine\n/status\n/clear\n/status\n/quit\n" 2 {2 (invalid input)}] {
+        set channel [file tempfile diagnostic]
+        set replyChannel [file tempfile replyFile]
+        try {
+            set failed [catch {exec -keepnewline -- $exe $provider http://127.0.0.1:1/api/chat local-demo --interactive << $input >@ $replyChannel 2>@ $channel} output options]
+            flush $replyChannel
+            seek $replyChannel 0
+            set reply [read $replyChannel]
+            if {$expected == 0} {
+                if {$failed || $reply ne {}} {error "Status produced output or error: $provider"}
+            } elseif {!$failed || [lindex [dict get $options -errorcode] 0] ne "CHILDSTATUS" || [lindex [dict get $options -errorcode] 2] != $expected || $reply ne {}} {
+                error "Unexpected cumulative status: $provider ($expected)"
+            }
+            flush $channel
+            seek $channel 0
+            set report [read $channel]
+            set count [expr {$expected == 0 ? 1 : 2}]
+            if {[regexp -all -- {Session exit status so far:} $report] != $count ||
+                [string first "Session exit status so far: $fragment" $report] < 0 ||
+                [regexp -all -- {History state: complete} $report] != $count ||
+                [regexp -all -- {Complete turns in memory: 0; 0 bytes} $report] != $count} {
+                error "Unexpected local status report: $provider ($expected)"
+            }
+        } finally {
+            close $replyChannel
+            close $channel
+            file delete -force -- $diagnostic $replyFile
+        }
+    }
+}
+puts "PASS: local status reports cumulative exit status and stored history"
+
+# Topic help is entirely local, including unsupported or malformed topics.
+foreach provider {ollama llama} {
+    set channel [file tempfile diagnostic]
+    try {
+        set reply [exec -keepnewline -- $exe $provider http://127.0.0.1:1/api/chat local-demo --interactive << "/help trim-preview\n/help\t/keep-preview  \n/help status\n/help usage\n/help nonsense\n/help trim 1\n/help /\n/help\t\n/quit\n" 2>@ $channel]
+        if {$reply ne {}} {error "Help topic produced stdout: $provider"}
+        flush $channel
+        seek $channel 0
+        set report [read $channel]
+        foreach fragment {
+            {/trim-preview BYTES: predict byte-limit trimming}
+            {/keep-preview N: predict turn retention}
+            {/status: show cumulative exit status}
+        } {
+            if {[string first $fragment $report] < 0} {error "Missing help topic: $provider ($fragment)"}
+        }
+        if {[regexp -all -- {Unknown help topic} $report] != 4} {error "Unexpected unknown help topics: $provider"}
+        if {[string first /usage [exec -- $exe --help]] >= 0} {
+            set expected {/usage: report the last measured token usage}
+        } else {
+            set expected {/usage: token usage support is not compiled in.}
+        }
+        if {[string first $expected $report] < 0} {error "Incorrect local token help: $provider"}
+    } finally {
+        close $channel
+        file delete -force -- $diagnostic
+    }
+}
+puts "PASS: local topic help for both adapters and token configurations"

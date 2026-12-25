@@ -203,6 +203,19 @@ static inline int agent_session_turn_sizes(const agent_session *s,size_t turn,
     const char *u,*a;
     return agent_session_turn(s,turn,&u,user_bytes,&a,assistant_bytes);
 }
+/* Count stored bytes by conversation role without accessing message text. */
+static inline int agent_session_role_bytes(const agent_session *s,size_t *user,size_t *assistant)
+{
+    if (!user || !assistant || user==assistant || agent_session_validate(s)) return -1;
+    size_t u=0,a=0;
+    for(size_t i=0;i<s->count;i+=2) {
+        u+=s->entries[i].length;
+        a+=s->entries[i+1].length;
+    }
+    *user=u;
+    *assistant=a;
+    return 0;
+}
 static inline void agent_session_clear(agent_session *s)
 {
     if (s) memset(s,0,sizeof *s);
