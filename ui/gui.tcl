@@ -26,6 +26,11 @@ set matchTranscriptCase 0
 wm title . "Agent"
 text .log -wrap word -state disabled -yscrollcommand [list .scroll set] \
     -xscrollcommand [list .hscroll set]
+# Own a font per transcript rather than changing the Tk system font used
+# by the other widgets.
+font create AgentTranscriptFont {*}[font actual [.log cget -font]]
+set transcriptBaseSize [font configure AgentTranscriptFont -size]
+.log configure -font AgentTranscriptFont
 .log tag configure searchMatch -background #f6db75 -foreground black
 ttk::scrollbar .scroll -orient vertical -command [list .log yview]
 ttk::scrollbar .hscroll -orient horizontal -command [list .log xview]
@@ -46,6 +51,11 @@ pack .search.previous .search.next .search.case .search.result -side left
 ttk::frame .export
 ttk::label .export.status -text ""
 ttk::label .retention -text ""
+ttk::frame .fontbar
+ttk::button .fontbar.smaller -text "Smaller text" -command [list zoomTranscript smaller]
+ttk::button .fontbar.larger -text "Larger text" -command [list zoomTranscript larger]
+ttk::button .fontbar.reset -text "Reset text size" -command [list zoomTranscript reset]
+pack .fontbar.smaller .fontbar.larger .fontbar.reset -side left
 ttk::button .export.save -text "Save transcript..." -command saveTranscript
 ttk::button .export.info -text "Transcript info" -command showTranscriptInfo
 pack .export.save .export.info -side right
@@ -63,8 +73,15 @@ grid .follow -row 4 -column 1 -sticky e
 grid .search -row 5 -column 0 -columnspan 2 -sticky ew
 grid .export -row 6 -column 0 -columnspan 2 -sticky ew
 grid .retention -row 7 -column 0 -columnspan 2 -sticky w
+grid .fontbar -row 8 -column 0 -columnspan 2 -sticky e
 grid rowconfigure . 0 -weight 1
 grid columnconfigure . 0 -weight 1
+proc zoomTranscript {action} {
+    global transcriptBaseSize followTranscript
+    set current [font configure AgentTranscriptFont -size]
+    font configure AgentTranscriptFont -size [::agent::transcriptFontSize $current $transcriptBaseSize $action]
+    if {$followTranscript} {.log yview moveto 1.0}
+}
 proc updateTranscriptWrap {} {
     global wrapTranscript
     if {$wrapTranscript} {

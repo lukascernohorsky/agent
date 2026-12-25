@@ -74,3 +74,18 @@ proc ::agent::transcriptLinesToTrim {text limit} {
     }
     return $count
 }
+# Tk positive sizes are points, negative sizes are pixels. Keep the units
+# of the original font; adjust only the magnitude and preserve exact reset.
+proc ::agent::transcriptFontSize {current baseline action} {
+    if {$action eq "reset"} {return $baseline}
+    set base [expr {abs($baseline)}]
+    set size [expr {abs($current)}]
+    switch -- $action {
+        smaller {incr size -1}
+        larger {incr size}
+        default {error "Unknown transcript font action"}
+    }
+    # Keep an unusual platform default within the supported range as well.
+    set size [expr {max(min(8,$base), min(max(36,$base),$size))}]
+    return [expr {$baseline < 0 ? -$size : $size}]
+}
