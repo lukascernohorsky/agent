@@ -1,34 +1,67 @@
 # agent
 
-A01 / A03. Standalone C17 request core and one-shot CLI. Independent of IDE,
-Tk and display servers. Requires a sibling libai checkout for the CLI.
-Tested locally with lukascernohorsky/libai at
-3a2cb7bb8d0e7492e61cc528f5c42ff8d8691aa308c16686e565ca41b11fb8c6. Both repositories are private.
+A01 / A03 began as a standalone C17 request core and one-shot CLI.
+The native CLI now also supports in-memory interactive sessions, and
+optional Tcl terminal and Tcl/Tk graphical frontends are available.
+Agent is independent of IDE. The CLI needs libai, but not Tcl, Tk or a
+display server; the C unit tests do not require libai.
 
-Build libai first. With C17, make, pkg-config and libcurl installed, run
+## Build and installation
+
+Build libai first. With C17, GNU make or BSD make, pkg-config and libcurl
+development files installed, run from the Agent checkout:
 
     (cd ../libai && make)
     make
     make check
-    make integration
     ./build/agent --help
+
+Agent and libai are public repositories as of this qualification checkpoint.
+The default dependency is a sibling libai checkout. For another checkout
+use `LIBAI=/path/to/libai`; for an installed libai, point to its matching
+public headers and static archive instead:
+
+    make LIBAI_INCLUDE=/usr/local/include/libai LIBAI_ARCHIVE=/usr/local/lib/libai.a
+
+The integration tests additionally require Tcl and libai's source-tree
+HTTP test fixture. With the default sibling checkout:
+
+    make integration
+    make check-token-toggle
+
+For an installed libai, supply the same `LIBAI_INCLUDE` and
+`LIBAI_ARCHIVE` values to these targets, with
+`LIBAI_FIXTURE=/path/to/libai/tests/http_fixture.tcl` for integration.
+On FreeBSD, set `TCLSH=tclsh8.6` if that is the installed Tcl binary.
+The [Makefile](Makefile) supports a staged installation of an already
+built executable, for example:
+
+    make install DESTDIR=/tmp/agent-stage PREFIX=/usr/local
+
+That target installs the native executable, not the optional frontend scripts.
+The terminal frontend requires Tcl; the graphical frontend requires Tk
+8.6 or 9. Both run the independently built Agent executable.
+
+## Using the native CLI
+
+Example endpoints for locally running providers (replace model IDs and
+URLs with your own trusted settings):
+
     printf '%s' 'Ahoj' | ./build/agent ollama http://127.0.0.1:11434/api/chat aoo-agent-debug
     printf '%s' 'Hello' | ./build/agent llama http://127.0.0.1:8080/v1/chat/completions local-model
 
-Use LIBAI=/path/to/libai for a different checkout. On FreeBSD use
-TCLSH=tclsh8.6 for integration tests. Only tests need Tcl.
 The CLI reads a single prompt until EOF, sends it to the explicit endpoint
 and writes the reply bytes to stdout. Only use trusted endpoints. HTTP
-is plaintext. The core limits each buffer to 1 MiB and discards failed
-responses. No implicit workspace reads, shell access, persistent history,
-automatic fallback or autonomous tools. The output is raw model data.
-
-CI runs make check against an injected backend without cross-repo credentials.
-make integration builds the CLI and tests both protocols on loopback.
-Linux local checks passed. Live model, BSD and Windows verification pending.
+URLs use plaintext transport; use HTTPS where appropriate. The core limits
+each prompt and reply buffer to 1 MiB and discards failed responses.
+No implicit workspace reads, shell access, persistent history, automatic
+fallback or autonomous tools. The output is raw model data.
 
 The optional final argument `--interactive` enables line-oriented input.
-Complete user/assistant turns are kept in memory during the session.
+Complete user/assistant turns are kept in memory during the session,
+with a limit of 128 complete turns and 1 MiB of stored message bytes.
+The history does not silently evict turns. Use the local history commands
+to free space, or `/clear` to reset incomplete history.
 Prompts go to stderr; replies go to stdout followed by a newline.
 Use `/quit` or EOF to exit. Invalid lines and failed requests are reported
 without ending the session; an error produces a nonzero final exit status.
@@ -42,7 +75,12 @@ With libai generation-options support, Ollama requests can explicitly set
 `AGENT_OLLAMA_NUM_CTX=32768` and `AGENT_OLLAMA_NUM_PREDICT=4096`.
 Unset values retain server defaults. The separate `AGENT_CONTEXT_TOKENS`
 and `AGENT_CONTEXT_RESERVE` settings remain diagnostic only: they do not
-change requests. With known token usage, `/context` shows remaining input
+change requests. Token usage is optional at build time: with matching
+libai token-usage support, append
+`TOKEN_USAGE_CPPFLAGS=-DAGENT_ENABLE_TOKEN_USAGE` to the make invocation.
+The default build has no token-usage support. When enabled and measurements
+are available, `/usage` displays the last measured input and output counts;
+`/context` shows remaining input
 budget computed from the last measured input and configured diagnostics,
 not verified runtime capacity or the size of the next request.
 `/provider` reports requested values, not verified model
@@ -74,10 +112,58 @@ to reset incomplete history. `/keep-preview N` predicts the same removal
 and retained bytes without changing history or contacting a provider.
 `--help` and `--version` do not require provider arguments or send a request.
 
-Next steps are A05 TUI, A06 optional Tk GUI,
-A07–A08 context and sessions, A09–A11 permissions and reviewed tools,
-A12–A15 VCS, MCP, ACP and optional IDE integration, A16–A20 remote
+## Tests and qualification
+
+The [C17 test workflow](.github/workflows/ci.yml) runs `make check`
+using an injected backend and does not require the separate libai checkout.
+The [native make workflow](.github/workflows/native-make.yml) runs on
+Ubuntu with GNU make and BSD make, builds the pinned libai, tests its
+installed headers/archive, checks both token-usage configurations and
+runs the Tcl/Tk tests and ordinary loopback fixtures. No live model is
+required for these tests.
+
+The [portable CI script](ci/run.tcl) is also runnable locally.
+For an already staged libai installation and its fixture:
+
+    tclsh ci/run.tcl --make=make --with-libai=/tmp/libai-stage/usr/local --fixture=../libai/tests/http_fixture.tcl --stage=/tmp/agent-stage
+
+Use `--make=bmake` for BSD make. Without a graphical environment the
+script reports the GUI tests as skipped; a failure-free headless run is
+not evidence that the Tk event tests passed.
+
+The original A01/A03 local qualification used libai at
+`3a2cb7bb8d0e7492e61cc528f5c42ff8d8691aa308c16686e565ca41b11fb8c6`.
+The native workflow now pins libai PR #49 at
+`3c42e14156d503f1a1e7122716da592d91768fb7b764cfecb84ef6dfe3294c27`.
+The #58 checkpoint passed three hosted jobs
+([C17 #204](https://github.com/lukascernohorsky/agent/actions/runs/51755493285),
+[native make #98](https://github.com/lukascernohorsky/agent/actions/runs/51755493199)).
+The subsequent #59 transcript-save change passed the local strict
+GNU/BSD make checks with the
+same installed dependency (23 Tcl text tests and 19 native regression
+groups). Its two new Tk event tests await hosted GUI qualification.
+Neither checkpoint alone establishes live-model, native BSD-host or
+Windows qualification.
+
+## Development roadmap
+
+The original roadmap listed A05 TUI, A06 optional Tk GUI and A07–A08
+context and sessions. Those areas now have the implementations described
+here, but are still under development. The later roadmap areas remain
+planned, not enabled by these frontends: A09–A11 permissions and reviewed
+tools; A12–A15 VCS, MCP, ACP and optional IDE integration; A16–A20 remote
 sessions, service mode, delegation, adapters and packaging.
+
+## Optional frontends
+
+For local use from the checkout, after building the CLI:
+
+    tclsh ui/terminal.tcl ./build/agent ollama http://127.0.0.1:11434/api/chat aoo-agent-debug
+    wish ui/gui.tcl ./build/agent ollama http://127.0.0.1:11434/api/chat aoo-agent-debug
+
+Choose the provider, endpoint and model explicitly. Unlike the native
+interactive CLI, each ordinary frontend prompt starts an independent
+request, without retaining previous turns in model context.
 
 ### Terminal frontend exit status
 
@@ -91,6 +177,8 @@ neither command sends a provider request or changes these counters. Unlike
 the native CLI's `--interactive` mode, this frontend treats each ordinary
 prompt as an independent request without retained conversational history.
 
+### Graphical frontend
+
 The Tk GUI accepts `/help` and `/status` in the prompt field without starting
 a provider request. Status reports cumulative completed, failed and rejected
 counts, retained even when the visible transcript is cleared. The
@@ -99,9 +187,9 @@ code or output lines using the horizontal scrollbar. This changes only
 presentation, not the transcript or pending prompt. **Follow new output**
 is also on by default. Turn it off to read earlier transcript lines while
 new output is appended; re-enable it to return to the newest output.
-The existing transcript retention limit remains in effect. Use the search
-field and **Find next** (or Return in the search field) to highlight the
-next case-insensitive literal match, or **Find previous** (Shift+Return) to
+The visible transcript is retained up to approximately 2,000 logical lines.
+Use the search field and **Find next** (or Return in the search field) to
+highlight the next case-insensitive literal match, or **Find previous** (Shift+Return) to
 search backwards. Both directions wrap around the transcript. Search does
 not send a request or edit the transcript. **Save transcript...** opens
 a local file chooser and writes the currently retained visible transcript as
