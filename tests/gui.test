@@ -534,6 +534,48 @@ test agent-gui-31 {Match case toggling resets misses and search stays literal} -
     .search.query delete 0 end
     clearTranscript
 } -result {{Not found} {} {[Ab]} Found disabled {}}
+set emoji [encoding convertfrom utf-8 [binary format H* f09f9880]]
+test agent-gui-32 {Byte retention removes old whole lines, clears evicted highlight and retains Unicode} -setup {
+    clearTranscript
+    set oldLimit $transcriptByteLimit
+    set transcriptByteLimit 18
+    set emoji [encoding convertfrom utf-8 [binary format H* f09f9880]]
+    logText "old mark\nstay\n"
+    .search.query insert 0 mark
+    .search.next invoke
+    .prompt insert 0 pending
+} -body {
+    logText "\u010d$emoji\n"
+    set evicted [list [.search.result cget -text] [.log tag ranges searchMatch]]
+    set first [.log get 1.0 end-1c]
+    .search.query delete 0 end
+    .search.query insert 0 $emoji
+    .search.next invoke
+    logText "latest\n"
+    set retained [.log get 1.0 end-1c]
+    .export.info invoke
+    list $evicted $first $retained [.log get {*}[.log tag ranges searchMatch]] \
+        [.search.result cget -text] [.export.status cget -text] \
+        [.prompt get] [.log cget -state] $channel
+} -cleanup {
+    set transcriptByteLimit $oldLimit
+    .prompt delete 0 end
+    .search.query delete 0 end
+    clearTranscript
+} -result [list {{} {}} "stay\n\u010d$emoji\n" "\u010d$emoji\nlatest\n" $emoji Found {Lines: 2; UTF-8 bytes: 14} pending disabled {}]
+test agent-gui-33 {An individually oversized unterminated line is discarded whole} -setup {
+    clearTranscript
+    set oldLimit $transcriptByteLimit
+    set transcriptByteLimit 4
+} -body {
+    logText "12345"
+    set emptied [.log get 1.0 end-1c]
+    logText "ok"
+    list $emptied [.log get 1.0 end-1c] [.log cget -state]
+} -cleanup {
+    set transcriptByteLimit $oldLimit
+    clearTranscript
+} -result {{} ok disabled}
 set failed $::tcltest::numTests(Failed)
 ::tcltest::cleanupTests
 destroy .

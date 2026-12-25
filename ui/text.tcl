@@ -50,3 +50,20 @@ proc ::agent::transcriptSearchPlan {direction query previous ranges {matchCase 0
     if {!$matchCase} {lappend options -nocase}
     return [list $options $start]
 }
+# Remove whole oldest logical lines until the retained UTF-8 bytes fit.
+# Do not convert a byte cutoff to a Tk character index: that would split
+# multibyte characters or produce inconsistent positions across Tcl versions.
+proc ::agent::transcriptLinesToTrim {text limit} {
+    set bytes [::agent::utf8Bytes $text]
+    if {$bytes <= $limit} {return 0}
+    set lines [split $text "\n"]
+    set last [expr {[llength $lines] - 1}]
+    set count 0
+    foreach line $lines {
+        incr bytes -[::agent::utf8Bytes $line]
+        if {$count < $last} {incr bytes -1}
+        incr count
+        if {$bytes <= $limit} {break}
+    }
+    return $count
+}
