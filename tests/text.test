@@ -50,6 +50,16 @@ test text-transcript-summary {Count retained logical lines with or without a ter
 test text-transcript-summary-unicode {Measure actual UTF-8 bytes independently of Tcl character width} -body {
     ::agent::transcriptSummary "\u010d$emoji\n "
 } -result {Lines: 2; UTF-8 bytes: 8}
+test text-search-plan {Use opposite match boundaries for forward and backward navigation} -body {
+    list [::agent::transcriptSearchPlan next word word {2.3 2.7}] \
+        [::agent::transcriptSearchPlan previous word word {2.3 2.7}]
+} -result {{-forwards 2.7} {-backwards 2.3}}
+test text-search-plan-reset {Changed query or absent range begins at the appropriate end} -body {
+    list [::agent::transcriptSearchPlan next new old {2.3 2.7}] \
+        [::agent::transcriptSearchPlan previous new old {2.3 2.7}] \
+        [::agent::transcriptSearchPlan next old old {}] \
+        [::agent::transcriptSearchPlan previous old old {}]
+} -result {{-forwards 1.0} {-backwards end-1c} {-forwards 1.0} {-backwards end-1c}}
 # Terminal's existing pipeline uses the system encoding; qualify its
 # byte-budget verdict directly on hosts where it is already UTF-8.
 ::tcltest::testConstraint utf8locale [expr {[encoding system] eq "utf-8"}]

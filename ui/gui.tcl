@@ -19,6 +19,7 @@ set rejected 0
 set wrapTranscript 1
 set followTranscript 1
 set lastTranscriptQuery ""
+set transcriptQuery ""
 wm title . "Agent"
 text .log -wrap word -state disabled -yscrollcommand [list .scroll set] \
     -xscrollcommand [list .hscroll set]
@@ -32,7 +33,7 @@ ttk::label .status -text Ready
 ttk::checkbutton .wrap -text "Wrap transcript" -variable wrapTranscript -command updateTranscriptWrap
 ttk::checkbutton .follow -text "Follow new output" -variable followTranscript -command updateTranscriptFollow
 ttk::frame .search
-ttk::entry .search.query
+ttk::entry .search.query -textvariable transcriptQuery
 ttk::button .search.next -text "Find next" -command findTranscript
 ttk::button .search.previous -text "Find previous" -command [list findTranscript previous]
 ttk::label .search.result -text ""
@@ -73,22 +74,22 @@ proc updateTranscriptFollow {} {
     global followTranscript
     if {$followTranscript} {.log see end}
 }
+# Editing the query invalidates its old highlight and result immediately.
+proc resetTranscriptSearch {} {
+    global lastTranscriptQuery
+    set lastTranscriptQuery ""
+    .log tag remove searchMatch 1.0 end
+    .search.result configure -text ""
+}
+proc transcriptQueryChanged {args} {
+    global transcriptQuery lastTranscriptQuery
+    if {$transcriptQuery ne $lastTranscriptQuery} {resetTranscriptSearch}
+}
 proc findTranscript {{direction next}} {
     global lastTranscriptQuery
     set query [.search.query get]
     set ranges [.log tag ranges searchMatch]
-    if {$direction eq "previous"} {
-        set start end-1c
-        set options {-backwards}
-        set boundary 0
-    } else {
-        set start 1.0
-        set options {-forwards}
-        set boundary 1
-    }
-    if {$query eq $lastTranscriptQuery && [llength $ranges] == 2} {
-        set start [lindex $ranges $boundary]
-    }
+    lassign [::agent::transcriptSearchPlan $direction $query $lastTranscriptQuery $ranges] option start
     .log tag remove searchMatch 1.0 end
     set lastTranscriptQuery $query
     if {$query eq ""} {
@@ -97,7 +98,7 @@ proc findTranscript {{direction next}} {
     }
     # Tk searches wrap by default without a stop index. Count the matched
     # characters from Tk, rather than assuming byte or Tcl string length.
-    set match [.log search {*}$options -exact -nocase -count chars -- $query $start]
+    set match [.log search $option -exact -nocase -count chars -- $query $start]
     if {$match eq ""} {
         .search.result configure -text "Not found"
         return
@@ -120,13 +121,12 @@ proc saveTranscript {} {
     .export.status configure -text "Transcript saved"
 }
 proc clearTranscript {} {
-    global channel lastTranscriptQuery
+    global channel
     if {$channel ne ""} return
     .log configure -state normal
     .log delete 1.0 end
     .log configure -state disabled
-    set lastTranscriptQuery ""
-    .search.result configure -text ""
+    resetTranscriptSearch
     .export.status configure -text ""
 }
 proc logText {s} {
@@ -136,11 +136,20 @@ proc logText {s} {
     .log configure -state disabled
     # Bound retained transcript by lines as well as individual responses.
     if {[lindex [split [.log index end] .] 0] > 2000} {
+        set cutoff [.log index end-2000lines]
+        set ranges [.log tag ranges searchMatch]
+        if {[llength $ranges] == 2 && [.log compare [lindex $ranges 0] < $cutoff]} {
+            resetTranscriptSearch
+        }
         .log configure -state normal
-        .log delete 1.0 end-2000lines
+        .log delete 1.0 $cutoff
         .log configure -state disabled
     }
-    if {$s ne ""} {.export.status configure -text ""}
+    if {$s ne ""} {
+        .export.status configure -text ""
+        # A previous miss may have become a match after new output arrives.
+        if {[.search.result cget -text] eq "Not found"} {resetTranscriptSearch}
+    }
     if {$followTranscript} {.log see end}
 }
 proc send {} {
@@ -219,6 +228,7 @@ proc quit {} {
     }
     destroy .
 }
+trace add variable transcriptQuery write transcriptQueryChanged
 bind .prompt <Return> {send}
 bind .search.query <Return> {findTranscript; break}
 bind .search.query <Shift-Return> {findTranscript previous; break}
