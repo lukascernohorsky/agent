@@ -215,6 +215,32 @@ test agent-gui-18 {Wrap option controls horizontal scrollbar without editing tra
     .prompt delete 0 end
     clearTranscript
 } -result {{word {}} {none grid {.log xview} {.hscroll set}} word {} 1 1 disabled pending}
+test agent-gui-19 {Follow preference preserves earlier viewport until re-enabled} -setup {
+    clearTranscript
+    set followTranscript 1
+    logText [string repeat "earlier line\n" 300]
+    update idletasks
+    .log yview moveto 0
+    update idletasks
+    .prompt insert 0 pending
+} -body {
+    set atTop [.log index @0,0]
+    set initial $followTranscript
+    .follow invoke
+    logText "new output\n"
+    update idletasks
+    set paused [list $followTranscript [expr {[.log index @0,0] eq $atTop}]]
+    set oldText [.log get 1.0 end-1c]
+    .follow invoke
+    update idletasks
+    set atBottom [expr {[lindex [.log yview] 1] >= 0.999}]
+    list $initial $paused $followTranscript $atBottom \
+        [expr {[.log get 1.0 end-1c] eq $oldText}] [.log cget -state] [.prompt get]
+} -cleanup {
+    set followTranscript 1
+    .prompt delete 0 end
+    clearTranscript
+} -result {1 {0 1} 1 1 1 disabled pending}
 set failed $::tcltest::numTests(Failed)
 ::tcltest::cleanupTests
 destroy .
