@@ -620,5 +620,53 @@ test agent-gui-35 {Retention notice combines line and byte limits with no implic
     set transcriptByteLimit $oldLimit
     clearTranscript
 } -result {1 {Older lines discarded: 2200} x disabled}
+test agent-gui-36 {Enabled follow stays at latest text after repeated appends} -setup {
+    clearTranscript
+    set followTranscript 1
+    logText [string repeat "ordinary line\n" 300]
+    update idletasks
+} -body {
+    set first [expr {[lindex [.log yview] 1] >= 0.999}]
+    logText [string repeat "later line\n" 100]
+    update idletasks
+    set second [expr {[lindex [.log yview] 1] >= 0.999}]
+    .follow invoke
+    .log yview moveto 0.0
+    update idletasks
+    logText "last line\n"
+    update idletasks
+    set paused [expr {[lindex [.log yview] 0] <= 0.001}]
+    .follow invoke
+    update idletasks
+    list $first $second $paused [expr {[lindex [.log yview] 1] >= 0.999}] \
+        [.log cget -state] $channel
+} -cleanup {
+    set followTranscript 1
+    clearTranscript
+} -result {1 1 1 1 disabled {}}
+test agent-gui-37 {Supplementary Unicode search highlights exact literal in both directions} -setup {
+    clearTranscript
+    set matchTranscriptCase 0
+    set emoji [encoding convertfrom utf-8 [binary format H* f09f9880]]
+    logText "K$emoji$emoji\nk$emoji$emoji\n"
+    .search.query insert 0 "k$emoji$emoji"
+} -body {
+    .search.next invoke
+    set first [.log get {*}[.log tag ranges searchMatch]]
+    .search.next invoke
+    set second [.log get {*}[.log tag ranges searchMatch]]
+    .search.previous invoke
+    set backward [.log get {*}[.log tag ranges searchMatch]]
+    .search.case invoke
+    .search.next invoke
+    set sensitive [.log get {*}[.log tag ranges searchMatch]]
+    list [expr {$first eq "K$emoji$emoji"}] \
+        [expr {$second eq "k$emoji$emoji"}] [expr {$backward eq $first}] \
+        [expr {$sensitive eq $second}] [.search.result cget -text] [.log cget -state]
+} -cleanup {
+    set matchTranscriptCase 0
+    .search.query delete 0 end
+    clearTranscript
+} -result {1 1 1 1 Found disabled}
 source [file join $root tests gui-test-finish.tcl]
 finishGuiTests

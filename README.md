@@ -224,6 +224,8 @@ code or output lines using the horizontal scrollbar. This changes only
 presentation, not the transcript or pending prompt. **Follow new output**
 is also on by default. Turn it off to read earlier transcript lines while
 new output is appended; re-enable it to return to the newest output.
+The view synchronizes Tk line-height metrics before scrolling to the end
+on Tk 8.6.5 and newer, rather than using stale scroll fractions.
 The visible transcript is retained up to approximately 2,000 logical lines
 and 4 MiB of UTF-8 text. The oldest whole lines are discarded as needed,
 without truncating a multibyte character. This limit affects only the local
@@ -237,7 +239,9 @@ search backwards. Both directions wrap around the transcript. **Match case**
 is off by default; enable it to distinguish case, without interpreting the
 query as a regular expression. Changing this option or editing a query clears its previous highlight and result. Newly appended output
 invalidates a previous miss, and retention clears a match if any of it was
-discarded. A wholly retained match stays highlighted. Search does
+discarded. A wholly retained match stays highlighted. The matched text itself is
+checked before highlighting, including supplementary Unicode characters.
+Search does
 not send a request or edit the transcript. **Save transcript...** opens
 a local file chooser and writes the currently retained visible transcript as
 UTF-8 text with LF line endings, even while a request is running. It excludes
