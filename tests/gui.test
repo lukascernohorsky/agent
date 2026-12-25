@@ -488,6 +488,52 @@ test agent-gui-29 {Retention clears an evicted match but preserves one wholly re
     .search.query delete 0 end
     clearTranscript
 } -result {{{} {}} mark mark Found disabled {}}
+test agent-gui-30 {Match case switches literal Unicode search without changing transcript or prompt} -setup {
+    clearTranscript
+    set matchTranscriptCase 0
+    logText "První KŮŇ\nDruhý kůň\nTřetí KŮŇ\n"
+    set oldText [.log get 1.0 end-1c]
+    .search.query insert 0 kůň
+    .prompt insert 0 pending
+} -body {
+    .search.next invoke
+    set insensitive [.log tag ranges searchMatch]
+    .search.case invoke
+    set reset [list [.search.result cget -text] [.log tag ranges searchMatch]]
+    .search.next invoke
+    set sensitive [.log tag ranges searchMatch]
+    .search.previous invoke
+    set wrap [.log tag ranges searchMatch]
+    .search.case invoke
+    .search.previous invoke
+    list $insensitive $reset $sensitive [expr {$wrap eq $sensitive}] \
+        [.log tag ranges searchMatch] $matchTranscriptCase [.prompt get] \
+        [.log cget -state] [expr {[.log get 1.0 end-1c] eq $oldText}] $channel
+} -cleanup {
+    set matchTranscriptCase 0
+    .prompt delete 0 end
+    .search.query delete 0 end
+    clearTranscript
+} -result {{1.6 1.9} {{} {}} {2.6 2.9} 1 {3.6 3.9} 0 pending disabled 1 {}}
+test agent-gui-31 {Match case toggling resets misses and search stays literal} -setup {
+    clearTranscript
+    set matchTranscriptCase 0
+    logText "Example [format %c 91]Ab[format %c 93]\n"
+    .search.query insert 0 {[ab]}
+} -body {
+    .search.case invoke
+    .search.next invoke
+    set missing [.search.result cget -text]
+    .search.case invoke
+    set reset [.search.result cget -text]
+    .search.next invoke
+    list $missing $reset [.log get {*}[.log tag ranges searchMatch]] \
+        [.search.result cget -text] [.log cget -state] $channel
+} -cleanup {
+    set matchTranscriptCase 0
+    .search.query delete 0 end
+    clearTranscript
+} -result {{Not found} {} {[Ab]} Found disabled {}}
 set failed $::tcltest::numTests(Failed)
 ::tcltest::cleanupTests
 destroy .

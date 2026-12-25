@@ -20,6 +20,7 @@ set wrapTranscript 1
 set followTranscript 1
 set lastTranscriptQuery ""
 set transcriptQuery ""
+set matchTranscriptCase 0
 wm title . "Agent"
 text .log -wrap word -state disabled -yscrollcommand [list .scroll set] \
     -xscrollcommand [list .hscroll set]
@@ -36,9 +37,10 @@ ttk::frame .search
 ttk::entry .search.query -textvariable transcriptQuery
 ttk::button .search.next -text "Find next" -command findTranscript
 ttk::button .search.previous -text "Find previous" -command [list findTranscript previous]
+ttk::checkbutton .search.case -text "Match case" -variable matchTranscriptCase -command resetTranscriptSearch
 ttk::label .search.result -text ""
 pack .search.query -side left -fill x -expand 1
-pack .search.previous .search.next .search.result -side left
+pack .search.previous .search.next .search.case .search.result -side left
 ttk::frame .export
 ttk::label .export.status -text ""
 ttk::button .export.save -text "Save transcript..." -command saveTranscript
@@ -86,10 +88,10 @@ proc transcriptQueryChanged {args} {
     if {$transcriptQuery ne $lastTranscriptQuery} {resetTranscriptSearch}
 }
 proc findTranscript {{direction next}} {
-    global lastTranscriptQuery
+    global lastTranscriptQuery matchTranscriptCase
     set query [.search.query get]
     set ranges [.log tag ranges searchMatch]
-    lassign [::agent::transcriptSearchPlan $direction $query $lastTranscriptQuery $ranges] option start
+    lassign [::agent::transcriptSearchPlan $direction $query $lastTranscriptQuery $ranges $matchTranscriptCase] options start
     .log tag remove searchMatch 1.0 end
     set lastTranscriptQuery $query
     if {$query eq ""} {
@@ -98,7 +100,7 @@ proc findTranscript {{direction next}} {
     }
     # Tk searches wrap by default without a stop index. Count the matched
     # characters from Tk, rather than assuming byte or Tcl string length.
-    set match [.log search $option -exact -nocase -count chars -- $query $start]
+    set match [.log search {*}$options -count chars -- $query $start]
     if {$match eq ""} {
         .search.result configure -text "Not found"
         return
