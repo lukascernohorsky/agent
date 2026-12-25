@@ -241,6 +241,107 @@ test agent-gui-19 {Follow preference preserves earlier viewport until re-enabled
     .prompt delete 0 end
     clearTranscript
 } -result {1 {0 1} 1 1 1 disabled pending}
+test agent-gui-20 {Literal transcript search wraps without editing text or the prompt} -setup {
+    clearTranscript
+    logText "První KŮŇ [format %c 91]x[format %c 93]\nDruhý kůň\n"
+    set oldText [.log get 1.0 end-1c]
+    .prompt insert 0 pending
+    .search.query insert 0 kůň
+} -body {
+    .search.next invoke
+    set first [.log tag ranges searchMatch]
+    .search.next invoke
+    set second [.log tag ranges searchMatch]
+    .search.next invoke
+    set wrapped [.log tag ranges searchMatch]
+    .search.query delete 0 end
+    .search.query insert 0 {[x]}
+    focus -force .search.query
+    update
+    event generate .search.query <KeyPress-Return>
+    update
+    set literal [.log get {*}[.log tag ranges searchMatch]]
+    list $first $second [expr {$first eq $wrapped}] $literal \
+        [.search.result cget -text] [.prompt get] [.log cget -state] \
+        [expr {[.log get 1.0 end-1c] eq $oldText}] $channel
+} -cleanup {
+    .search.query delete 0 end
+    .prompt delete 0 end
+    clearTranscript
+} -result {{1.6 1.9} {2.6 2.9} 1 {[x]} Found pending disabled 1 {}}
+test agent-gui-21 {Missing and empty searches clear the match and transcript clear resets result} -setup {
+    clearTranscript
+    logText "ordinary output\n"
+    .search.query insert 0 output
+    .search.next invoke
+} -body {
+    .search.query delete 0 end
+    .search.query insert 0 missing
+    .search.next invoke
+    set missing [list [.search.result cget -text] [.log tag ranges searchMatch]]
+    .search.query delete 0 end
+    .search.next invoke
+    set empty [list [.search.result cget -text] [.log tag ranges searchMatch]]
+    .search.query insert 0 output
+    .search.next invoke
+    clearTranscript
+    list $missing $empty [.search.result cget -text] [.log tag ranges searchMatch]
+} -cleanup {
+    .search.query delete 0 end
+    clearTranscript
+} -result {{{Not found} {}} {{} {}} {} {}}
+test agent-gui-22 {Previous search wraps and can switch direction without editing} -setup {
+    clearTranscript
+    logText "První KŮŇ\nDruhý kůň\nTřetí kůň\n"
+    set oldText [.log get 1.0 end-1c]
+    .prompt insert 0 pending
+    .search.query insert 0 kůň
+} -body {
+    .search.previous invoke
+    set last [.log tag ranges searchMatch]
+    .search.previous invoke
+    set middle [.log tag ranges searchMatch]
+    .search.previous invoke
+    set first [.log tag ranges searchMatch]
+    focus -force .search.query
+    update
+    event generate .search.query <Shift-KeyPress-Return>
+    update
+    set wrapped [.log tag ranges searchMatch]
+    .search.next invoke
+    set forward [.log tag ranges searchMatch]
+    list $last $middle $first [expr {$wrapped eq $last}] \
+        [expr {$forward eq $first}] [.search.result cget -text] \
+        [.prompt get] [.log cget -state] \
+        [expr {[.log get 1.0 end-1c] eq $oldText}] $channel
+} -cleanup {
+    .search.query delete 0 end
+    .prompt delete 0 end
+    clearTranscript
+} -result {{3.6 3.9} {2.6 2.9} {1.6 1.9} 1 1 Found pending disabled 1 {}}
+test agent-gui-23 {Previous search resets for a new query and handles missing and single matches} -setup {
+    clearTranscript
+    logText "one mark\ntwo mark\nunique\n"
+    .search.query insert 0 mark
+    .search.next invoke
+} -body {
+    .search.query delete 0 end
+    .search.query insert 0 unique
+    .search.previous invoke
+    set first [.log tag ranges searchMatch]
+    .search.previous invoke
+    set repeated [.log tag ranges searchMatch]
+    .search.query delete 0 end
+    .search.query insert 0 absent
+    .search.previous invoke
+    set missing [list [.search.result cget -text] [.log tag ranges searchMatch]]
+    .search.query delete 0 end
+    .search.previous invoke
+    list $first [expr {$first eq $repeated}] $missing \
+        [.search.result cget -text] [.log tag ranges searchMatch] $channel
+} -cleanup {
+    clearTranscript
+} -result {{3.0 3.6} 1 {{Not found} {}} {} {} {}}
 set failed $::tcltest::numTests(Failed)
 ::tcltest::cleanupTests
 destroy .
