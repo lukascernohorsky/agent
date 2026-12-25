@@ -41,7 +41,8 @@ pack .search.previous .search.next .search.result -side left
 ttk::frame .export
 ttk::label .export.status -text ""
 ttk::button .export.save -text "Save transcript..." -command saveTranscript
-pack .export.save -side right
+ttk::button .export.info -text "Transcript info" -command showTranscriptInfo
+pack .export.save .export.info -side right
 pack .export.status -side left
 grid .log -row 0 -column 0 -columnspan 2 -sticky nsew
 grid .scroll -row 0 -column 2 -sticky ns
@@ -105,6 +106,9 @@ proc findTranscript {{direction next}} {
     .log see $match
     .search.result configure -text "Found"
 }
+proc showTranscriptInfo {} {
+    .export.status configure -text [::agent::transcriptSummary [.log get 1.0 end-1c]]
+}
 proc saveTranscript {} {
     set path [tk_getSaveFile -parent . -title "Save transcript" \
         -defaultextension .txt -filetypes {{{Text files} {.txt}} {{All files} {*}}}]
@@ -123,6 +127,7 @@ proc clearTranscript {} {
     .log configure -state disabled
     set lastTranscriptQuery ""
     .search.result configure -text ""
+    .export.status configure -text ""
 }
 proc logText {s} {
     global followTranscript
@@ -135,6 +140,7 @@ proc logText {s} {
         .log delete 1.0 end-2000lines
         .log configure -state disabled
     }
+    if {$s ne ""} {.export.status configure -text ""}
     if {$followTranscript} {.log see end}
 }
 proc send {} {

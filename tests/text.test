@@ -42,6 +42,14 @@ test text-transcript-empty {An empty transcript has no implicit newline} -setup 
 } -cleanup {
     file delete -- $exportPath
 } -result 0
+test text-transcript-summary {Count retained logical lines with or without a terminal newline} -body {
+    lmap text [list {} "one" "one\n" "one\n\n" "\n" "one\ntwo"] {
+        ::agent::transcriptSummary $text
+    }
+} -result {{Lines: 0; UTF-8 bytes: 0} {Lines: 1; UTF-8 bytes: 3} {Lines: 1; UTF-8 bytes: 4} {Lines: 2; UTF-8 bytes: 5} {Lines: 1; UTF-8 bytes: 1} {Lines: 2; UTF-8 bytes: 7}}
+test text-transcript-summary-unicode {Measure actual UTF-8 bytes independently of Tcl character width} -body {
+    ::agent::transcriptSummary "\u010d$emoji\n "
+} -result {Lines: 2; UTF-8 bytes: 8}
 # Terminal's existing pipeline uses the system encoding; qualify its
 # byte-budget verdict directly on hosts where it is already UTF-8.
 ::tcltest::testConstraint utf8locale [expr {[encoding system] eq "utf-8"}]

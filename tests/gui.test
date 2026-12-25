@@ -398,6 +398,53 @@ test agent-gui-25 {Cancel or unavailable destination preserves local transcript 
     rename realGetSaveFile tk_getSaveFile
     clearTranscript
 } -result {{} {Unable to save transcript} Ready 1 disabled {}}
+test agent-gui-26 {Transcript info observes retained bytes and lines without disturbing the current view} -setup {
+    clearTranscript
+    set emoji [encoding convertfrom utf-8 [binary format H* f09f9880]]
+    logText "kůň $emoji\n"
+    .prompt insert 0 pending
+    .search.query insert 0 kůň
+    .search.next invoke
+    set oldRange [.log tag ranges searchMatch]
+    set oldText [.log get 1.0 end-1c]
+    set channel [file tempfile activePath]
+    .status configure -text Working
+} -body {
+    .export.info invoke
+    set first [.export.status cget -text]
+    set preserved [list [expr {[.log get 1.0 end-1c] eq $oldText}] \
+        [expr {[.log tag ranges searchMatch] eq $oldRange}] \
+        [.prompt get] [.log cget -state] [.status cget -text] \
+        [expr {$channel ne ""}]]
+    logText "x\n"
+    set invalidated [.export.status cget -text]
+    .export.info invoke
+    list $first $preserved $invalidated [.export.status cget -text]
+} -cleanup {
+    close $channel
+    set channel {}
+    file delete -- $activePath
+    .status configure -text Ready
+    .prompt delete 0 end
+    .search.query delete 0 end
+    clearTranscript
+} -result {{Lines: 1; UTF-8 bytes: 11} {1 1 pending disabled Working 1} {} {Lines: 2; UTF-8 bytes: 13}}
+test agent-gui-27 {Transcript summary reflects retention and clears when the transcript is cleared} -setup {
+    clearTranscript
+    logText [string repeat "line\n" 2300]
+} -body {
+    .export.info invoke
+    set actual [.export.status cget -text]
+    set retained [.log get 1.0 end-1c]
+    set expected "Lines: [regexp -all {\n} $retained]; UTF-8 bytes: [string length [encoding convertto utf-8 $retained]]"
+    clearTranscript
+    set cleared [.export.status cget -text]
+    .export.info invoke
+    list [expr {$actual eq $expected}] $cleared [.export.status cget -text] \
+        [.log cget -state]
+} -cleanup {
+    clearTranscript
+} -result {1 {} {Lines: 0; UTF-8 bytes: 0} disabled}
 set failed $::tcltest::numTests(Failed)
 ::tcltest::cleanupTests
 destroy .

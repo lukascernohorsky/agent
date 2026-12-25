@@ -24,3 +24,10 @@ proc ::agent::writeTranscript {path text} {
         close $channel
     }
 }
+# Count the retained text itself, not display wrapping or model tokens.
+# A final newline terminates the last logical line rather than adding one.
+proc ::agent::transcriptSummary {text} {
+    set lines [regexp -all {\n} $text]
+    if {$text ne "" && [string index $text end] ne "\n"} {incr lines}
+    return "Lines: $lines; UTF-8 bytes: [::agent::utf8Bytes $text]"
+}
