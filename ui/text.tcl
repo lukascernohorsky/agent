@@ -89,3 +89,41 @@ proc ::agent::transcriptFontSize {current baseline action} {
     set size [expr {max(min(8,$base), min(max(36,$base),$size))}]
     return [expr {$baseline < 0 ? -$size : $size}]
 }
+# A selection is a local snapshot of visible transcript text, not model
+# history. Entry-based literal search accepts a nonempty single line only.
+proc ::agent::transcriptSelectionSummary {text} {
+    if {$text eq ""} {return "No transcript selection"}
+    return "Selection - [::agent::transcriptSummary $text]"
+}
+proc ::agent::transcriptSelectionQuery {text} {
+    if {[string first "\n" $text] >= 0 || [string first "\r" $text] >= 0} {
+        return ""
+    }
+    return $text
+}
+# Tk search -count and text index arithmetic may count supplementary
+# characters differently on Tcl/Tk 8.6. Verify actual text at candidate
+# endpoints, reducing the range by measured Tcl string length when needed.
+proc ::agent::transcriptMatchEnd {widget start count query matchCase} {
+    set target [string length $query]
+    if {!$target} {return ""}
+    set low 1
+    set high [expr {max($count,$target)}]
+    while {$low <= $high} {
+        set step [expr {($low+$high)/2}]
+        set end [$widget index "$start + $step chars"]
+        set text [$widget get $start $end]
+        if {$matchCase ? [string equal $text $query] : [string equal -nocase $text $query]} {
+            return $end
+        }
+        set length [string length $text]
+        if {$length < $target} {
+            set low [expr {$step+1}]
+        } elseif {$length > $target} {
+            set high [expr {$step-1}]
+        } else {
+            return ""
+        }
+    }
+    return ""
+}

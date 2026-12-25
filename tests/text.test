@@ -105,6 +105,51 @@ test text-transcript-font-bounds {Usual and unusual platform baselines stay with
         [::agent::transcriptFontSize 40 40 larger] \
         [::agent::transcriptFontSize 40 40 reset]
 } -result {8 -36 6 40 40}
+test text-transcript-selection-summary {Count only selected snapshot text including UTF-8 bytes} -body {
+    list [::agent::transcriptSelectionSummary {}] \
+        [::agent::transcriptSelectionSummary "\u010d$emoji\n "] \
+        [::agent::transcriptSelectionSummary "  "]
+} -result {{No transcript selection} {Selection - Lines: 2; UTF-8 bytes: 8} {Selection - Lines: 1; UTF-8 bytes: 2}}
+test text-transcript-selection-query {Use literal single-line selection including whitespace and Unicode} -body {
+    lmap text [list {} { [x] } "\u010d$emoji" "\nword" "word\n" "word\rnext" "  "] {
+        ::agent::transcriptSelectionQuery $text
+    }
+} -result [list {} { [x] } "\u010d$emoji" {} {} {} "  "]
+# Model the observable Tk 8.6 discrepancy without loading a display:
+# each text index step advances one item, while Tcl length/search count
+# may represent a supplementary character as two units.
+proc matchIndexWidget {method args} {
+    global matchIndexText
+    switch -- $method {
+        index {
+            if {![regexp {^([0-9]+) \+ ([0-9]+) chars$} [lindex $args 0] -> start count]} {
+                error "Unexpected modeled index"
+            }
+            return [expr {min([llength $matchIndexText],$start+$count)}]
+        }
+        get {
+            lassign $args start end
+            return [join [lrange $matchIndexText $start [expr {$end-1}]] ""]
+        }
+        default {error "Unexpected modeled widget method"}
+    }
+}
+test text-search-match-end-supplementary {Avoid highlighting a newline after a supplementary character} -body {
+    set matchIndexText [list a $emoji "\n" z]
+    set end [::agent::transcriptMatchEnd matchIndexWidget 1 2 $emoji 1]
+    list $end [expr {[matchIndexWidget get 1 $end] eq $emoji}]
+} -result {2 1}
+test text-search-match-end-mixed {Verify exact mixed Unicode and case-insensitive ranges} -body {
+    set matchIndexText [list a K $emoji $emoji "\n" z]
+    set end [::agent::transcriptMatchEnd matchIndexWidget 1 5 "k$emoji$emoji" 0]
+    list $end [expr {[matchIndexWidget get 1 $end] eq "K$emoji$emoji"}] \
+        [::agent::transcriptMatchEnd matchIndexWidget 1 5 "k$emoji$emoji" 1]
+} -result {4 1 {}}
+test text-search-match-end-ascii {Ordinary forward range remains exact} -body {
+    set matchIndexText [list a c a t z]
+    list [::agent::transcriptMatchEnd matchIndexWidget 1 3 cat 1] \
+        [::agent::transcriptMatchEnd matchIndexWidget 1 3 dog 1]
+} -result {4 {}}
 # Terminal's existing pipeline uses the system encoding; qualify its
 # byte-budget verdict directly on hosts where it is already UTF-8.
 ::tcltest::testConstraint utf8locale [expr {[encoding system] eq "utf-8"}]

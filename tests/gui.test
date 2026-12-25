@@ -620,7 +620,55 @@ test agent-gui-35 {Retention notice combines line and byte limits with no implic
     set transcriptByteLimit $oldLimit
     clearTranscript
 } -result {1 {Older lines discarded: 2200} x disabled}
-test agent-gui-36 {Transcript zoom changes only display font and preserves local state} -setup {
+test agent-gui-36 {Enabled follow stays at latest text after repeated appends} -setup {
+    clearTranscript
+    set followTranscript 1
+    logText [string repeat "ordinary line\n" 300]
+    update idletasks
+} -body {
+    set first [expr {[lindex [.log yview] 1] >= 0.999}]
+    logText [string repeat "later line\n" 100]
+    update idletasks
+    set second [expr {[lindex [.log yview] 1] >= 0.999}]
+    .follow invoke
+    .log yview moveto 0.0
+    update idletasks
+    logText "last line\n"
+    update idletasks
+    set paused [expr {[lindex [.log yview] 0] <= 0.001}]
+    .follow invoke
+    update idletasks
+    list $first $second $paused [expr {[lindex [.log yview] 1] >= 0.999}] \
+        [.log cget -state] $channel
+} -cleanup {
+    set followTranscript 1
+    clearTranscript
+} -result {1 1 1 1 disabled {}}
+test agent-gui-37 {Supplementary Unicode search highlights exact literal in both directions} -setup {
+    clearTranscript
+    set matchTranscriptCase 0
+    set emoji [encoding convertfrom utf-8 [binary format H* f09f9880]]
+    logText "K$emoji$emoji\nk$emoji$emoji\n"
+    .search.query insert 0 "k$emoji$emoji"
+} -body {
+    .search.next invoke
+    set first [.log get {*}[.log tag ranges searchMatch]]
+    .search.next invoke
+    set second [.log get {*}[.log tag ranges searchMatch]]
+    .search.previous invoke
+    set backward [.log get {*}[.log tag ranges searchMatch]]
+    .search.case invoke
+    .search.next invoke
+    set sensitive [.log get {*}[.log tag ranges searchMatch]]
+    list [expr {$first eq "K$emoji$emoji"}] \
+        [expr {$second eq "k$emoji$emoji"}] [expr {$backward eq $first}] \
+        [expr {$sensitive eq $second}] [.search.result cget -text] [.log cget -state]
+} -cleanup {
+    set matchTranscriptCase 0
+    .search.query delete 0 end
+    clearTranscript
+} -result {1 1 1 1 Found disabled}
+test agent-gui-38 {Transcript zoom changes only display font and preserves local state} -setup {
     clearTranscript
     .fontbar.reset invoke
     logText "Příliš žluťoučký kůň\n"
@@ -655,7 +703,7 @@ test agent-gui-36 {Transcript zoom changes only display font and preserves local
     .search.query delete 0 end
     clearTranscript
 } -result {1 1 1 1 1 1 1 pending 0 disabled {}}
-test agent-gui-37 {Transcript zoom remains usable at either size bound and returns to default} -setup {
+test agent-gui-39 {Transcript zoom remains usable at either size bound and returns to default} -setup {
     clearTranscript
     .fontbar.reset invoke
 } -body {
@@ -672,5 +720,144 @@ test agent-gui-37 {Transcript zoom remains usable at either size bound and retur
 } -cleanup {
     .fontbar.reset invoke
 } -result {1 1 1 disabled}
+test agent-gui-40 {Oldest and Latest navigate the transcript and synchronize follow mode} -setup {
+    clearTranscript
+    set oldFollow $followTranscript
+    logText "marker\n[string repeat "line\n" 300]"
+    .search.query insert 0 marker
+    .search.next invoke
+    set oldRange [.log tag ranges searchMatch]
+    .prompt insert 0 pending
+    .nav.last invoke
+    update idletasks
+} -body {
+    .nav.first invoke
+    update idletasks
+    set oldest [list $followTranscript [expr {[lindex [.log yview] 0] <= 0.001}]]
+    logText "new output\n"
+    update idletasks
+    set stayed [expr {[lindex [.log yview] 0] <= 0.001}]
+    set content [.log get 1.0 end-1c]
+    .nav.last invoke
+    update idletasks
+    set latest [list $followTranscript [expr {[lindex [.log yview] 1] >= 0.999}]]
+    list $oldest $stayed $latest \
+        [expr {[.log get 1.0 end-1c] eq $content}] \
+        [expr {[.log tag ranges searchMatch] eq $oldRange}] \
+        [.prompt get] [.log cget -state] $channel
+} -cleanup {
+    set followTranscript $oldFollow
+    .prompt delete 0 end
+    .search.query delete 0 end
+    clearTranscript
+} -result {{0 1} 1 {1 1} 1 1 pending disabled {}}
+test agent-gui-41 {Selecting and clearing retained text excludes implicit LF and preserves other state} -setup {
+    clearTranscript
+    logText "kůň\nx\n"
+    set oldText [.log get 1.0 end-1c]
+    .search.query insert 0 kůň
+    .search.next invoke
+    set oldRange [.log tag ranges searchMatch]
+    .prompt insert 0 pending
+} -body {
+    .nav.select invoke
+    set whole [.log get {*}[.log tag ranges sel]]
+    .export.selectionInfo invoke
+    set first [.export.status cget -text]
+    # Tk-native selection can include end; do not report the implicit LF.
+    .log tag add sel 1.0 end
+    .export.selectionInfo invoke
+    set clamped [.export.status cget -text]
+    .nav.clear invoke
+    set cleared [list [.log tag ranges sel] [.export.status cget -text]]
+    .export.selectionInfo invoke
+    list [expr {$whole eq $oldText}] $first $clamped $cleared \
+        [.export.status cget -text] \
+        [expr {[.log get 1.0 end-1c] eq $oldText}] \
+        [expr {[.log tag ranges searchMatch] eq $oldRange}] \
+        [.prompt get] [.log cget -state] $channel
+} -cleanup {
+    .prompt delete 0 end
+    .search.query delete 0 end
+    clearTranscript
+} -result {1 {Selection - Lines: 2; UTF-8 bytes: 8} {Selection - Lines: 2; UTF-8 bytes: 8} {{} {}} {No transcript selection} 1 1 pending disabled {}}
+test agent-gui-42 {Find selected literal text without changing prompt, transcript or selection} -setup {
+    clearTranscript
+    set matchTranscriptCase 0
+    logText "kůň [format %c 91]x[format %c 93]\nother [format %c 91]x[format %c 93]\n"
+    set oldText [.log get 1.0 end-1c]
+    .prompt insert 0 pending
+    .log tag add sel 1.4 1.7
+} -body {
+    .export.selectionInfo invoke
+    set partial [.export.status cget -text]
+    .nav.find invoke
+    set query [.search.query get]
+    set matched [.log get {*}[.log tag ranges searchMatch]]
+    set range [.log tag ranges sel]
+    .search.next invoke
+    set next [.log tag ranges searchMatch]
+    .nav.clear invoke
+    .log tag add sel 1.0 2.1
+    .nav.find invoke
+    list $partial $query $matched $range $next [.export.status cget -text] \
+        [.search.query get] [.log tag ranges searchMatch] \
+        [expr {[.log get 1.0 end-1c] eq $oldText}] [.prompt get] [.log cget -state] $channel
+} -cleanup {
+    .prompt delete 0 end
+    .search.query delete 0 end
+    clearTranscript
+} -result {{Selection - Lines: 1; UTF-8 bytes: 3} {[x]} {[x]} {1.4 1.7} {2.6 2.9} {Select text on one transcript line} {[x]} {2.6 2.9} 1 pending disabled {}}
+test agent-gui-43 {Font changes synchronize latest view only when following output} -setup {
+    clearTranscript
+    set oldFollow $followTranscript
+    set followTranscript 1
+    .fontbar.reset invoke
+    logText [string repeat "ordinary line\n" 300]
+    .nav.last invoke
+    update idletasks
+    set oldText [.log get 1.0 end-1c]
+} -body {
+    .fontbar.larger invoke
+    update idletasks
+    set larger [expr {[lindex [.log yview] 1] >= 0.999}]
+    .fontbar.smaller invoke
+    update idletasks
+    set smaller [expr {[lindex [.log yview] 1] >= 0.999}]
+    .nav.first invoke
+    update idletasks
+    .fontbar.reset invoke
+    update idletasks
+    set paused [list $followTranscript [expr {[lindex [.log yview] 0] <= 0.001}]]
+    .nav.last invoke
+    update idletasks
+    list $larger $smaller $paused $followTranscript \
+        [expr {[lindex [.log yview] 1] >= 0.999}] \
+        [expr {[.log get 1.0 end-1c] eq $oldText}] [.log cget -state] $channel
+} -cleanup {
+    set followTranscript $oldFollow
+    .fontbar.reset invoke
+    clearTranscript
+} -result {1 1 {0 1} 1 1 1 disabled {}}
+test agent-gui-44 {Reset from larger font preserves latest view and text} -setup {
+    clearTranscript
+    set oldFollow $followTranscript
+    set followTranscript 1
+    .fontbar.reset invoke
+    logText [string repeat "ordinary line\n" 300]
+    .fontbar.larger invoke
+    .fontbar.larger invoke
+    set oldText [.log get 1.0 end-1c]
+} -body {
+    .fontbar.reset invoke
+    update idletasks
+    list [expr {[font configure AgentTranscriptFont -size] == $transcriptBaseSize}] \
+        [expr {[lindex [.log yview] 1] >= 0.999}] \
+        [expr {[.log get 1.0 end-1c] eq $oldText}] [.log cget -state] $followTranscript
+} -cleanup {
+    set followTranscript $oldFollow
+    .fontbar.reset invoke
+    clearTranscript
+} -result {1 1 1 disabled 1}
 source [file join $root tests gui-test-finish.tcl]
 finishGuiTests

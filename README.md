@@ -23,6 +23,13 @@ public headers and static archive instead:
 
     make LIBAI_INCLUDE=/usr/local/include/libai LIBAI_ARCHIVE=/usr/local/lib/libai.a
 
+The same explicit paths work with the static libai CMake package, including
+a relocated installation prefix. Replace `/usr/local` with the directory
+containing the installed `include/libai` and `lib/libai.a`. Agent's native
+make build does not require CMake or the libai source checkout in this mode.
+The source-tree fixture is needed only for the additional integration tests,
+not for building or installing Agent.
+
 The integration tests additionally require Tcl and libai's source-tree
 HTTP test fixture. With the default sibling checkout:
 
@@ -163,11 +170,11 @@ The Agent #58 checkpoint reported three successful hosted jobs
 The subsequent #59 transcript-save change passed the local strict
 GNU/BSD make checks with the
 same installed dependency (23 Tcl text tests and 19 native regression
-groups). Its two new Tk event tests await hosted GUI qualification.
+groups). Its two new Tk event tests were still pending at that checkpoint.
 Neither checkpoint alone establishes live-model, native BSD-host or
 Windows qualification.
 
-The current native workflow pin is libai PR #59 at
+The previous coordinated native workflow pin was libai PR #59 at
 `73487ffb6dc93abd00bfe20a73870ddc0992583bff83cc2182eb51a949f68ff8`.
 The coordinated qualification uses its installed headers and static archive,
 not a libai build from Agent's source tree. Local strict C17 GNU and BSD
@@ -175,6 +182,34 @@ make checks both passed: 32 Tcl text tests, four synthetic FreeBSD release
 baseline tests, 19 native regression groups, token usage off/on/off, and
 installed frontend checks. The GUI event tests were skipped on the local
 headless host; hosted and native FreeBSD qualification remain separate.
+
+Agent #73 subsequently qualified the Tk metrics and Unicode search fixes
+on exact test commit
+`2441ed9142756b9dd5179546bf2b65597f1a6d521f0ebea220bf6a0e0b8ddada`.
+[C17 #206](https://github.com/lukascernohorsky/agent/actions/runs/51790296261)
+and [native make #100](https://github.com/lukascernohorsky/agent/actions/runs/51790296177)
+passed all three hosted jobs. Both native make jobs actually ran and passed
+37/37 GUI tests and 35/35 Tcl text tests, including the previous follow and
+supplementary-Unicode failures. The merged transcript navigation, selection
+and zoom work uses that synchronized follow implementation; its additional
+GUI scenarios require a new hosted graphical qualification. The merge
+candidate passed local strict GNU and BSD make checks with the same pinned
+installed libai: 39/39 Tcl text, 4/4 FreeBSD baseline and 1/1 modeled GUI
+test-exit checks, measured token diagnostics, native integration and
+installed frontend checks. The 43 native GUI scenarios were not run on the
+local headless host.
+
+The native workflow pins the qualified libai PR #62 test revision at
+`a956547acd6026cedf1ff35e2d8524bdb4da7b15d19b7bcc103ce0bbc39917d1`.
+The merged Agent candidate also passed local strict GNU and BSD make
+qualification using this version's relocated CMake installation (API
+0.1.0), including 39/39 text, 4/4 FreeBSD baseline and 1/1 modeled GUI
+exit tests, token usage off/on/off with the measured fixture assertion,
+native integration and staged CLI/frontend installation. This verifies
+consumption of the installed public headers and actual static archive,
+not CMake as an Agent build dependency. The existing native workflow
+continues to build libai with native make; its new dependency pin and
+43 real Tk tests await hosted qualification. No hosted run is claimed here.
 
 ## Development roadmap
 
@@ -227,6 +262,11 @@ other controls; **Reset text size** restores the original platform font size.
 The text, search highlights and request state are unchanged. **Follow new output**
 is also on by default. Turn it off to read earlier transcript lines while
 new output is appended; re-enable it to return to the newest output.
+The view synchronizes Tk line-height metrics before scrolling to the end
+on Tk 8.6.5 and newer, rather than using stale scroll fractions.
+**Oldest** moves to the beginning and pauses follow mode; **Latest** moves
+to the end and resumes it. Neither navigation button changes the prompt,
+transcript contents or search highlight.
 The visible transcript is retained up to approximately 2,000 logical lines
 and 4 MiB of UTF-8 text. The oldest whole lines are discarded as needed,
 without truncating a multibyte character. This limit affects only the local
@@ -240,7 +280,9 @@ search backwards. Both directions wrap around the transcript. **Match case**
 is off by default; enable it to distinguish case, without interpreting the
 query as a regular expression. Changing this option or editing a query clears its previous highlight and result. Newly appended output
 invalidates a previous miss, and retention clears a match if any of it was
-discarded. A wholly retained match stays highlighted. Search does
+discarded. A wholly retained match stays highlighted. The matched text itself is
+checked before highlighting, including supplementary Unicode characters.
+Search does
 not send a request or edit the transcript. **Save transcript...** opens
 a local file chooser and writes the currently retained visible transcript as
 UTF-8 text with LF line endings, even while a request is running. It excludes
@@ -248,7 +290,15 @@ unsent prompts and the text widget's implicit final newline. Canceling the
 dialog leaves the transcript unchanged. **Transcript info** reports the
 retained text's logical line count and UTF-8 byte count, not the model
 context or token usage. The summary is cleared when the transcript changes;
-use the button again for the current counts.
+use the button again for the current counts. **Select transcript** selects
+all retained visible text, without the implicit final newline; **Clear selection**
+removes the selection without deleting text or clearing the search highlight.
+**Selection info** reports a snapshot of the selected text's logical lines
+and UTF-8 bytes, not model data or tokens. **Find selection** uses a nonempty
+single-line selection as a literal query (including punctuation and
+whitespace) with the existing search options; multiline or empty selections
+leave the current query unchanged. These controls are local presentation
+only and do not send a request.
 
 The Tcl frontends also support headless usage help: `tclsh ui/terminal.tcl --help` and `tclsh ui/gui.tcl --help`. Help exits with status 0; an incorrect argument count exits with status 2 before loading Tk.
 
@@ -269,3 +319,11 @@ The libai #59 test-integrity update changes only tests, build checks and documen
 The installed static archive and public headers were compared byte-for-byte with #58.
 The mandatory GUI failure exit check, token-enabled local fixture and installed
 frontend checks are independent of hosted desktop availability.
+
+Native Make #101 exercised the pinned libai revision but failed GUI
+scenario 43 on both GNU and BSD make when shrinking the transcript font
+(42/43). The correction settles Tk idle geometry updates before syncing
+the following view; paused navigation is unchanged. Scenario 43 is
+unchanged and scenario 44 additionally checks reset after enlarging.
+The local text and GUI-exit tests pass; actual graphical qualification
+of this correction is pending.
