@@ -190,8 +190,9 @@ new output is appended; re-enable it to return to the newest output.
 The visible transcript is retained up to approximately 2,000 logical lines.
 Use the search field and **Find next** (or Return in the search field) to
 highlight the next case-insensitive literal match, or **Find previous** (Shift+Return) to
-search backwards. Both directions wrap around the transcript. Editing a
-query clears its previous highlight and result. Newly appended output
+search backwards. Both directions wrap around the transcript. **Match case**
+is off by default; enable it to distinguish case, without interpreting the
+query as a regular expression. Changing this option or editing a query clears its previous highlight and result. Newly appended output
 invalidates a previous miss, and retention clears a match if any of it was
 discarded. A wholly retained match stays highlighted. Search does
 not send a request or edit the transcript. **Save transcript...** opens

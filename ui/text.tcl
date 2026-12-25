@@ -33,7 +33,7 @@ proc ::agent::transcriptSummary {text} {
 }
 # A directional search resumes from its retained match only for the same
 # query, otherwise starts at the appropriate end of the visible text.
-proc ::agent::transcriptSearchPlan {direction query previous ranges} {
+proc ::agent::transcriptSearchPlan {direction query previous ranges {matchCase 0}} {
     if {$direction eq "previous"} {
         set start end-1c
         set option -backwards
@@ -46,5 +46,7 @@ proc ::agent::transcriptSearchPlan {direction query previous ranges} {
     if {$query eq $previous && [llength $ranges] == 2} {
         set start [lindex $ranges $boundary]
     }
-    return [list $option $start]
+    set options [list $option -exact]
+    if {!$matchCase} {lappend options -nocase}
+    return [list $options $start]
 }
