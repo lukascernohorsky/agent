@@ -23,9 +23,17 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: lukascernohorsky/libai
-          ref: a956547acd6026cedf1ff35e2d8524bdb4da7b15d19b7bcc103ce0bbc39917d1
+          ref: c97213306477ce66a108d83f303ed61c16463fd096537f30af9ad85a90104735
           path: .ci-libai
           persist-credentials: false
+      - name: Verify actual qualified libai checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C .ci-libai rev-parse HEAD)" = c97213306477ce66a108d83f303ed61c16463fd096537f30af9ad85a90104735
+          test "$(git -C .ci-libai rev-parse 'HEAD^{tree}')" = 9f8dd0cf2f383748575bc077b25dc2ee276abcbef2bbfbe7c17b57a898fd57e5
+          git -C .ci-libai rev-parse HEAD
+          git -C .ci-libai rev-parse 'HEAD^{tree}'
       - name: Build libai
         run: tclsh .ci-libai/ci/run.tcl --make=${{ matrix.make }} --stage="$RUNNER_TEMP/libai"
       - name: Run portable CI

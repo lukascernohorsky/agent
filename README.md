@@ -199,7 +199,7 @@ test-exit checks, measured token diagnostics, native integration and
 installed frontend checks. The 43 native GUI scenarios were not run on the
 local headless host.
 
-The native workflow pins the qualified libai PR #62 test revision at
+The previous Native Make #102 workflow pinned the qualified libai PR #62 test revision at
 `a956547acd6026cedf1ff35e2d8524bdb4da7b15d19b7bcc103ce0bbc39917d1`.
 The merged Agent candidate also passed local strict GNU and BSD make
 qualification using this version's relocated CMake installation (API
@@ -208,8 +208,8 @@ exit tests, token usage off/on/off with the measured fixture assertion,
 native integration and staged CLI/frontend installation. This verifies
 consumption of the installed public headers and actual static archive,
 not CMake as an Agent build dependency. The existing native workflow
-continues to build libai with native make; its new dependency pin and
-43 real Tk tests await hosted qualification. No hosted run is claimed here.
+builds libai with native make. Native Make #102 passed 44/44 GUI tests in both Linux lanes. The new transcript accessibility candidate pins the qualified libai PR #63 test revision
+`c97213306477ce66a108d83f303ed61c16463fd096537f30af9ad85a90104735` (Native Make #73 and C17 #179, all three jobs passed). Local GNU/BSD make tests against a freshly relocated standard CMake installation passed: 39/39 text, 4/4 FreeBSD baseline model, 1/1 modeled GUI exit, native integration and staged CLI/frontend installation. Its 47 actual Tk scenarios still await hosted qualification.
 
 ## Development roadmap
 
