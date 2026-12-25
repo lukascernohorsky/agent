@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: Apache-2.0
+package require tcltest 2
+namespace import ::tcltest::test
+set root [file dirname [file dirname [file normalize [info script]]]]
+source [file join $root ci freebsd-baseline.tcl]
+test freebsd-release-minimum {Accept minimum and newer release patch levels} -body {
+    lmap version {15.2-RELEASE 15.2-RELEASE-p0 15.2-RELEASE-p12 15.3-RELEASE 16.0-RELEASE-p2} {
+        ::agent::ci::isFreeBSDRelease $version
+    }
+} -result {1 1 1 1 1}
+test freebsd-release-older {Reject older releases even with patch levels} -body {
+    lmap version {14.4-RELEASE-p12 15.0-RELEASE 15.1-RELEASE-p90} {
+        ::agent::ci::isFreeBSDRelease $version
+    }
+} -result {0 0 0}
+test freebsd-release-nonrelease {Reject STABLE CURRENT RC and malformed versions} -body {
+    lmap version {15.2-STABLE 15.3-CURRENT 16.0-CURRENT 15.2-RC1 15.2-BETA2 15.2-RELEASE-p 15.2-RELEASE-px 15.2 15.02-RELEASE {} {15.2-RELEASE extra}} {
+        ::agent::ci::isFreeBSDRelease $version
+    }
+} -result {0 0 0 0 0 0 0 0 0 0 0}
+test freebsd-release-pair {Require independently eligible kernel and userland} -body {
+    set results {}
+    foreach {kernel userland} {
+        15.2-RELEASE 15.2-RELEASE-p1
+        16.0-RELEASE-p2 15.2-RELEASE
+        15.1-RELEASE-p9 15.2-RELEASE
+        15.2-RELEASE 15.1-RELEASE-p9
+        16.0-CURRENT 15.2-RELEASE
+        15.2-RELEASE 15.3-STABLE
+    } {
+        lappend results [catch {::agent::ci::checkFreeBSDVersions $kernel $userland}]
+    }
+    set results
+} -result {0 0 1 1 1 1}
+set failed $::tcltest::numTests(Failed)
+::tcltest::cleanupTests
+exit [expr {$failed != 0}]

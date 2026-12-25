@@ -129,6 +129,16 @@ installed headers/archive, checks both token-usage configurations and
 runs the Tcl/Tk tests and ordinary loopback fixtures. No live model is
 required for these tests.
 
+**FreeBSD test baseline:** native FreeBSD qualification must use
+FreeBSD 15.2-RELEASE or a newer release; patch-level updates are permitted.
+The portable CI script checks and records the running kernel
+(`freebsd-version -r`) and userland (`freebsd-version -u`) before any tests on
+a FreeBSD host. Both must meet the release baseline; older, STABLE,
+CURRENT and prerelease builds are rejected, with no older-release fallback. Agent's current hosted
+workflows run on Ubuntu only (including the BSD make matrix job); that
+job tests build-tool portability, not a FreeBSD guest. Native FreeBSD
+qualification remains to be run on an eligible host.
+
 The [portable CI script](ci/run.tcl) is also runnable locally.
 For an already staged libai installation and its fixture:
 
