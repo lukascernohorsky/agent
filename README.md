@@ -55,7 +55,9 @@ window size or a verified server limit. Unset retains server defaults;
 wrong-provider and unsupported-build requests are rejected.
 
 `/help` lists the local commands; `/help COMMAND` describes a single command
-(with or without its leading slash). Unknown help topics remain local.
+(with or without its leading slash). Use `/help all` for all detailed
+descriptions, or `agent --help-commands` to print the same reference on stdout
+without starting a conversation. Unknown help topics remain local.
 `/history`, `/context`, `/drop`,
 `/undo`, `/trim BYTES` and `/clear` inspect or manage the in-memory history. `/history` includes the total
 stored user and assistant byte counts separately, not token estimates. `/undo` removes the latest complete turn.
