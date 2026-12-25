@@ -18,9 +18,11 @@ set failedRequests 0
 set rejected 0
 set wrapTranscript 1
 set followTranscript 1
+set lastTranscriptQuery ""
 wm title . "Agent"
 text .log -wrap word -state disabled -yscrollcommand [list .scroll set] \
     -xscrollcommand [list .hscroll set]
+.log tag configure searchMatch -background #f6db75 -foreground black
 ttk::scrollbar .scroll -orient vertical -command [list .log yview]
 ttk::scrollbar .hscroll -orient horizontal -command [list .log xview]
 ttk::entry .prompt
@@ -29,6 +31,12 @@ ttk::button .clear -text "Clear transcript" -command clearTranscript
 ttk::label .status -text Ready
 ttk::checkbutton .wrap -text "Wrap transcript" -variable wrapTranscript -command updateTranscriptWrap
 ttk::checkbutton .follow -text "Follow new output" -variable followTranscript -command updateTranscriptFollow
+ttk::frame .search
+ttk::entry .search.query
+ttk::button .search.next -text "Find next" -command findTranscript
+ttk::label .search.result -text ""
+pack .search.query -side left -fill x -expand 1
+pack .search.next .search.result -side left
 grid .log -row 0 -column 0 -columnspan 2 -sticky nsew
 grid .scroll -row 0 -column 2 -sticky ns
 grid .hscroll -row 1 -column 0 -columnspan 2 -sticky ew
@@ -39,6 +47,7 @@ grid .status -row 3 -column 0 -sticky w
 grid .clear -row 3 -column 1 -sticky e
 grid .wrap -row 4 -column 0 -sticky w
 grid .follow -row 4 -column 1 -sticky e
+grid .search -row 5 -column 0 -columnspan 2 -sticky ew
 grid rowconfigure . 0 -weight 1
 grid columnconfigure . 0 -weight 1
 proc updateTranscriptWrap {} {
@@ -56,12 +65,39 @@ proc updateTranscriptFollow {} {
     global followTranscript
     if {$followTranscript} {.log see end}
 }
+proc findTranscript {} {
+    global lastTranscriptQuery
+    set query [.search.query get]
+    set ranges [.log tag ranges searchMatch]
+    set start 1.0
+    if {$query eq $lastTranscriptQuery && [llength $ranges] == 2} {
+        set start [lindex $ranges 1]
+    }
+    .log tag remove searchMatch 1.0 end
+    set lastTranscriptQuery $query
+    if {$query eq ""} {
+        .search.result configure -text ""
+        return
+    }
+    # Tk searches wrap by default without a stop index. Count the matched
+    # characters from Tk, rather than assuming byte or Tcl string length.
+    set match [.log search -exact -nocase -count chars -- $query $start]
+    if {$match eq ""} {
+        .search.result configure -text "Not found"
+        return
+    }
+    .log tag add searchMatch $match "$match + $chars chars"
+    .log see $match
+    .search.result configure -text "Found"
+}
 proc clearTranscript {} {
-    global channel
+    global channel lastTranscriptQuery
     if {$channel ne ""} return
     .log configure -state normal
     .log delete 1.0 end
     .log configure -state disabled
+    set lastTranscriptQuery ""
+    .search.result configure -text ""
 }
 proc logText {s} {
     global followTranscript
@@ -153,5 +189,6 @@ proc quit {} {
     destroy .
 }
 bind .prompt <Return> {send}
+bind .search.query <Return> {findTranscript}
 wm protocol . WM_DELETE_WINDOW quit
 focus .prompt
