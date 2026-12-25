@@ -4,6 +4,9 @@ namespace import ::tcltest::test
 set root [file dirname [file dirname [file normalize [info script]]]]
 source [file join $root ui text.tcl]
 set emoji [encoding convertfrom utf-8 [binary format H* f09f9880]]
+test text-session-counts {Format local counters consistently across frontends} -body {
+    ::agent::sessionCounts 12 3 2
+} -result {Session: 12 completed, 3 failed, 2 rejected}
 test text-ascii {Count ordinary ASCII and an empty string} -body {
     list [::agent::utf8Bytes {}] [::agent::utf8Bytes hello]
 } -result {0 5}
@@ -94,6 +97,21 @@ test terminal-response-newlines {Preserve existing endlines and start the next p
     lassign [terminal_run "line\nparagraph\nhi\n/quit\n"] status out
     list $status [expr {[string first "> reply:line\n> reply:paragraph\n\n> reply:hi\n> " $out] >= 0}]
 } -result {0 1}
+test terminal-local-help-status {Local commands do not call the child; only ordinary prompts count} -body {
+    lassign [terminal_run "/help\n/status\nhi\n/status\n/quit\n"] status out
+    list $status [regexp -all {reply:} $out] \
+        [expr {[string first {Local commands: /help, /status, /quit} $out] >= 0}] \
+        [expr {[string first {Session: 0 completed, 0 failed, 0 rejected; exit status so far: 0} $out] >= 0}] \
+        [expr {[string first {Session: 1 completed, 0 failed, 0 rejected; exit status so far: 0} $out] >= 0}]
+} -result {0 1 1 1 1}
+test terminal-status-errors {Counts distinguish ordinary errors and preserve cumulative status} -body {
+    set input "fail\n/status\n[string repeat x 1048577]\n/status\nhi\n/status\n/quit\n"
+    lassign [terminal_run $input] status out
+    list $status [regexp -all {reply:} $out] \
+        [expr {[string first {Session: 0 completed, 1 failed, 0 rejected; exit status so far: 1} $out] >= 0}] \
+        [expr {[string first {Session: 0 completed, 1 failed, 1 rejected; exit status so far: 2} $out] >= 0}] \
+        [expr {[string first {Session: 1 completed, 1 failed, 1 rejected; exit status so far: 2} $out] >= 0}]
+} -result {2 1 1 1 1}
 ::tcltest::removeFile terminal-mock.tcl
 # Use tclsh deliberately: --help and malformed arguments need no Tk display.
 foreach {name launch} {gui wish terminal tclsh} {

@@ -9,3 +9,7 @@ proc ::agent::withFinalNewline {text} {
     if {[string index $text end] ne "\n"} {append text "\n"}
     return $text
 }
+# Frontends report cumulative local counts, independent of the transcript.
+proc ::agent::sessionCounts {completed failed rejected} {
+    return "Session: $completed completed, $failed failed, $rejected rejected"
+}
