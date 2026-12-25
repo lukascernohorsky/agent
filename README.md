@@ -55,7 +55,9 @@ window size or a verified server limit. Unset retains server defaults;
 wrong-provider and unsupported-build requests are rejected.
 
 `/help` lists the local commands; `/help COMMAND` describes a single command
-(with or without its leading slash). Unknown help topics remain local.
+(with or without its leading slash). Use `/help all` for all detailed
+descriptions, or `agent --help-commands` to print the same reference on stdout
+without starting a conversation. Unknown help topics remain local.
 `/history`, `/context`, `/drop`,
 `/undo`, `/trim BYTES` and `/clear` inspect or manage the in-memory history. `/history` includes the total
 stored user and assistant byte counts separately, not token estimates. `/undo` removes the latest complete turn.
@@ -64,6 +66,8 @@ The trim byte limit accepts spaces or tabs around its decimal argument.
 storage without changing the conversation or contacting a provider.
 `/history-sizes` lists each complete turn's user and assistant byte counts
 oldest first, without displaying message text or estimating token usage.
+Use `/history-sizes N` to show only the newest N turns (0–128), with their
+original turn numbers; this does not change the stored history.
 `/keep-turns N` explicitly keeps at most the newest N complete turns (0–128),
 without contacting a provider. Zero discards complete turns; use `/clear`
 to reset incomplete history. `/keep-preview N` predicts the same removal

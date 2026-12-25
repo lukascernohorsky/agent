@@ -87,12 +87,12 @@ static int ask(void *ctx,const char *text,size_t n,answer *out)
     return r!=IDE_PROVIDER_OK;
 }
 /* Only an explicit /help followed by spaces or tabs selects a local topic. */
-static void help_topic(const char *topic,size_t length)
+static void help_topic(FILE *stream,const char *topic,size_t length)
 {
     static const struct { const char *name,*description; } topics[]={
-        {"help","/help [COMMAND]: list commands or describe one local command."},
+        {"help","/help [COMMAND|all]: list commands, describe one, or show all descriptions."},
         {"history","/history: show complete turns, stored bytes by role and free local storage."},
-        {"history-sizes","/history-sizes: list byte counts for complete turns, without content."},
+        {"history-sizes","/history-sizes [N]: list byte counts for all or the newest N complete turns, without content."},
         {"status","/status: show cumulative exit status and stored history completeness."},
         {"context","/context: show diagnostic token budget and stored history; not verified runtime capacity."},
         {"provider","/provider: show configured provider and model without a request."},
@@ -113,27 +113,48 @@ static void help_topic(const char *topic,size_t length)
     while(length && (*topic==' ' || *topic=='\t')) {++topic;--length;}
     while(length && (topic[length-1]==' ' || topic[length-1]=='\t')) --length;
     if(length && *topic=='/') {++topic;--length;}
+    if(length==3 && !memcmp(topic,"all",3)) {
+        for(size_t i=0;i<sizeof topics/sizeof topics[0];++i)
+            fprintf(stream,"%s\n",topics[i].description);
+        return;
+    }
     for(size_t i=0;i<sizeof topics/sizeof topics[0];++i) {
         if(strlen(topics[i].name)==length && !memcmp(topic,topics[i].name,length)) {
-            fprintf(stderr,"%s\n",topics[i].description);
+            fprintf(stream,"%s\n",topics[i].description);
             return;
         }
     }
-    fputs("Unknown help topic; use /help to list local commands.\n",stderr);
+    fputs("Unknown help topic; use /help to list local commands.\n",stream);
+}
+/* Display only the requested suffix, preserving the original turn numbers. */
+static void history_sizes(const agent_session *session,size_t limit)
+{
+    if(agent_session_validate(session)) {fputs("History unavailable\n",stderr);return;}
+    size_t turns=session->count/2;
+    if(!turns) {fputs("History turn sizes: no complete turns\n",stderr);return;}
+    if(!limit) {fputs("History turn sizes: none requested\n",stderr);return;}
+    size_t first=turns>limit?turns-limit:0;
+    fputs("History turn sizes (oldest first; bytes, not tokens):\n",stderr);
+    for(size_t i=first;i<turns;++i) {
+        size_t u,a;
+        if(agent_session_turn_sizes(session,i,&u,&a)) break;
+        fprintf(stderr,"Turn %zu: user %zu, assistant %zu, total %zu bytes\n",i+1,u,a,u+a);
+    }
 }
 int main(int argc,char **argv)
 {
     static char prompt[AGENT_LIMIT+1],response[AGENT_LIMIT];
     if(argc==2 && !strcmp(argv[1],"--version")) {puts("agent 0.1.0-dev");return 0;}
+    if(argc==2 && !strcmp(argv[1],"--help-commands")) {help_topic(stdout,"all",3);return 0;}
     if(argc==2 && !strcmp(argv[1],"--help")) {
         puts("Usage: agent ollama|llama FULL_CHAT_URL MODEL [--interactive] < prompt.txt");
-        puts("       agent --help | --version");
+        puts("       agent --help | --help-commands | --version");
         puts("Read a single prompt from stdin, or use --interactive for line-oriented conversations.");
-        puts("Interactive commands: /help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes /keep-turns N /keep-preview N /status");
+        puts("Interactive commands: /help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes [N] /keep-turns N /keep-preview N /status");
 #ifdef AGENT_ENABLE_TOKEN_USAGE
         puts("                      /usage");
 #endif
-        puts("Use /help COMMAND for a local command description.");
+        puts("Use /help COMMAND for a local description, or /help all for every description.");
         puts("Optional settings: AGENT_CONTEXT_TOKENS, AGENT_CONTEXT_RESERVE.");
 #ifdef LIBAI_HAVE_OLLAMA_GENERATION_OPTIONS
         puts("Ollama generation options: AGENT_OLLAMA_NUM_CTX, AGENT_OLLAMA_NUM_PREDICT.");
@@ -247,11 +268,11 @@ int main(int argc,char **argv)
             if(n && prompt[n-1]=='\r') --n;
             if(n==5 && !memcmp(prompt,"/quit",5)) break;
             if(n>5 && !memcmp(prompt,"/help",5) && (prompt[5]==' ' || prompt[5]=='\t')) {
-                help_topic(prompt+5,n-5);
+                help_topic(stderr,prompt+5,n-5);
                 continue;
             }
             if(n==5 && !memcmp(prompt,"/help",5)) {
-                fputs("/help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes /keep-turns N /keep-preview N /status",stderr);
+                fputs("/help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes [N] /keep-turns N /keep-preview N /status",stderr);
 #ifdef AGENT_ENABLE_TOKEN_USAGE
                 fputs(" /usage",stderr);
 #endif
@@ -278,7 +299,7 @@ int main(int argc,char **argv)
             }
 #endif
             size_t trim_prefix=0;
-            int keep_turns=0;
+            int keep_turns=0; /* 1: retain, 2: preview, 3: display sizes */
             if(n>=5 && !memcmp(prompt,"/trim",5) &&
                 (n==5 || prompt[5]==' ' || prompt[5]=='\t')) trim_prefix=5;
             else if(n>=13 && !memcmp(prompt,"/trim-preview",13) &&
@@ -291,6 +312,10 @@ int main(int argc,char **argv)
                 (n==13 || prompt[13]==' ' || prompt[13]=='\t')) {
                 trim_prefix=13;
                 keep_turns=2;
+            } else if(n>14 && !memcmp(prompt,"/history-sizes",14) &&
+                (prompt[14]==' ' || prompt[14]=='\t')) {
+                trim_prefix=14;
+                keep_turns=3;
             }
             if(trim_prefix) {
                 size_t limit=0, i=trim_prefix;
@@ -306,6 +331,7 @@ int main(int argc,char **argv)
                 if(i!=n) valid=0;
                 if(!valid || limit>(keep_turns?AGENT_SESSION_MESSAGES/2:AGENT_SESSION_BYTES))
                     fputs(keep_turns?"Invalid history turn limit\n":"Invalid history byte limit\n",stderr);
+                else if(keep_turns==3) history_sizes(&session,limit);
                 else if(keep_turns==2) {
                     size_t turns,retained;
                     if(agent_session_keep_preview(&session,limit,&turns,&retained))
@@ -405,16 +431,7 @@ int main(int argc,char **argv)
                 continue;
             }
             if(n==14 && !memcmp(prompt,"/history-sizes",14)) {
-                if(agent_session_validate(&session)) fputs("History unavailable\n",stderr);
-                else if(!session.count) fputs("History turn sizes: no complete turns\n",stderr);
-                else {
-                    fputs("History turn sizes (oldest first; bytes, not tokens):\n",stderr);
-                    for(size_t i=0;i<session.count/2;i++) {
-                        size_t u,a;
-                        if(agent_session_turn_sizes(&session,i,&u,&a)) break;
-                        fprintf(stderr,"Turn %zu: user %zu, assistant %zu, total %zu bytes\n",i+1,u,a,u+a);
-                    }
-                }
+                history_sizes(&session,AGENT_SESSION_MESSAGES/2);
                 continue;
             }
             if(n==8 && !memcmp(prompt,"/history",8)) {

@@ -28,3 +28,10 @@ foreach provider {ollama llama} {
     }
 }
 puts "PASS: local token mode $mode for both providers"
+set detailed [exec -- $exe --help-commands]
+if {$mode eq "on"} {
+    set expected {/usage: report the last measured token usage}
+} else {
+    set expected {/usage: token usage support is not compiled in.}
+}
+if {[string first $expected $detailed] < 0} {error "Detailed token help mismatch: $mode"}
