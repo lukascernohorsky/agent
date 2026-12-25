@@ -256,7 +256,9 @@ a provider request. Status reports cumulative completed, failed and rejected
 counts, retained even when the visible transcript is cleared. The
 **Wrap transcript** option is on by default; turn it off to inspect long
 code or output lines using the horizontal scrollbar. This changes only
-presentation, not the transcript or pending prompt. **Smaller text** and
+presentation, not the transcript or pending prompt. Changing wrap mode keeps
+the latest output visible when follow is enabled, without intentionally
+moving a paused view. **Smaller text** and
 **Larger text** adjust the transcript font independently of the prompt and
 other controls; **Reset text size** restores the original platform font size.
 The text, search highlights and request state are unchanged. **Follow new output**
@@ -282,6 +284,10 @@ query as a regular expression. Changing this option or editing a query clears it
 invalidates a previous miss, and retention clears a match if any of it was
 discarded. A wholly retained match stays highlighted. The matched text itself is
 checked before highlighting, including supplementary Unicode characters.
+From the transcript, prompt or search field, Ctrl+F (also Command+F on
+macOS) focuses and selects the search query; F3 and Shift+F3 find the next
+and previous match without sending the pending prompt. Search, navigation
+and export controls use separate rows to reduce the required window width.
 Search does
 not send a request or edit the transcript. **Save transcript...** opens
 a local file chooser and writes the currently retained visible transcript as
@@ -325,5 +331,7 @@ scenario 43 on both GNU and BSD make when shrinking the transcript font
 (42/43). The correction settles Tk idle geometry updates before syncing
 the following view; paused navigation is unchanged. Scenario 43 is
 unchanged and scenario 44 additionally checks reset after enlarging.
-The local text and GUI-exit tests pass; actual graphical qualification
-of this correction is pending.
+Native Make #102 subsequently passed all 44 GUI cases on both GNU and BSD
+make using the exact pinned libai package; C17 #208 also passed. The new
+layout, shortcut and wrap-follow cases (45–47) are additional graphical
+regressions awaiting native GUI qualification, not part of that result.
