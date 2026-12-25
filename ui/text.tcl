@@ -26,10 +26,17 @@ proc ::agent::writeTranscript {path text} {
 }
 # Count the retained text itself, not display wrapping or model tokens.
 # A final newline terminates the last logical line rather than adding one.
-proc ::agent::transcriptSummary {text} {
+proc ::agent::transcriptLineCount {text} {
     set lines [regexp -all {\n} $text]
     if {$text ne "" && [string index $text end] ne "\n"} {incr lines}
-    return "Lines: $lines; UTF-8 bytes: [::agent::utf8Bytes $text]"
+    return $lines
+}
+proc ::agent::transcriptSummary {text} {
+    return "Lines: [::agent::transcriptLineCount $text]; UTF-8 bytes: [::agent::utf8Bytes $text]"
+}
+proc ::agent::transcriptRetentionNotice {discarded} {
+    if {!$discarded} {return ""}
+    return "Older lines discarded: $discarded"
 }
 # A directional search resumes from its retained match only for the same
 # query, otherwise starts at the appropriate end of the visible text.
