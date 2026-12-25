@@ -85,5 +85,10 @@ The Tcl terminal frontend continues accepting input after a failed request
 or rejected prompt. On EOF or `/quit` it exits with status 0 for a clean
 session, 1 if a request failed, or 2 if any input was invalid or oversized.
 This lets callers distinguish a clean session without ending it early.
+The Tcl terminal handles `/help` and `/status` locally. Status shows the
+completed, failed and rejected prompt counts and cumulative exit status;
+neither command sends a provider request or changes these counters. Unlike
+the native CLI's `--interactive` mode, this frontend treats each ordinary
+prompt as an independent request without retained conversational history.
 
 The Tcl frontends also support headless usage help: `tclsh ui/terminal.tcl --help` and `tclsh ui/gui.tcl --help`. Help exits with status 0; an incorrect argument count exits with status 2 before loading Tk.

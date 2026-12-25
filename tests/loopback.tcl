@@ -56,6 +56,19 @@ foreach {provider endpoint} {ollama /api/chat llama /llama-chat} {
     }
 }
 
+# Terminal-only help/status remain local and keep the provider request count unchanged.
+foreach {provider endpoint} {ollama /api/chat llama /llama-chat} {
+    set input "/help\n/status\nhi\n/status\n/quit\n"
+    set report [exec -keepnewline -- [info nameofexecutable] $terminal $exe $provider $base$endpoint abc << $input]
+    if {[regexp -all {a\?b} $report] != 1 ||
+        [string first {Local commands: /help, /status, /quit} $report] < 0 ||
+        [string first {Session: 0 completed, 0 failed, 0 rejected; exit status so far: 0} $report] < 0 ||
+        [string first {Session: 1 completed, 0 failed, 0 rejected; exit status so far: 0} $report] < 0} {
+        error "Local terminal help/status failed: $provider"
+    }
+}
+puts "PASS: local terminal help and status with both adapters"
+
 # Capture diagnostics independently of the binary response.
 set channel [file tempfile diagnostic]
 try {
