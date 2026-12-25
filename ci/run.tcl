@@ -37,11 +37,9 @@ if {[auto_execok xvfb-run] ne {}} {
 if {$libai ne {}} {
     set flags [list LIBAI_INCLUDE=[file join $libai include libai] LIBAI_ARCHIVE=[file join $libai lib libai.a]]
     run $make {*}$flags all
-    if {$fixture ne {}} {
-        run $make {*}$flags LIBAI_FIXTURE=$fixture TCLSH=[info nameofexecutable] check-token-toggle
-    } else {
-        run $make {*}$flags TCLSH=[info nameofexecutable] check-token-toggle
-    }
+    # An omitted fixture must remain omitted, rather than accidentally
+    # inheriting the Makefile's sibling-checkout default.
+    run $make {*}$flags LIBAI_FIXTURE=$fixture TCLSH=[info nameofexecutable] check-token-toggle
     if {$fixture ne {}} {
         set ::env(AGENT_REQUIRE_OPTIONS) 1
         try {run $make {*}$flags LIBAI_FIXTURE=$fixture TCLSH=[info nameofexecutable] integration} finally {unset ::env(AGENT_REQUIRE_OPTIONS)}
