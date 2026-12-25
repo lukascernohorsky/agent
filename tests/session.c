@@ -272,5 +272,20 @@ int main(void)
         agent_session_keep_preview(&snapshot,0,&removed,NULL)!=-1) return 100;
     agent_session_clear(&s);
     if(agent_session_keep_preview(&s,0,&removed,&retained) || removed || retained) return 101;
+    size_t user=99,assistant=99;
+    if(agent_session_role_bytes(&s,&user,&assistant) || user || assistant) return 102;
+    memcpy(&s,&snapshot,sizeof s);
+    if(agent_session_role_bytes(&s,&user,&assistant) || user!=11 || assistant!=8 ||
+        memcmp(&s,&snapshot,sizeof s)) return 103;
+    if(agent_session_keep_turns(&s,2) ||
+        agent_session_role_bytes(&s,&user,&assistant) || user!=8 || assistant!=8) return 104;
+    if(agent_session_drop_latest(&s) ||
+        agent_session_role_bytes(&s,&user,&assistant) || user!=3 || assistant!=6) return 105;
+    if(agent_session_role_bytes(NULL,&user,&assistant)!=-1 ||
+        agent_session_role_bytes(&s,NULL,&assistant)!=-1 ||
+        agent_session_role_bytes(&s,&user,NULL)!=-1 ||
+        agent_session_role_bytes(&s,&user,&user)!=-1 || user!=3 || assistant!=6) return 106;
+    s.count=1;
+    if(agent_session_role_bytes(&s,&user,&assistant)!=-1 || user!=3 || assistant!=6) return 107;
     return 0;
 }

@@ -91,7 +91,7 @@ static void help_topic(const char *topic,size_t length)
 {
     static const struct { const char *name,*description; } topics[]={
         {"help","/help [COMMAND]: list commands or describe one local command."},
-        {"history","/history: show complete turns, stored bytes and free local storage."},
+        {"history","/history: show complete turns, stored bytes by role and free local storage."},
         {"history-sizes","/history-sizes: list byte counts for complete turns, without content."},
         {"status","/status: show cumulative exit status and stored history completeness."},
         {"context","/context: show diagnostic token budget and stored history; not verified runtime capacity."},
@@ -418,7 +418,13 @@ int main(int argc,char **argv)
                 continue;
             }
             if(n==8 && !memcmp(prompt,"/history",8)) {
-                fprintf(stderr,"History: %zu turns, %zu bytes; free: %zu turns, %zu bytes\n",session.count/2,session.used,(AGENT_SESSION_MESSAGES-session.count)/2,AGENT_SESSION_BYTES-session.used);
+                size_t user_bytes,assistant_bytes;
+                if(agent_session_role_bytes(&session,&user_bytes,&assistant_bytes))
+                    fputs("History unavailable\n",stderr);
+                else {
+                    fprintf(stderr,"History: %zu turns, %zu bytes; free: %zu turns, %zu bytes\n",session.count/2,session.used,(AGENT_SESSION_MESSAGES-session.count)/2,AGENT_SESSION_BYTES-session.used);
+                    fprintf(stderr,"History by role: user %zu bytes; assistant %zu bytes (not tokens)\n",user_bytes,assistant_bytes);
+                }
                 continue;
             }
             if(n==5 && !memcmp(prompt,"/undo",5)) {
