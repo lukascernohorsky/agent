@@ -195,6 +195,9 @@ not send a request or edit the transcript. **Save transcript...** opens
 a local file chooser and writes the currently retained visible transcript as
 UTF-8 text with LF line endings, even while a request is running. It excludes
 unsent prompts and the text widget's implicit final newline. Canceling the
-dialog leaves the transcript unchanged.
+dialog leaves the transcript unchanged. **Transcript info** reports the
+retained text's logical line count and UTF-8 byte count, not the model
+context or token usage. The summary is cleared when the transcript changes;
+use the button again for the current counts.
 
 The Tcl frontends also support headless usage help: `tclsh ui/terminal.tcl --help` and `tclsh ui/gui.tcl --help`. Help exits with status 0; an incorrect argument count exits with status 2 before loading Tk.
