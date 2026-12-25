@@ -38,9 +38,16 @@ built executable, for example:
 
     make install DESTDIR=/tmp/agent-stage PREFIX=/usr/local
 
-That target installs the native executable, not the optional frontend scripts.
-The terminal frontend requires Tcl; the graphical frontend requires Tk
-8.6 or 9. Both run the independently built Agent executable.
+That target installs only the native executable. To install the optional
+frontend scripts independently, use:
+
+    make install-frontends DESTDIR=/tmp/agent-stage PREFIX=/usr/local
+
+They are placed together under `PREFIX/share/agent`, including their shared
+`text.tcl` helper. Installing them does not require the executable, libai,
+Tcl or Tk to be present at install time. Running the terminal frontend requires
+Tcl; the graphical frontend requires Tk 8.6 or 9. Both run the independently
+built Agent executable.
 
 ## Using the native CLI
 
@@ -127,7 +134,9 @@ For an already staged libai installation and its fixture:
 
     tclsh ci/run.tcl --make=make --with-libai=/tmp/libai-stage/usr/local --fixture=../libai/tests/http_fixture.tcl --stage=/tmp/agent-stage
 
-Use `--make=bmake` for BSD make. Without a graphical environment the
+Use `--make=bmake` for BSD make. The staged installation check also tests
+the installed frontend help and local terminal commands without a model.
+Without a graphical environment the
 script reports the GUI tests as skipped; a failure-free headless run is
 not evidence that the Tk event tests passed.
 
@@ -160,6 +169,12 @@ For local use from the checkout, after building the CLI:
 
     tclsh ui/terminal.tcl ./build/agent ollama http://127.0.0.1:11434/api/chat aoo-agent-debug
     wish ui/gui.tcl ./build/agent ollama http://127.0.0.1:11434/api/chat aoo-agent-debug
+
+After installing both targets with the default prefix, the equivalent
+commands are:
+
+    tclsh /usr/local/share/agent/terminal.tcl /usr/local/bin/agent ollama http://127.0.0.1:11434/api/chat aoo-agent-debug
+    wish /usr/local/share/agent/gui.tcl /usr/local/bin/agent ollama http://127.0.0.1:11434/api/chat aoo-agent-debug
 
 Choose the provider, endpoint and model explicitly. Unlike the native
 interactive CLI, each ordinary frontend prompt starts an independent

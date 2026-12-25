@@ -27,9 +27,14 @@ install:
 	mkdir -p "$(DESTDIR)$(PREFIX)/bin"
 	cp build/agent "$(DESTDIR)$(PREFIX)/bin"/
 
+# Optional frontend scripts, independently installable without Tcl/Tk or libai.
+install-frontends:
+	mkdir -p "$(DESTDIR)$(PREFIX)/share/agent"
+	cp ui/terminal.tcl ui/gui.tcl ui/text.tcl "$(DESTDIR)$(PREFIX)/share/agent"/
+
 clean:
 	rm -rf build
-.PHONY: all check clean install force-agent-build
+.PHONY: all check clean install install-frontends force-agent-build
 force-agent-build:
 
 TCLSH ?= tclsh
