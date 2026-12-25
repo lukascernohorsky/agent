@@ -34,9 +34,10 @@ ttk::checkbutton .follow -text "Follow new output" -variable followTranscript -c
 ttk::frame .search
 ttk::entry .search.query
 ttk::button .search.next -text "Find next" -command findTranscript
+ttk::button .search.previous -text "Find previous" -command [list findTranscript previous]
 ttk::label .search.result -text ""
 pack .search.query -side left -fill x -expand 1
-pack .search.next .search.result -side left
+pack .search.previous .search.next .search.result -side left
 grid .log -row 0 -column 0 -columnspan 2 -sticky nsew
 grid .scroll -row 0 -column 2 -sticky ns
 grid .hscroll -row 1 -column 0 -columnspan 2 -sticky ew
@@ -65,13 +66,21 @@ proc updateTranscriptFollow {} {
     global followTranscript
     if {$followTranscript} {.log see end}
 }
-proc findTranscript {} {
+proc findTranscript {{direction next}} {
     global lastTranscriptQuery
     set query [.search.query get]
     set ranges [.log tag ranges searchMatch]
-    set start 1.0
+    if {$direction eq "previous"} {
+        set start end-1c
+        set options {-backwards}
+        set boundary 0
+    } else {
+        set start 1.0
+        set options {-forwards}
+        set boundary 1
+    }
     if {$query eq $lastTranscriptQuery && [llength $ranges] == 2} {
-        set start [lindex $ranges 1]
+        set start [lindex $ranges $boundary]
     }
     .log tag remove searchMatch 1.0 end
     set lastTranscriptQuery $query
@@ -81,7 +90,7 @@ proc findTranscript {} {
     }
     # Tk searches wrap by default without a stop index. Count the matched
     # characters from Tk, rather than assuming byte or Tcl string length.
-    set match [.log search -exact -nocase -count chars -- $query $start]
+    set match [.log search {*}$options -exact -nocase -count chars -- $query $start]
     if {$match eq ""} {
         .search.result configure -text "Not found"
         return
@@ -189,6 +198,7 @@ proc quit {} {
     destroy .
 }
 bind .prompt <Return> {send}
-bind .search.query <Return> {findTranscript}
+bind .search.query <Return> {findTranscript; break}
+bind .search.query <Shift-Return> {findTranscript previous; break}
 wm protocol . WM_DELETE_WINDOW quit
 focus .prompt
