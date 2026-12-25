@@ -96,6 +96,9 @@ a provider request. Status reports cumulative completed, failed and rejected
 counts, retained even when the visible transcript is cleared. The
 **Wrap transcript** option is on by default; turn it off to inspect long
 code or output lines using the horizontal scrollbar. This changes only
-presentation, not the transcript or pending prompt.
+presentation, not the transcript or pending prompt. **Follow new output**
+is also on by default. Turn it off to read earlier transcript lines while
+new output is appended; re-enable it to return to the newest output.
+The existing transcript retention limit remains in effect.
 
 The Tcl frontends also support headless usage help: `tclsh ui/terminal.tcl --help` and `tclsh ui/gui.tcl --help`. Help exits with status 0; an incorrect argument count exits with status 2 before loading Tk.
