@@ -163,7 +163,7 @@ The Agent #58 checkpoint reported three successful hosted jobs
 The subsequent #59 transcript-save change passed the local strict
 GNU/BSD make checks with the
 same installed dependency (23 Tcl text tests and 19 native regression
-groups). Its two new Tk event tests await hosted GUI qualification.
+groups). Its two new Tk event tests were still pending at that checkpoint.
 Neither checkpoint alone establishes live-model, native BSD-host or
 Windows qualification.
 
@@ -175,6 +175,22 @@ make checks both passed: 32 Tcl text tests, four synthetic FreeBSD release
 baseline tests, 19 native regression groups, token usage off/on/off, and
 installed frontend checks. The GUI event tests were skipped on the local
 headless host; hosted and native FreeBSD qualification remain separate.
+
+Agent #73 subsequently qualified the Tk metrics and Unicode search fixes
+on exact test commit
+`2441ed9142756b9dd5179546bf2b65597f1a6d521f0ebea220bf6a0e0b8ddada`.
+[C17 #206](https://github.com/lukascernohorsky/agent/actions/runs/51790296261)
+and [native make #100](https://github.com/lukascernohorsky/agent/actions/runs/51790296177)
+passed all three hosted jobs. Both native make jobs actually ran and passed
+37/37 GUI tests and 35/35 Tcl text tests, including the previous follow and
+supplementary-Unicode failures. The merged transcript navigation, selection
+and zoom work uses that synchronized follow implementation; its additional
+GUI scenarios require a new hosted graphical qualification. The merge
+candidate passed local strict GNU and BSD make checks with the same pinned
+installed libai: 39/39 Tcl text, 4/4 FreeBSD baseline and 1/1 modeled GUI
+test-exit checks, measured token diagnostics, native integration and
+installed frontend checks. The 43 native GUI scenarios were not run on the
+local headless host.
 
 ## Development roadmap
 
@@ -227,6 +243,8 @@ other controls; **Reset text size** restores the original platform font size.
 The text, search highlights and request state are unchanged. **Follow new output**
 is also on by default. Turn it off to read earlier transcript lines while
 new output is appended; re-enable it to return to the newest output.
+The view synchronizes Tk line-height metrics before scrolling to the end
+on Tk 8.6.5 and newer, rather than using stale scroll fractions.
 **Oldest** moves to the beginning and pauses follow mode; **Latest** moves
 to the end and resumes it. Neither navigation button changes the prompt,
 transcript contents or search highlight.
@@ -243,7 +261,9 @@ search backwards. Both directions wrap around the transcript. **Match case**
 is off by default; enable it to distinguish case, without interpreting the
 query as a regular expression. Changing this option or editing a query clears its previous highlight and result. Newly appended output
 invalidates a previous miss, and retention clears a match if any of it was
-discarded. A wholly retained match stays highlighted. Search does
+discarded. A wholly retained match stays highlighted. The matched text itself is
+checked before highlighting, including supplementary Unicode characters.
+Search does
 not send a request or edit the transcript. **Save transcript...** opens
 a local file chooser and writes the currently retained visible transcript as
 UTF-8 text with LF line endings, even while a request is running. It excludes

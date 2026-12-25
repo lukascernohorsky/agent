@@ -95,7 +95,7 @@ proc navigateTranscript {destination} {
         }
         latest {
             set followTranscript 1
-            .log yview moveto 1.0
+            scrollFollowingTranscript
         }
     }
 }
@@ -132,10 +132,10 @@ proc findSelectedTranscript {} {
     findTranscript
 }
 proc zoomTranscript {action} {
-    global transcriptBaseSize followTranscript
+    global transcriptBaseSize
     set current [font configure AgentTranscriptFont -size]
     font configure AgentTranscriptFont -size [::agent::transcriptFontSize $current $transcriptBaseSize $action]
-    if {$followTranscript} {.log yview moveto 1.0}
+    scrollFollowingTranscript
 }
 proc updateTranscriptWrap {} {
     global wrapTranscript
@@ -148,9 +148,18 @@ proc updateTranscriptWrap {} {
         grid .hscroll
     }
 }
-proc updateTranscriptFollow {} {
+# Tk text line heights are calculated asynchronously; yview can otherwise
+# use stale pixel fractions even after update idletasks (Tk TIP 438).
+proc scrollFollowingTranscript {} {
     global followTranscript
-    if {$followTranscript} {.log yview moveto 1.0}
+    if {!$followTranscript} return
+    if {[package vcompare [package provide Tk] 8.6.5] >= 0} {
+        .log sync
+    }
+    .log yview moveto 1.0
+}
+proc updateTranscriptFollow {} {
+    scrollFollowingTranscript
 }
 # Editing the query invalidates its old highlight and result immediately.
 proc resetTranscriptSearch {} {
@@ -174,14 +183,19 @@ proc findTranscript {{direction next}} {
         .search.result configure -text ""
         return
     }
-    # Tk searches wrap by default without a stop index. Count the matched
-    # characters from Tk, rather than assuming byte or Tcl string length.
+    # Tk searches wrap by default without a stop index. Its count need not
+    # use the same units as text index arithmetic for supplementary text.
     set match [.log search {*}$options -count chars -- $query $start]
     if {$match eq ""} {
         .search.result configure -text "Not found"
         return
     }
-    .log tag add searchMatch $match "$match + $chars chars"
+    set end [::agent::transcriptMatchEnd .log $match $chars $query $matchTranscriptCase]
+    if {$end eq ""} {
+        .search.result configure -text "Not found"
+        return
+    }
+    .log tag add searchMatch $match $end
     .log see $match
     .search.result configure -text "Found"
 }
@@ -227,7 +241,7 @@ proc trimTranscriptBefore {cutoff} {
     .retention configure -text [::agent::transcriptRetentionNotice $discardedTranscriptLines]
 }
 proc logText {s} {
-    global followTranscript transcriptByteLimit
+    global transcriptByteLimit
     .log configure -state normal
     .log insert end $s
     .log configure -state disabled
@@ -244,7 +258,7 @@ proc logText {s} {
         # A previous miss may have become a match after new output arrives.
         if {[.search.result cget -text] eq "Not found"} {resetTranscriptSearch}
     }
-    if {$followTranscript} {.log yview moveto 1.0}
+    scrollFollowingTranscript
 }
 proc send {} {
     global exe provider url model channel output completed failedRequests rejected
