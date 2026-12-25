@@ -4,6 +4,9 @@ namespace import ::tcltest::test
 set root [file dirname [file dirname [file normalize [info script]]]]
 source [file join $root ui text.tcl]
 set emoji [encoding convertfrom utf-8 [binary format H* f09f9880]]
+test text-session-counts {Format local counters consistently across frontends} -body {
+    ::agent::sessionCounts 12 3 2
+} -result {Session: 12 completed, 3 failed, 2 rejected}
 test text-ascii {Count ordinary ASCII and an empty string} -body {
     list [::agent::utf8Bytes {}] [::agent::utf8Bytes hello]
 } -result {0 5}

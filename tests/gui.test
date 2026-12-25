@@ -148,6 +148,50 @@ test agent-gui-15 {Completion restores clear control} -setup {
     file delete -- $tmp
     clearTranscript
 } -result {normal normal disabled}
+test agent-gui-16 {Help and status are local and do not mutate counts or control state} -setup {
+    clearTranscript
+    set completed 3
+    set failedRequests 2
+    set rejected 1
+} -body {
+    .prompt insert 0 /help
+    .send invoke
+    .prompt insert 0 /status
+    focus -force .prompt
+    update
+    event generate .prompt <KeyPress-Return>
+    update
+    set text [.log get 1.0 end-1c]
+    list $channel [.prompt get] $completed $failedRequests $rejected \
+        [string match "*Local commands: /help, /status*" $text] \
+        [string match "*Session: 3 completed, 2 failed, 1 rejected*" $text] \
+        [.log cget -state] [.send cget -state]
+} -cleanup {
+    clearTranscript
+} -result {{} {} 3 2 1 1 1 disabled normal}
+test agent-gui-17 {Successful, failed and rejected sends contribute to local counts} -setup {
+    set completed 0
+    set failedRequests 0
+    set rejected 0
+    set channel [file tempfile tmp]
+    set output okay
+} -body {
+    finish 0
+    close [file tempfile tmp2]
+    set channel [open $tmp2 r]
+    finish 1
+    .prompt insert 0 [string repeat x 1048577]
+    .send invoke
+    .prompt delete 0 end
+    clearTranscript
+    .prompt insert 0 /status
+    .send invoke
+    list $completed $failedRequests $rejected [.log get 1.0 end-1c]
+} -cleanup {
+    file delete -- $tmp $tmp2
+    clearTranscript
+    .status configure -text Ready
+} -result [list 1 1 1 "Session: 1 completed, 1 failed, 1 rejected\n"]
 set failed $::tcltest::numTests(Failed)
 ::tcltest::cleanupTests
 destroy .
