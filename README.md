@@ -23,6 +23,13 @@ public headers and static archive instead:
 
     make LIBAI_INCLUDE=/usr/local/include/libai LIBAI_ARCHIVE=/usr/local/lib/libai.a
 
+The same explicit paths work with the static libai CMake package, including
+a relocated installation prefix. Replace `/usr/local` with the directory
+containing the installed `include/libai` and `lib/libai.a`. Agent's native
+make build does not require CMake or the libai source checkout in this mode.
+The source-tree fixture is needed only for the additional integration tests,
+not for building or installing Agent.
+
 The integration tests additionally require Tcl and libai's source-tree
 HTTP test fixture. With the default sibling checkout:
 
@@ -167,7 +174,7 @@ groups). Its two new Tk event tests were still pending at that checkpoint.
 Neither checkpoint alone establishes live-model, native BSD-host or
 Windows qualification.
 
-The current native workflow pin is libai PR #59 at
+The previous coordinated native workflow pin was libai PR #59 at
 `73487ffb6dc93abd00bfe20a73870ddc0992583bff83cc2182eb51a949f68ff8`.
 The coordinated qualification uses its installed headers and static archive,
 not a libai build from Agent's source tree. Local strict C17 GNU and BSD
@@ -191,6 +198,18 @@ installed libai: 39/39 Tcl text, 4/4 FreeBSD baseline and 1/1 modeled GUI
 test-exit checks, measured token diagnostics, native integration and
 installed frontend checks. The 43 native GUI scenarios were not run on the
 local headless host.
+
+The next native workflow pin is libai PR #61 at
+`ef37198711babe35f502efed7ffff1047fe794f8568f6f3c4295de0e97e9a079`.
+The merged Agent candidate also passed local strict GNU and BSD make
+qualification using this version's relocated CMake installation (API
+0.1.0), including 39/39 text, 4/4 FreeBSD baseline and 1/1 modeled GUI
+exit tests, token usage off/on/off with the measured fixture assertion,
+native integration and staged CLI/frontend installation. This verifies
+consumption of the installed public headers and actual static archive,
+not CMake as an Agent build dependency. The existing native workflow
+continues to build libai with native make; its new dependency pin and
+43 real Tk tests await hosted qualification. No hosted run is claimed here.
 
 ## Development roadmap
 
