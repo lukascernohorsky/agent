@@ -300,7 +300,12 @@ use the button again for the current counts. **Select transcript** selects
 all retained visible text, without the implicit final newline; **Clear selection**
 removes the selection without deleting text or clearing the search highlight.
 **Selection info** reports a snapshot of the selected text's logical lines
-and UTF-8 bytes, not model data or tokens. **Find selection** uses a nonempty
+and UTF-8 bytes, not model data or tokens.
+**Copy selection** and **Copy transcript** explicitly copy retained visible
+text to the system clipboard, excluding the widget's implicit final newline
+and the pending prompt. An empty selection or transcript leaves the clipboard
+unchanged; clipboard errors are shown in the transcript status.
+**Find selection** uses a nonempty
 single-line selection as a literal query (including punctuation and
 whitespace) with the existing search options; multiline or empty selections
 leave the current query unchanged. These controls are local presentation
