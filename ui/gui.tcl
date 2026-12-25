@@ -13,6 +13,7 @@ lassign $argv exe provider url model
 set channel ""
 set output ""
 set outputLimit 1048576
+set transcriptByteLimit 4194304
 set completed 0
 set failedRequests 0
 set rejected 0
@@ -131,21 +132,28 @@ proc clearTranscript {} {
     resetTranscriptSearch
     .export.status configure -text ""
 }
+# Retention only changes the visible transcript, not the current request.
+proc trimTranscriptBefore {cutoff} {
+    set ranges [.log tag ranges searchMatch]
+    if {[llength $ranges] == 2 && [.log compare [lindex $ranges 0] < $cutoff]} {
+        resetTranscriptSearch
+    }
+    .log configure -state normal
+    .log delete 1.0 $cutoff
+    .log configure -state disabled
+}
 proc logText {s} {
-    global followTranscript
+    global followTranscript transcriptByteLimit
     .log configure -state normal
     .log insert end $s
     .log configure -state disabled
-    # Bound retained transcript by lines as well as individual responses.
+    # Bound retained text independently of the size of individual responses.
     if {[lindex [split [.log index end] .] 0] > 2000} {
-        set cutoff [.log index end-2000lines]
-        set ranges [.log tag ranges searchMatch]
-        if {[llength $ranges] == 2 && [.log compare [lindex $ranges 0] < $cutoff]} {
-            resetTranscriptSearch
-        }
-        .log configure -state normal
-        .log delete 1.0 $cutoff
-        .log configure -state disabled
+        trimTranscriptBefore [.log index end-2000lines]
+    }
+    set drop [::agent::transcriptLinesToTrim [.log get 1.0 end-1c] $transcriptByteLimit]
+    if {$drop > 0} {
+        trimTranscriptBefore [.log index "1.0 + $drop lines"]
     }
     if {$s ne ""} {
         .export.status configure -text ""

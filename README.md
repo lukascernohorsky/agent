@@ -187,7 +187,10 @@ code or output lines using the horizontal scrollbar. This changes only
 presentation, not the transcript or pending prompt. **Follow new output**
 is also on by default. Turn it off to read earlier transcript lines while
 new output is appended; re-enable it to return to the newest output.
-The visible transcript is retained up to approximately 2,000 logical lines.
+The visible transcript is retained up to approximately 2,000 logical lines
+and 4 MiB of UTF-8 text. The oldest whole lines are discarded as needed,
+without truncating a multibyte character. This limit affects only the local
+display and its export, not request limits or model context.
 Use the search field and **Find next** (or Return in the search field) to
 highlight the next case-insensitive literal match, or **Find previous** (Shift+Return) to
 search backwards. Both directions wrap around the transcript. **Match case**

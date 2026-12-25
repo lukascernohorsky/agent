@@ -64,6 +64,24 @@ test text-search-plan-case {Case-sensitive search still uses exact matching in b
     list [::agent::transcriptSearchPlan next word word {2.3 2.7} 1] \
         [::agent::transcriptSearchPlan previous new old {} 1]
 } -result {{{-forwards -exact} 2.7} {{-backwards -exact} end-1c}}
+test text-transcript-byte-limit {Trim only whole oldest logical lines at UTF-8 limits} -body {
+    set text "a\n\u010d$emoji\nz"
+    lmap limit {10 9 8 7 6 1 0} {
+        ::agent::transcriptLinesToTrim $text $limit
+    }
+} -result {0 1 1 2 2 2 3}
+test text-transcript-byte-limit-newlines {Exact limits and empty or final incomplete lines} -body {
+    list [::agent::transcriptLinesToTrim {} 0] \
+        [::agent::transcriptLinesToTrim "\n\n" 1] \
+        [::agent::transcriptLinesToTrim $emoji 4] \
+        [::agent::transcriptLinesToTrim $emoji 3] \
+        [::agent::transcriptLinesToTrim "$emoji\n" 4]
+} -result {0 1 0 1 1}
+test text-transcript-byte-limit-real-size {A 4 MiB transcript retains the newest complete lines} -body {
+    set line [string repeat x 1048575]
+    set text [string repeat "$line\n" 5]
+    ::agent::transcriptLinesToTrim $text 4194304
+} -result 1
 # Terminal's existing pipeline uses the system encoding; qualify its
 # byte-budget verdict directly on hosts where it is already UTF-8.
 ::tcltest::testConstraint utf8locale [expr {[encoding system] eq "utf-8"}]
