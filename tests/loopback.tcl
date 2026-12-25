@@ -320,3 +320,34 @@ foreach {provider endpoint} {ollama /api/chat llama /llama-chat} {
     }
 }
 puts "PASS: local history role totals for both adapters"
+
+# Limit the local size display, retaining history and original turn numbers.
+foreach {provider endpoint} {ollama /api/chat llama /llama-chat} {
+    set channel [file tempfile diagnostic]
+    try {
+        set input "hi\n/history-sizes\t1 \n/history-sizes 0\n/history-sizes 129\n/history-sizes x\n/history-sizes 128\n/history\n/quit\n"
+        set reply [exec -keepnewline -- $exe $provider $base$endpoint abc --interactive << $input 2>@ $channel]
+        if {$reply ne "a\x00b\n"} {error "Size display issued a request: $provider"}
+        flush $channel
+        seek $channel 0
+        set report [read $channel]
+        set offset 0
+        foreach fragment {
+            {Turn 1: user 2, assistant 3, total 5 bytes}
+            {History turn sizes: none requested}
+            {Turn 1: user 2, assistant 3, total 5 bytes}
+            {History: 1 turns, 5 bytes}
+        } {
+            set match [string first $fragment $report $offset]
+            if {$match < 0} {error "Missing limited display ($provider): $fragment"}
+            set offset [expr {$match + [string length $fragment]}]
+        }
+        if {[regexp -all {Turn 1:} $report] != 2 || [regexp -all {Invalid history turn limit} $report] != 2} {
+            error "Unexpected size display limit: $provider"
+        }
+    } finally {
+        close $channel
+        file delete -force -- $diagnostic
+    }
+}
+puts "PASS: limited local history sizes in both adapters"
