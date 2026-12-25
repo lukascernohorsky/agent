@@ -221,7 +221,10 @@ a provider request. Status reports cumulative completed, failed and rejected
 counts, retained even when the visible transcript is cleared. The
 **Wrap transcript** option is on by default; turn it off to inspect long
 code or output lines using the horizontal scrollbar. This changes only
-presentation, not the transcript or pending prompt. **Follow new output**
+presentation, not the transcript or pending prompt. **Smaller text** and
+**Larger text** adjust the transcript font independently of the prompt and
+other controls; **Reset text size** restores the original platform font size.
+The text, search highlights and request state are unchanged. **Follow new output**
 is also on by default. Turn it off to read earlier transcript lines while
 new output is appended; re-enable it to return to the newest output.
 The visible transcript is retained up to approximately 2,000 logical lines

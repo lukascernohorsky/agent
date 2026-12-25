@@ -620,5 +620,57 @@ test agent-gui-35 {Retention notice combines line and byte limits with no implic
     set transcriptByteLimit $oldLimit
     clearTranscript
 } -result {1 {Older lines discarded: 2200} x disabled}
+test agent-gui-36 {Transcript zoom changes only display font and preserves local state} -setup {
+    clearTranscript
+    .fontbar.reset invoke
+    logText "Příliš žluťoučký kůň\n"
+    set oldText [.log get 1.0 end-1c]
+    set originalFont [font actual [.prompt cget -font]]
+    .prompt insert 0 pending
+    .search.query insert 0 kůň
+    .search.next invoke
+    set oldRange [.log tag ranges searchMatch]
+    set oldFollow $followTranscript
+    set followTranscript 0
+} -body {
+    set base [font configure AgentTranscriptFont -size]
+    .fontbar.larger invoke
+    set larger [font configure AgentTranscriptFont -size]
+    .fontbar.smaller invoke
+    set smaller [font configure AgentTranscriptFont -size]
+    .fontbar.reset invoke
+    set reset [font configure AgentTranscriptFont -size]
+    list [expr {$base == $transcriptBaseSize}] \
+        [expr {$larger == [::agent::transcriptFontSize $base $base larger]}] \
+        [expr {$smaller == [::agent::transcriptFontSize $larger $base smaller]}] \
+        [expr {$reset == $base}] \
+        [expr {[font actual [.prompt cget -font]] eq $originalFont}] \
+        [expr {[.log get 1.0 end-1c] eq $oldText}] \
+        [expr {[.log tag ranges searchMatch] eq $oldRange}] \
+        [.prompt get] $followTranscript [.log cget -state] $channel
+} -cleanup {
+    set followTranscript $oldFollow
+    .fontbar.reset invoke
+    .prompt delete 0 end
+    .search.query delete 0 end
+    clearTranscript
+} -result {1 1 1 1 1 1 1 pending 0 disabled {}}
+test agent-gui-37 {Transcript zoom remains usable at either size bound and returns to default} -setup {
+    clearTranscript
+    .fontbar.reset invoke
+} -body {
+    for {set i 0} {$i < 45} {incr i} {.fontbar.smaller invoke}
+    set minimum [font configure AgentTranscriptFont -size]
+    for {set i 0} {$i < 60} {incr i} {.fontbar.larger invoke}
+    set maximum [font configure AgentTranscriptFont -size]
+    set base [expr {abs($transcriptBaseSize)}]
+    .fontbar.reset invoke
+    list [expr {abs($minimum) == min(8,$base)}] \
+        [expr {abs($maximum) == max(36,$base)}] \
+        [expr {[font configure AgentTranscriptFont -size] == $transcriptBaseSize}] \
+        [.log cget -state]
+} -cleanup {
+    .fontbar.reset invoke
+} -result {1 1 1 disabled}
 source [file join $root tests gui-test-finish.tcl]
 finishGuiTests

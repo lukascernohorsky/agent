@@ -91,6 +91,20 @@ test text-transcript-retention-notice {Combine counts of removed logical lines w
     }
     set notices
 } -result {{} {Older lines discarded: 2} {Older lines discarded: 3} {Older lines discarded: 4} {Older lines discarded: 4}}
+test text-transcript-font-units {Zoom preserves point/pixel units and resets exact baseline} -body {
+    list [::agent::transcriptFontSize 10 10 larger] \
+        [::agent::transcriptFontSize 11 10 smaller] \
+        [::agent::transcriptFontSize -12 -12 larger] \
+        [::agent::transcriptFontSize -13 -12 smaller] \
+        [::agent::transcriptFontSize -15 -12 reset]
+} -result {11 10 -13 -12 -12}
+test text-transcript-font-bounds {Usual and unusual platform baselines stay within sensible bounds} -body {
+    list [::agent::transcriptFontSize 8 10 smaller] \
+        [::agent::transcriptFontSize -36 -12 larger] \
+        [::agent::transcriptFontSize 6 6 smaller] \
+        [::agent::transcriptFontSize 40 40 larger] \
+        [::agent::transcriptFontSize 40 40 reset]
+} -result {8 -36 6 40 40}
 # Terminal's existing pipeline uses the system encoding; qualify its
 # byte-budget verdict directly on hosts where it is already UTF-8.
 ::tcltest::testConstraint utf8locale [expr {[encoding system] eq "utf-8"}]
