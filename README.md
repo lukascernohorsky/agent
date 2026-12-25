@@ -144,7 +144,10 @@ For an already staged libai installation and its fixture:
 
     tclsh ci/run.tcl --make=make --with-libai=/tmp/libai-stage/usr/local --fixture=../libai/tests/http_fixture.tcl --stage=/tmp/agent-stage
 
-Use `--make=bmake` for BSD make. The staged installation check also tests
+Use `--make=bmake` for BSD make. Supply `--fixture` for the measured
+token-usage and provider integration tests; without it the CI script checks
+local token-mode diagnostics but does not use a sibling fixture implicitly.
+The staged installation check also tests
 the installed frontend help and local terminal commands without a model.
 Without a graphical environment the
 script reports the GUI tests as skipped; a failure-free headless run is
