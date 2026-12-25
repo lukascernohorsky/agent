@@ -46,8 +46,12 @@ ttk::button .search.next -text "Find next" -command findTranscript
 ttk::button .search.previous -text "Find previous" -command [list findTranscript previous]
 ttk::checkbutton .search.case -text "Match case" -variable matchTranscriptCase -command resetTranscriptSearch
 ttk::label .search.result -text ""
-pack .search.query -side left -fill x -expand 1
-pack .search.previous .search.next .search.case .search.result -side left
+grid .search.query -row 0 -column 0 -columnspan 4 -sticky ew
+grid .search.previous -row 1 -column 0 -sticky w
+grid .search.next -row 1 -column 1 -sticky w
+grid .search.case -row 1 -column 2 -sticky w
+grid .search.result -row 1 -column 3 -sticky w
+grid columnconfigure .search 3 -weight 1
 ttk::frame .export
 ttk::label .export.status -text ""
 ttk::label .retention -text ""
@@ -57,7 +61,11 @@ ttk::button .nav.last -text "Latest" -command [list navigateTranscript latest]
 ttk::button .nav.select -text "Select transcript" -command selectTranscript
 ttk::button .nav.clear -text "Clear selection" -command clearTranscriptSelection
 ttk::button .nav.find -text "Find selection" -command findSelectedTranscript
-pack .nav.first .nav.last .nav.select .nav.clear .nav.find -side left
+grid .nav.first -row 0 -column 0 -sticky w
+grid .nav.last -row 0 -column 1 -sticky w
+grid .nav.select -row 1 -column 0 -sticky w
+grid .nav.clear -row 1 -column 1 -sticky w
+grid .nav.find -row 1 -column 2 -sticky w
 ttk::frame .fontbar
 ttk::button .fontbar.smaller -text "Smaller text" -command [list zoomTranscript smaller]
 ttk::button .fontbar.larger -text "Larger text" -command [list zoomTranscript larger]
@@ -66,8 +74,11 @@ pack .fontbar.smaller .fontbar.larger .fontbar.reset -side left
 ttk::button .export.save -text "Save transcript..." -command saveTranscript
 ttk::button .export.info -text "Transcript info" -command showTranscriptInfo
 ttk::button .export.selectionInfo -text "Selection info" -command showTranscriptSelectionInfo
-pack .export.save .export.info .export.selectionInfo -side right
-pack .export.status -side left
+grid .export.save -row 0 -column 0 -sticky w
+grid .export.info -row 0 -column 1 -sticky w
+grid .export.selectionInfo -row 0 -column 2 -sticky w
+grid .export.status -row 1 -column 0 -columnspan 3 -sticky ew
+grid columnconfigure .export 2 -weight 1
 grid .log -row 0 -column 0 -columnspan 2 -sticky nsew
 grid .scroll -row 0 -column 2 -sticky ns
 grid .hscroll -row 1 -column 0 -columnspan 2 -sticky ew
@@ -154,6 +165,12 @@ proc updateTranscriptWrap {} {
         .log configure -wrap none
         grid .hscroll
     }
+    # Wrapping and scrollbar geometry both change the visible pixel height.
+    # Preserve the latest view when following, without jumping a paused view.
+    if {$::followTranscript} {
+        update idletasks
+        if {[winfo exists .log]} {scrollFollowingTranscript}
+    }
 }
 # Tk text line heights are calculated asynchronously; yview can otherwise
 # use stale pixel fractions even after update idletasks (Tk TIP 438).
@@ -178,6 +195,11 @@ proc resetTranscriptSearch {} {
 proc transcriptQueryChanged {args} {
     global transcriptQuery lastTranscriptQuery
     if {$transcriptQuery ne $lastTranscriptQuery} {resetTranscriptSearch}
+}
+proc focusTranscriptSearch {} {
+    focus .search.query
+    .search.query selection range 0 end
+    .search.query icursor end
 }
 proc findTranscript {{direction next}} {
     global lastTranscriptQuery matchTranscriptCase
@@ -347,5 +369,15 @@ trace add variable transcriptQuery write transcriptQueryChanged
 bind .prompt <Return> {send}
 bind .search.query <Return> {findTranscript; break}
 bind .search.query <Shift-Return> {findTranscript previous; break}
+# Widget-level bindings run before Tk class text editing bindings. These
+# shortcuts are local navigation only, not request submission.
+foreach widget {.log .prompt .search.query} {
+    bind $widget <Control-f> {focusTranscriptSearch; break}
+    if {[tk windowingsystem] eq "aqua"} {
+        bind $widget <Command-f> {focusTranscriptSearch; break}
+    }
+    bind $widget <F3> {findTranscript; break}
+    bind $widget <Shift-F3> {findTranscript previous; break}
+}
 wm protocol . WM_DELETE_WINDOW quit
 focus .prompt

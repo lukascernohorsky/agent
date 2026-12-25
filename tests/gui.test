@@ -859,5 +859,71 @@ test agent-gui-44 {Reset from larger font preserves latest view and text} -setup
     .fontbar.reset invoke
     clearTranscript
 } -result {1 1 1 disabled 1}
+test agent-gui-45 {Transcript workspace keeps query, controls and status in separate rows} -body {
+    list [dict get [grid info .search.query] -row] \
+        [dict get [grid info .search.query] -columnspan] \
+        [dict get [grid info .search.next] -row] \
+        [dict get [grid info .export.info] -row] \
+        [dict get [grid info .export.status] -row] \
+        [dict get [grid info .export.status] -columnspan] \
+        [dict get [grid info .nav.last] -row] \
+        [dict get [grid info .nav.find] -row]
+} -result {0 4 1 0 1 3 0 1}
+test agent-gui-46 {Find shortcuts navigate matches without submitting or modifying prompt} -setup {
+    clearTranscript
+    logText "needle first\nneedle second\n"
+    .search.query delete 0 end
+    .prompt delete 0 end
+    .search.query insert 0 needle
+    .prompt insert 0 pending
+    focus -force .prompt
+    update
+} -body {
+    event generate .prompt <Control-KeyPress-f>
+    update
+    set focused [expr {[focus] eq ".search.query"}]
+    set selected [.search.query selection present]
+    event generate .search.query <KeyPress-F3>
+    update
+    set first [.log tag ranges searchMatch]
+    event generate .search.query <KeyPress-F3>
+    update
+    set next [.log tag ranges searchMatch]
+    event generate .search.query <Shift-KeyPress-F3>
+    update
+    list $focused $selected $first $next [.log tag ranges searchMatch] \
+        [.prompt get] $channel [.log cget -state]
+} -cleanup {
+    .prompt delete 0 end
+    .search.query delete 0 end
+    clearTranscript
+} -result {1 1 {1.0 1.6} {2.0 2.6} {1.0 1.6} pending {} disabled}
+test agent-gui-47 {Wrap relayout follows latest output only when enabled} -setup {
+    clearTranscript
+    set oldFollow $followTranscript
+    set oldWrap $wrapTranscript
+    set followTranscript 1
+    set wrapTranscript 1
+    updateTranscriptWrap
+    logText [string repeat "[string repeat {ordinary words } 20]\n" 300]
+    set oldText [.log get 1.0 end-1c]
+} -body {
+    .wrap invoke
+    update idletasks
+    set unwrapped [expr {[lindex [.log yview] 1] >= 0.999}]
+    .wrap invoke
+    update idletasks
+    set wrapped [expr {[lindex [.log yview] 1] >= 0.999}]
+    .nav.first invoke
+    .wrap invoke
+    update idletasks
+    set paused [expr {!$followTranscript && [lindex [.log yview] 0] <= 0.001}]
+    list $unwrapped $wrapped $paused [expr {[.log get 1.0 end-1c] eq $oldText}] [.log cget -state] $channel
+} -cleanup {
+    set followTranscript $oldFollow
+    set wrapTranscript $oldWrap
+    updateTranscriptWrap
+    clearTranscript
+} -result {1 1 1 1 disabled {}}
 source [file join $root tests gui-test-finish.tcl]
 finishGuiTests
