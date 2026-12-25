@@ -319,3 +319,11 @@ The libai #59 test-integrity update changes only tests, build checks and documen
 The installed static archive and public headers were compared byte-for-byte with #58.
 The mandatory GUI failure exit check, token-enabled local fixture and installed
 frontend checks are independent of hosted desktop availability.
+
+Native Make #101 exercised the pinned libai revision but failed GUI
+scenario 43 on both GNU and BSD make when shrinking the transcript font
+(42/43). The correction settles Tk idle geometry updates before syncing
+the following view; paused navigation is unchanged. Scenario 43 is
+unchanged and scenario 44 additionally checks reset after enlarging.
+The local text and GUI-exit tests pass; actual graphical qualification
+of this correction is pending.

@@ -135,7 +135,14 @@ proc zoomTranscript {action} {
     global transcriptBaseSize
     set current [font configure AgentTranscriptFont -size]
     font configure AgentTranscriptFont -size [::agent::transcriptFontSize $current $transcriptBaseSize $action]
-    scrollFollowingTranscript
+    # A named font change may alter the text widget's requested geometry.
+    # Let Tk finish that relayout first; text sync alone does not settle
+    # a subsequent geometry change (especially when shrinking the font).
+    # Do not reposition a paused transcript.
+    if {$::followTranscript} {
+        update idletasks
+        if {[winfo exists .log]} {scrollFollowingTranscript}
+    }
 }
 proc updateTranscriptWrap {} {
     global wrapTranscript
