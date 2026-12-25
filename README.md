@@ -154,9 +154,9 @@ The original A01/A03 local qualification used libai at
 `3a2cb7bb8d0e7492e61cc528f5c42ff8d8691aa308c16686e565ca41b11fb8c6`.
 The earlier Agent #58 and #59 qualification used libai PR #49 at
 `3c42e14156d503f1a1e7122716da592d91768fb7b764cfecb84ef6dfe3294c27`.
-The Agent #58 checkpoint passed three hosted jobs
+The Agent #58 checkpoint reported three successful hosted jobs
 ([C17 #204](https://github.com/lukascernohorsky/agent/actions/runs/51755493285),
-[native make #98](https://github.com/lukascernohorsky/agent/actions/runs/51755493199)).
+[native make #98](https://github.com/lukascernohorsky/agent/actions/runs/51755493199)). Both native GUI logs actually reported 22/23; Tcltest cleanup incorrectly returned success. The GUI is not qualified by that checkpoint.
 The subsequent #59 transcript-save change passed the local strict
 GNU/BSD make checks with the
 same installed dependency (23 Tcl text tests and 19 native regression
@@ -164,8 +164,8 @@ groups). Its two new Tk event tests await hosted GUI qualification.
 Neither checkpoint alone establishes live-model, native BSD-host or
 Windows qualification.
 
-The current native workflow pin is libai PR #58 at
-`d86c1b259e36e31f98ed37272cd974bf68ba18122e021255225897abe29d135e`.
+The current native workflow pin is libai PR #59 at
+`73487ffb6dc93abd00bfe20a73870ddc0992583bff83cc2182eb51a949f68ff8`.
 The coordinated qualification uses its installed headers and static archive,
 not a libai build from Agent's source tree. Local strict C17 GNU and BSD
 make checks both passed: 32 Tcl text tests, four synthetic FreeBSD release
@@ -245,3 +245,21 @@ context or token usage. The summary is cleared when the transcript changes;
 use the button again for the current counts.
 
 The Tcl frontends also support headless usage help: `tclsh ui/terminal.tcl --help` and `tclsh ui/gui.tcl --help`. Help exits with status 0; an incorrect argument count exits with status 2 before loading Tk.
+
+Hosted native CI now uses `--require-gui`, so a missing graphical
+environment fails instead of silently skipping the GUI. A headless
+regression checks that the actual Tcltest cleanup preserves failure exit
+status even when Tk is present. The follow-output control explicitly moves
+to the bottom when reenabled. The corrected Tk tests still require a real
+display; the historical 22/23 result is not called a pass.
+
+For the coordinated pinned libai build, the local HTTP fixture must
+exercise supported generation-option diagnostics; missing features no
+longer count as a skip. The token-usage-enabled build also exercises the
+existing measured input/headroom assertion before switching back off.
+The staged executable must be byte-identical to the tested binary.
+
+The libai #59 test-integrity update changes only tests, build checks and documentation.
+The installed static archive and public headers were compared byte-for-byte with #58.
+The mandatory GUI failure exit check, token-enabled local fixture and installed
+frontend checks are independent of hosted desktop availability.

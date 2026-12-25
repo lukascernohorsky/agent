@@ -5,11 +5,13 @@ set make make
 set stage {}
 set libai {}
 set fixture {}
+set requireGui 0
 foreach arg $argv {
     if {[regexp {^--make=(make|bmake|gmake)$} $arg -> value]} {set make $value
     } elseif {[regexp {^--stage=(.+)$} $arg -> value]} {set stage [file normalize $value]
     } elseif {[regexp {^--with-libai=(.+)$} $arg -> value]} {set libai [file normalize $value]
     } elseif {[regexp {^--fixture=(.+)$} $arg -> value]} {set fixture [file normalize $value]
+    } elseif {$arg eq "--require-gui"} {set requireGui 1
     } else {error "Unknown option: $arg"}
 }
 source [file join $root ci freebsd-baseline.tcl]
@@ -25,19 +27,35 @@ proc run {args} {
 run $make check
 run [info nameofexecutable] tests/text.test
 run [info nameofexecutable] tests/freebsd-baseline.test
+run [info nameofexecutable] tests/gui-exit.test
 if {[auto_execok xvfb-run] ne {}} {
     run xvfb-run -a [info nameofexecutable] tests/gui.test
 } elseif {[info exists ::env(DISPLAY)] || $::tcl_platform(platform) eq "windows" || $::tcl_platform(os) eq "Darwin"} {
     run [info nameofexecutable] tests/gui.test
+} elseif {$requireGui} {error "GUI test qualification requires a graphical environment"
 } else {puts "SKIP GUI: no graphical environment"}
 if {$libai ne {}} {
     set flags [list LIBAI_INCLUDE=[file join $libai include libai] LIBAI_ARCHIVE=[file join $libai lib libai.a]]
     run $make {*}$flags all
-    run $make {*}$flags TCLSH=[info nameofexecutable] check-token-toggle
-    if {$fixture ne {}} {run $make {*}$flags LIBAI_FIXTURE=$fixture TCLSH=[info nameofexecutable] integration}
+    if {$fixture ne {}} {
+        run $make {*}$flags LIBAI_FIXTURE=$fixture TCLSH=[info nameofexecutable] check-token-toggle
+    } else {
+        run $make {*}$flags TCLSH=[info nameofexecutable] check-token-toggle
+    }
+    if {$fixture ne {}} {
+        set ::env(AGENT_REQUIRE_OPTIONS) 1
+        try {run $make {*}$flags LIBAI_FIXTURE=$fixture TCLSH=[info nameofexecutable] integration} finally {unset ::env(AGENT_REQUIRE_OPTIONS)}
+    }
     if {$stage ne {}} {
         run $make {*}$flags install DESTDIR=$stage PREFIX=/usr/local
         run [file join $stage usr local bin agent] --version
+        set installed [file join $stage usr local bin agent]
+        foreach path [list [file join $root build agent] $installed] {
+            set channel [open $path rb]
+            try {lappend binaryBytes [read $channel]} finally {close $channel}
+        }
+        if {[lindex $binaryBytes 0] ne [lindex $binaryBytes 1]} {error "Installed agent differs from qualified executable"}
+        run $installed --help-commands
         run $make install-frontends DESTDIR=$stage PREFIX=/usr/local
         run [info nameofexecutable] tests/install-frontends.tcl [file join $stage usr local]
     }

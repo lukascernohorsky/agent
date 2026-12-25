@@ -50,6 +50,9 @@ check-token-toggle:
 	$(TCLSH) tests/token-toggle.tcl ./build/agent off
 	$(MAKE) all TOKEN_USAGE_CPPFLAGS=-DAGENT_ENABLE_TOKEN_USAGE
 	$(TCLSH) tests/token-toggle.tcl ./build/agent on
+ifneq ($(strip $(LIBAI_FIXTURE)),)
+	AGENT_REQUIRE_OPTIONS=1 AGENT_REQUIRE_TOKEN_USAGE=1 $(TCLSH) tests/generation-options.tcl ./build/agent "$(LIBAI_FIXTURE)"
+endif
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -Isrc -I"$(LIBAI_INCLUDE)" tests/context_display.c -o build/context-display
 	./build/context-display
 	$(MAKE) all TOKEN_USAGE_CPPFLAGS=

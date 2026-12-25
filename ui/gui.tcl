@@ -78,7 +78,7 @@ proc updateTranscriptWrap {} {
 }
 proc updateTranscriptFollow {} {
     global followTranscript
-    if {$followTranscript} {.log see end}
+    if {$followTranscript} {.log yview moveto 1.0}
 }
 # Editing the query invalidates its old highlight and result immediately.
 proc resetTranscriptSearch {} {
@@ -172,7 +172,7 @@ proc logText {s} {
         # A previous miss may have become a match after new output arrives.
         if {[.search.result cget -text] eq "Not found"} {resetTranscriptSearch}
     }
-    if {$followTranscript} {.log see end}
+    if {$followTranscript} {.log yview moveto 1.0}
 }
 proc send {} {
     global exe provider url model channel output completed failedRequests rejected
