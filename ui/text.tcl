@@ -31,3 +31,20 @@ proc ::agent::transcriptSummary {text} {
     if {$text ne "" && [string index $text end] ne "\n"} {incr lines}
     return "Lines: $lines; UTF-8 bytes: [::agent::utf8Bytes $text]"
 }
+# A directional search resumes from its retained match only for the same
+# query, otherwise starts at the appropriate end of the visible text.
+proc ::agent::transcriptSearchPlan {direction query previous ranges} {
+    if {$direction eq "previous"} {
+        set start end-1c
+        set option -backwards
+        set boundary 0
+    } else {
+        set start 1.0
+        set option -forwards
+        set boundary 1
+    }
+    if {$query eq $previous && [llength $ranges] == 2} {
+        set start [lindex $ranges $boundary]
+    }
+    return [list $option $start]
+}

@@ -445,6 +445,49 @@ test agent-gui-27 {Transcript summary reflects retention and clears when the tra
 } -cleanup {
     clearTranscript
 } -result {1 {} {Lines: 0; UTF-8 bytes: 0} disabled}
+test agent-gui-28 {Editing query and new output invalidate stale search results} -setup {
+    clearTranscript
+    logText "První kůň\n"
+    set oldText [.log get 1.0 end-1c]
+    .search.query insert 0 kůň
+    .search.next invoke
+    .prompt insert 0 pending
+} -body {
+    .search.query delete 0 end
+    .search.query insert 0 nový
+    set edited [list [.search.result cget -text] [.log tag ranges searchMatch]]
+    .search.next invoke
+    set missing [.search.result cget -text]
+    logText "nový\n"
+    set appended [.search.result cget -text]
+    .search.next invoke
+    list $edited $missing $appended [.search.result cget -text] \
+        [.log get {*}[.log tag ranges searchMatch]] [.prompt get] \
+        [.log cget -state] [expr {[.log get 1.0 end-1c] eq "${oldText}nový\n"}] $channel
+} -cleanup {
+    .prompt delete 0 end
+    .search.query delete 0 end
+    clearTranscript
+} -result {{{} {}} {Not found} {} Found nový pending disabled 1 {}}
+test agent-gui-29 {Retention clears an evicted match but preserves one wholly retained} -setup {
+    clearTranscript
+    logText "old mark\n[string repeat "line\n" 1900]"
+    .search.query insert 0 mark
+    .search.next invoke
+} -body {
+    logText [string repeat "line\n" 300]
+    set evicted [list [.search.result cget -text] [.log tag ranges searchMatch]]
+    logText "new mark\n"
+    .search.next invoke
+    set before [.log get {*}[.log tag ranges searchMatch]]
+    logText "another line\n"
+    set after [.log get {*}[.log tag ranges searchMatch]]
+    list $evicted $before $after [.search.result cget -text] \
+        [.log cget -state] $channel
+} -cleanup {
+    .search.query delete 0 end
+    clearTranscript
+} -result {{{} {}} mark mark Found disabled {}}
 set failed $::tcltest::numTests(Failed)
 ::tcltest::cleanupTests
 destroy .
