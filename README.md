@@ -471,7 +471,11 @@ The standalone Tcl terminal frontend now offers `/transcript`,
 `/transcript-save PATH`. The session retains only successful ordinary
 prompt/displayed-response exchanges (sanitized, at most 2000 logical
 lines and 4 MiB UTF-8). It never resends them to the model. Literal
-search reports up to 100 matching retained lines; export is explicit,
+search reports up to 100 matching retained lines;
+`/transcript-find-context LITERAL` also shows one neighboring line on
+either side, merges adjacent groups, marks selected matches with `*`
+and separates disjoint groups with `--` (max. 100 marks and 300 lines).
+It preserves the current reading position and bookmarks. Export is explicit,
 UTF-8/LF, and creates a new file only, refusing existing paths. A failed
 export does not change request counts or session exit status. Nothing is
 automatically saved when exiting the terminal.
@@ -563,3 +567,12 @@ cumulative measurement summary. Both local GNU/BSD core/session lanes,
 58 text cases, five host checks, one GUI-exit check and installed
 frontends passed against the relocated package. Four new graphical
 cases await actual hosted Tk qualification.
+
+This contextual terminal-search candidate uses exact libai #79 test
+checkout `2f6c7c059544d2066f24df97c7c2d9cecb72dac17832fe3d09b0586b05f37a71`
+(tree `00247affd19f30f5dd1dee0ba4202d66b9a31d9cec39af9900179fd933dbb59a`). Its C17 #195 and Native Make #89
+passed all three hosted jobs. Local GNU/BSD core/session and 61 text
+cases, five host checks, one GUI-exit check and installed frontends passed
+against the physically relocated package. The new terminal commands
+are tested with inert local transcript fixtures; hosted qualification
+of this Agent candidate remains pending.

@@ -43,7 +43,7 @@ while {1} {
     if {[gets stdin prompt] < 0 || $prompt eq "/quit"} break
     if {$prompt eq ""} continue
     if {$prompt eq "/help"} {
-        puts "Local commands: /help, /status, /quit, /transcript, /transcript-info, /transcript-clear, /transcript-find LITERAL, /transcript-save PATH"
+        puts "Local commands: /help, /status, /quit, /transcript, /transcript-info, /transcript-clear, /transcript-find LITERAL, /transcript-find-context LITERAL, /transcript-save PATH"
         puts "Read a numbered transcript page (up to 40 lines): /transcript-page ?LINE?, /transcript-prev, /transcript-next, /transcript-tail"
         puts "Transcript bookmarks: /transcript-bookmark ?LINE?, /transcript-bookmarks, /transcript-bookmark-go ID, /transcript-unbookmark ID, /transcript-bookmarks-clear"
         puts "Each ordinary prompt starts an independent request; this frontend does not keep conversation history."
@@ -145,6 +145,27 @@ while {1} {
             continue
         }
         set transcriptPageAnchor [showTranscriptPage $result]
+        continue
+    }
+    if {[regexp {^/transcript-find-context([ \t]|$)} $prompt]} {
+        set query [string range $prompt [string length "/transcript-find-context "] end]
+        if {$query eq ""} {
+            puts "Usage: /transcript-find-context LITERAL"
+        } else {
+            lassign [::agent::terminalTranscriptContext $transcript $query] groups count more
+            if {!$count} {puts "No transcript matches"}
+            set separator 0
+            foreach group $groups {
+                if {$separator} {puts "--"}
+                set separator 1
+                foreach row $group {
+                    lassign $row number selected line
+                    set mark [expr {$selected ? "*" : " "}]
+                    puts "$number: $mark $line"
+                }
+            }
+            if {$more} {puts "Only first 100 matching lines marked; context can contain later occurrences"}
+        }
         continue
     }
     if {$prompt eq "/transcript-find" || [string first "/transcript-find " $prompt] == 0} {

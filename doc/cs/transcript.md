@@ -61,7 +61,9 @@ konceptu ani síťové požadavky. Grafické ověření záložek prošlo v nati
 
 Tcl terminál nabízí `/transcript` (zobrazení), `/transcript-info`
 (statistiky), `/transcript-clear` (vymazání lokálního přepisu),
-`/transcript-find LITERAL` (max. 100 odpovídajících řádků) a
+`/transcript-find LITERAL` (max. 100 odpovídajících řádků),
+`/transcript-find-context LITERAL` (navíc jeden sousední řádek na každé
+straně, sloučené skupiny, shody označené `*`, nejvýše 300 řádků) a
 `/transcript-save PATH` (výslovný export do nového souboru UTF-8/LF).
 V paměti zůstávají jen úspěšné zobrazené výměny s odstraněnými řídicími
 znaky, nejvýše 2000 logických řádků a 4 MiB UTF-8. Přepis se nikdy

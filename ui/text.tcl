@@ -128,6 +128,38 @@ proc ::agent::terminalTranscriptFind {text query limit} {
     }
     return [list $rows 0]
 }
+# Context uses ordinary literal matching and retained line numbers. Merge
+# adjacent ranges so no line repeats. Only the first 100 selected matches
+# are marked; a neighboring line may itself contain a later occurrence.
+proc ::agent::terminalTranscriptContext {text query} {
+    lassign [::agent::terminalTranscriptFind $text $query 100] matches more
+    if {$matches eq {}} {return [list {} 0 0]}
+    set total [::agent::transcriptLineCount $text]
+    set lines [split $text "\n"]
+    set selected {}
+    set ranges {}
+    foreach match $matches {
+        set n [lindex $match 0]
+        dict set selected $n 1
+        set first [expr {max(1,$n-1)}]
+        set last [expr {min($total,$n+1)}]
+        if {[llength $ranges] && $first <= [lindex $ranges end 1] + 1} {
+            lset ranges end 1 $last
+        } else {
+            lappend ranges [list $first $last]
+        }
+    }
+    set groups {}
+    foreach range $ranges {
+        lassign $range first last
+        set rows {}
+        for {set n $first} {$n <= $last} {incr n} {
+            lappend rows [list $n [dict exists $selected $n] [lindex $lines [expr {$n-1}]]]
+        }
+        lappend groups $rows
+    }
+    return [list $groups [llength $matches] $more]
+}
 # Pages use the same visible line numbers as terminalTranscriptFind. Keep
 # the cursor as a session-relative logical line internally so new appends
 # and removal of earlier lines do not silently move a retained page.
