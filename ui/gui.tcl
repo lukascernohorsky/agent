@@ -76,12 +76,14 @@ ttk::button .fontbar.larger -text "Larger text" -command [list zoomTranscript la
 ttk::button .fontbar.reset -text "Reset text size" -command [list zoomTranscript reset]
 pack .fontbar.smaller .fontbar.larger .fontbar.reset -side left
 ttk::button .export.save -text "Save transcript..." -command saveTranscript
+ttk::button .export.saveSelection -text "Save selection..." -command [list saveTranscript selection]
 ttk::button .export.info -text "Transcript info" -command showTranscriptInfo
 ttk::button .export.selectionInfo -text "Selection info" -command showTranscriptSelectionInfo
 grid .export.save -row 0 -column 0 -sticky w
 grid .export.info -row 0 -column 1 -sticky w
 grid .export.selectionInfo -row 0 -column 2 -sticky w
-grid .export.status -row 1 -column 0 -columnspan 3 -sticky ew
+grid .export.saveSelection -row 1 -column 0 -sticky w
+grid .export.status -row 2 -column 0 -columnspan 3 -sticky ew
 grid columnconfigure .export 2 -weight 1
 grid .log -row 0 -column 0 -columnspan 2 -sticky nsew
 grid .scroll -row 0 -column 2 -sticky ns
@@ -264,15 +266,35 @@ proc findTranscript {{direction next}} {
 proc showTranscriptInfo {} {
     .export.status configure -text [::agent::transcriptSummary [.log get 1.0 end-1c]]
 }
-proc saveTranscript {} {
-    set path [tk_getSaveFile -parent . -title "Save transcript" \
+proc saveTranscript {{scope all}} {
+    switch -- $scope {
+        selection {
+            # Snapshot exactly what was selected before the modal chooser.
+            # New output or a changed selection cannot widen the export.
+            set text [selectedTranscriptText]
+            if {$text eq ""} {
+                .export.status configure -text "No transcript selection"
+                return
+            }
+            set title "Save selection"
+            set success "Selection saved"
+        }
+        all {
+            set title "Save transcript"
+            set success "Transcript saved"
+        }
+        default {error "Unknown transcript export scope"}
+    }
+    set path [tk_getSaveFile -parent . -title $title \
         -defaultextension .txt -filetypes {{{Text files} {.txt}} {{All files} {*}}}]
     if {$path eq ""} return
-    if {[catch {::agent::writeTranscript $path [.log get 1.0 end-1c]}]} {
+    # Retain the existing full-transcript behavior after the chooser.
+    if {$scope eq "all"} {set text [.log get 1.0 end-1c]}
+    if {[catch {::agent::writeTranscript $path $text}]} {
         .export.status configure -text "Unable to save transcript"
         return
     }
-    .export.status configure -text "Transcript saved"
+    .export.status configure -text $success
 }
 proc clearTranscript {} {
     global channel discardedTranscriptLines

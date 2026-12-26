@@ -864,11 +864,13 @@ test agent-gui-45 {Transcript workspace keeps query, controls and status in sepa
         [dict get [grid info .search.query] -columnspan] \
         [dict get [grid info .search.next] -row] \
         [dict get [grid info .export.info] -row] \
+        [dict get [grid info .export.saveSelection] -row] \
+        [dict get [grid info .export.saveSelection] -column] \
         [dict get [grid info .export.status] -row] \
         [dict get [grid info .export.status] -columnspan] \
         [dict get [grid info .nav.last] -row] \
         [dict get [grid info .nav.find] -row]
-} -result {0 4 1 0 1 3 0 1}
+} -result {0 4 1 0 1 0 2 3 0 1}
 test agent-gui-46 {Find shortcuts navigate matches without submitting or modifying prompt} -setup {
     clearTranscript
     logText "needle first\nneedle second\n"
@@ -988,5 +990,60 @@ test agent-gui-50 {Clipboard error is reported without modifying transcript} -se
     rename ::agentTestClipboard clipboard
     clearTranscript
 } -result {{Unable to copy transcript} 1 disabled {}}
+test agent-gui-51 {Save selection snapshots only selected UTF-8 bytes before chooser} -setup {
+    clearTranscript
+    logText "prefix\nžluťoučký kůň\nsuffix\n"
+    .log tag add sel 2.0 2.end
+    set selected [selectedTranscriptText]
+    set before [.log get 1.0 end-1c]
+    close [file tempfile exportPath]
+    set chooserCalls 0
+    rename tk_getSaveFile realGetSaveFile
+    proc tk_getSaveFile {args} {
+        incr ::chooserCalls
+        .log tag remove sel 1.0 end
+        .log tag add sel 1.0 end
+        return $::exportPath
+    }
+} -body {
+    .export.saveSelection invoke
+    set fd [open $exportPath rb]
+    try {set bytes [read $fd]} finally {close $fd}
+    list [expr {$bytes eq [encoding convertto utf-8 $selected]}] \
+        [expr {$bytes ne [encoding convertto utf-8 $before]}] \
+        [.export.status cget -text] $chooserCalls [.log cget -state] \
+        [expr {[.log get 1.0 end-1c] eq $before}]
+} -cleanup {
+    rename tk_getSaveFile {}
+    rename realGetSaveFile tk_getSaveFile
+    file delete -- $exportPath
+    clearTranscript
+} -result {1 1 {Selection saved} 1 disabled 1}
+
+test agent-gui-52 {Empty selection does not open chooser; cancellation does not write} -setup {
+    clearTranscript
+    logText "visible"
+    close [file tempfile exportPath]
+    set fd [open $exportPath w]
+    puts -nonewline $fd "prior"
+    close $fd
+    set chooserCalls 0
+    rename tk_getSaveFile realGetSaveFile
+    proc tk_getSaveFile {args} {incr ::chooserCalls; return ""}
+} -body {
+    .export.saveSelection invoke
+    set first [list $chooserCalls [.export.status cget -text]]
+    .log tag add sel 1.0 end
+    .export.saveSelection invoke
+    set fd [open $exportPath r]
+    try {set bytes [read $fd]} finally {close $fd}
+    list $first $chooserCalls $bytes [.log cget -state]
+} -cleanup {
+    rename tk_getSaveFile {}
+    rename realGetSaveFile tk_getSaveFile
+    file delete -- $exportPath
+    clearTranscript
+} -result {{0 {No transcript selection}} 1 prior disabled}
+
 source [file join $root tests gui-test-finish.tcl]
 finishGuiTests
