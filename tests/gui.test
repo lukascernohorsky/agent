@@ -1549,5 +1549,87 @@ test agent-gui-65 {Resume and clear reset update count without changing retentio
     clearTranscript
 } -result [list {0 Latest} {2 1 0} {0 Latest 1 1} {1 {Latest (1 update)}} 0 Latest 0 0 1 {}]
 
+test agent-gui-66 {Explicit local draft parks and restores Unicode with cursor and selection} -setup {
+    .prompt delete 0 end
+    .draft.menu invoke "Discard parked prompt"
+    .prompt insert 0 "Příliš žluťoučký"
+    .prompt icursor 6
+    .prompt selection range 2 5
+    set saved [promptSnapshot]
+    set oldCounters [list $completed $failedRequests $rejected]
+    set before [.log get 1.0 end-1c]
+} -body {
+    .draft.menu invoke "Park current prompt"
+    set parked [list [.prompt get] [expr {$parkedPrompt eq $saved}] [.draftFeedback cget -text] [winfo ismapped .draft]]
+    .draft.menu invoke "Restore parked prompt"
+    list $parked [expr {[promptSnapshot] eq $saved}] $parkedPrompt [.draftFeedback cget -text] \
+        [expr {[list $completed $failedRequests $rejected] eq $oldCounters}] [expr {[.log get 1.0 end-1c] eq $before}] $channel
+} -cleanup {
+    .draft.menu invoke "Discard parked prompt"
+    .prompt delete 0 end
+} -result [list {{} 1 {Prompt parked} 1} 1 {} {Prompt restored} 1 1 {}]
+
+test agent-gui-67 {Draft refuses overwrite, explicit swap preserves both prompts during local busy state} -setup {
+    .prompt delete 0 end
+    .draft.menu invoke "Discard parked prompt"
+    .prompt insert 0 first
+    .prompt icursor 3
+    set first [promptSnapshot]
+    .draft.menu invoke "Park current prompt"
+    .prompt insert 0 second
+    .prompt icursor 2
+    set second [promptSnapshot]
+    set channel fixture-busy
+    .send configure -state disabled
+} -body {
+    .draft.menu invoke "Restore parked prompt"
+    set refused [list [expr {[promptSnapshot] eq $second}] [expr {$parkedPrompt eq $first}] [.draftFeedback cget -text]]
+    .draft.menu invoke "Park current prompt"
+    set refusedPark [list [expr {[promptSnapshot] eq $second}] [expr {$parkedPrompt eq $first}]]
+    .draft.menu invoke "Swap parked and current"
+    set swapped [list [expr {[promptSnapshot] eq $first}] [expr {$parkedPrompt eq $second}]]
+    .draft.menu invoke "Swap parked and current"
+    list $refused $refusedPark $swapped [expr {[promptSnapshot] eq $second}] [expr {$parkedPrompt eq $first}] $channel [.send cget -state]
+} -cleanup {
+    set channel ""
+    .send configure -state normal
+    .draft.menu invoke "Discard parked prompt"
+    .prompt delete 0 end
+} -result [list {1 1 {Current prompt not empty; use Swap}} {1 1} {1 1} 1 1 fixture-busy disabled]
+
+test agent-gui-68 {Empty and oversized drafts rejected; local commands and transcript clear leave parked draft intact} -setup {
+    clearTranscript
+    .prompt delete 0 end
+    .draft.menu invoke "Discard parked prompt"
+    set oldCounters [list $completed $failedRequests $rejected]
+} -body {
+    .draft.menu invoke "Park current prompt"
+    set empty [list $parkedPrompt [.draftFeedback cget -text]]
+    # Unicode bytes just above 1 MiB, fewer characters than the byte bound.
+    set large [string repeat é 524289]
+    .prompt insert 0 $large
+    .draft.menu invoke "Park current prompt"
+    set oversized [list [expr {[.prompt get] eq $large}] $parkedPrompt [.draftFeedback cget -text]]
+    .prompt delete 0 end
+    .prompt insert 0 draft
+    .draft.menu invoke "Park current prompt"
+    .prompt insert 0 $large
+    .draft.menu invoke "Swap parked and current"
+    set refused [list [expr {[.prompt get] eq $large}] [lindex $parkedPrompt 0] [.draftFeedback cget -text]]
+    .prompt delete 0 end
+    .prompt insert 0 /help
+    .send invoke
+    clearTranscript
+    set retained [lindex $parkedPrompt 0]
+    .prompt insert 0 current
+    .draft.menu invoke "Discard parked prompt"
+    list $empty $oversized $refused $retained $parkedPrompt [.prompt get] \
+        [expr {[list $completed $failedRequests $rejected] eq $oldCounters}] $channel
+} -cleanup {
+    .draft.menu invoke "Discard parked prompt"
+    .prompt delete 0 end
+    clearTranscript
+} -result [list {{} {No current prompt to park}} {1 {} {Current prompt too large to park}} {1 draft {Current prompt too large to park}} draft {} current 1 {}]
+
 source [file join $root tests gui-test-finish.tcl]
 finishGuiTests
