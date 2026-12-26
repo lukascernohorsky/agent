@@ -23,6 +23,7 @@ set followTranscript 1
 set lastTranscriptQuery ""
 set transcriptQuery ""
 set matchTranscriptCase 0
+set showTranscriptTools 1
 wm title . "Agent"
 text .log -wrap word -state disabled -yscrollcommand [list .scroll set] \
     -xscrollcommand [list .hscroll set]
@@ -65,6 +66,7 @@ grid columnconfigure .search 3 -weight 1
 ttk::frame .export
 ttk::label .export.status -text ""
 ttk::label .retention -text ""
+ttk::checkbutton .tools -text "Transcript tools" -variable showTranscriptTools -command updateTranscriptTools
 ttk::frame .nav
 ttk::button .nav.first -text "Oldest" -command [list navigateTranscript oldest]
 ttk::button .nav.last -text "Latest" -command [list navigateTranscript latest]
@@ -107,11 +109,44 @@ grid .wrap -row 4 -column 0 -sticky w
 grid .follow -row 4 -column 1 -sticky e
 grid .search -row 5 -column 0 -columnspan 2 -sticky ew
 grid .export -row 6 -column 0 -columnspan 2 -sticky ew
-grid .retention -row 7 -column 0 -columnspan 2 -sticky w
+grid .retention -row 7 -column 0 -sticky w
+grid .tools -row 7 -column 1 -sticky e
 grid .nav -row 8 -column 0 -columnspan 2 -sticky w
 grid .fontbar -row 9 -column 0 -columnspan 2 -sticky e
 grid rowconfigure . 0 -weight 1
 grid columnconfigure . 0 -weight 1
+# Leave the composer, search, scrollbars, retention and follow available
+# when the optional export/navigation/font controls are collapsed. Grid
+# remembers each panel's layout without destroying widget state.
+proc updateTranscriptTools {} {
+    global showTranscriptTools followTranscript
+    set focused [focus]
+    set top [.log index @0,0]
+    foreach panel {.export .nav .fontbar} {
+        if {$showTranscriptTools} {
+            grid $panel
+        } else {
+            if {$focused eq $panel || [string first "${panel}." $focused] == 0} {
+                focus .log
+            }
+            grid remove $panel
+        }
+    }
+    update idletasks
+    if {![winfo exists .log]} return
+    if {$followTranscript} {
+        scrollFollowingTranscript
+    } else {
+        # Keep the retained line being read at the top when the text
+        # widget gains or loses space (Tk clamps near the bottom).
+        if {[package vcompare [package provide Tk] 8.6.5] >= 0} {.log sync}
+        .log yview $top
+    }
+}
+proc toggleTranscriptTools {} {
+    set ::showTranscriptTools [expr {!$::showTranscriptTools}]
+    updateTranscriptTools
+}
 # A manual vertical reading action pauses automatic scrolling. Keep
 # direct widget calls (used by rendering and explicit navigation) separate
 # from the user-facing scrollbar command.
@@ -506,6 +541,15 @@ if {[tk windowingsystem] eq "x11"} {
     }
     foreach event {<Shift-Button-4> <Shift-Button-5>} {
         bind .log $event {# Horizontal scrolling leaves the follow preference unchanged.}
+    }
+}
+# Collapse/restore tools from any widget; zoom shortcuts remain available
+# while the optional font bar is hidden, and do not edit an entry.
+bind . <F8> {toggleTranscriptTools; break}
+foreach {key action} {plus larger equal larger minus smaller 0 reset} {
+    bind .log <Control-KeyPress-$key> "zoomTranscript $action; break"
+    if {[tk windowingsystem] eq "aqua"} {
+        bind .log <Command-KeyPress-$key> "zoomTranscript $action; break"
     }
 }
 bind .log <Control-Home> {navigateTranscript oldest; break}

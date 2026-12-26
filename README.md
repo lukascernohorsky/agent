@@ -300,6 +300,14 @@ From the transcript, prompt or search field, Ctrl+F (also Command+F on
 macOS) focuses and selects the search query; F3 and Shift+F3 find the next
 and previous match without sending the pending prompt. Search, navigation
 and export controls use separate rows to reduce the required window width.
+Uncheck **Transcript tools** (F8 anywhere in the window) to collapse the
+optional navigation, export and font panels and give the transcript more
+space. The prompt, send control, search, retention, wrap and follow stay
+available. Restoring the panels keeps their state, and a paused reading
+position stays at the same retained line when space permits. With focus in
+the transcript, Ctrl+Plus / Ctrl+Equals, Ctrl+Minus and Ctrl+0 (Command on
+macOS) zoom or reset the text even while its font panel is hidden.
+See [Czech transcript instructions](doc/cs/transcript.md).
 Search does
 not send a request or edit the transcript. **Save transcript...** opens
 a local file chooser and writes the currently retained visible transcript as
@@ -396,3 +404,8 @@ an exact-string mismatch in GUI case 59: its expected list had five spaces
 between two elements, whereas the actual Tcl list had one. All asserted
 values matched, including the 500/501 boundary. The canonical expected list
 preserves the original exact assertions; requalification is pending.
+
+Native Make #111 and C17 #217 subsequently passed all three jobs with
+the exact same libai #69 checkout; both Linux make lanes passed all 59
+native Tk tests. The optional collapsible transcript tools and shortcut
+tests are additional work awaiting native graphical qualification.

@@ -1281,5 +1281,103 @@ test agent-gui-59 {Mark snapshot cap is exact, adjacent matches count separately
     clearTranscript
 } -result [list {{500 matches marked} 500 1 1} {{} {}} {{First 500 matches marked} 500} {{0 matches marked} {}} {} {} 1 disabled {}]
 
+
+test agent-gui-60 {Collapse transcript tools at fixed window size without losing reading state} -setup {
+    clearTranscript
+    set oldFollow $followTranscript
+    set oldCase $matchTranscriptCase
+    set oldTools $showTranscriptTools
+    set oldGeometry [wm geometry .]
+    set followTranscript 0
+    set matchTranscriptCase 0
+    set showTranscriptTools 1
+    updateTranscriptTools
+    wm geometry . 840x600
+    logText [string repeat "line needle\n" 300]
+    set transcriptQuery needle
+    .search.next invoke
+    .search.all invoke
+    .log tag add sel 1.0 1.4
+    .prompt insert 0 pending
+    .log yview 40.0
+    update
+    focus -force .prompt
+    update
+} -body {
+    if {[focus] ne ".prompt"} {error "Prompt did not gain keyboard focus"}
+    set top [.log index @0,0]
+    set height [winfo height .log]
+    set current [.log tag ranges searchMatch]
+    set all [.log tag ranges allMatches]
+    set transcript [.log get 1.0 end-1c]
+    .tools invoke
+    update
+    set compact [list $showTranscriptTools [expr {[winfo height .log] > $height}] \
+        [expr {![winfo ismapped .export] && ![winfo ismapped .nav] && ![winfo ismapped .fontbar]}] \
+        [expr {[winfo ismapped .prompt] && [winfo ismapped .search] && [winfo ismapped .follow]}] \
+        [expr {[.log index @0,0] eq $top}] $followTranscript [focus]]
+    .tools invoke
+    update
+    list $compact $showTranscriptTools [expr {[winfo height .log] == $height}] \
+        [expr {[winfo ismapped .export] && [winfo ismapped .nav] && [winfo ismapped .fontbar]}] \
+        [expr {[.log index @0,0] eq $top}] [expr {[.log tag ranges searchMatch] eq $current}] \
+        [expr {[.log tag ranges allMatches] eq $all}] [.log tag ranges sel] [.prompt get] \
+        [expr {[.log get 1.0 end-1c] eq $transcript}] [.log cget -state] $channel
+} -cleanup {
+    set showTranscriptTools $oldTools
+    set followTranscript $oldFollow
+    set matchTranscriptCase $oldCase
+    updateTranscriptTools
+    wm geometry . $oldGeometry
+    set transcriptQuery ""
+    .prompt delete 0 end
+    clearTranscript
+} -result [list {0 1 1 1 1 0 .prompt} 1 1 1 1 1 1 {1.0 1.4} pending 1 disabled {}]
+
+test agent-gui-61 {F8 works from hidden controls and prompt; zoom shortcuts work while hidden} -setup {
+    clearTranscript
+    set oldFollow $followTranscript
+    set oldTools $showTranscriptTools
+    set oldWrap $wrapTranscript
+    set followTranscript 1
+    set showTranscriptTools 1
+    set wrapTranscript 0
+    updateTranscriptWrap
+    updateTranscriptTools
+    .fontbar.reset invoke
+    logText [string repeat "latest line\n" 300]
+    .prompt insert 0 pending
+    focus -force .nav.last
+    update
+} -body {
+    if {[focus] ne ".nav.last"} {error "Navigation did not gain keyboard focus"}
+    event generate .nav.last <KeyPress-F8>
+    update
+    set compact [list $showTranscriptTools [focus] $followTranscript \
+        [expr {[lindex [.log yview] 1] >= 0.999}] [winfo ismapped .hscroll]]
+    event generate .log <Control-KeyPress-minus>
+    update
+    set expected [::agent::transcriptFontSize $transcriptBaseSize $transcriptBaseSize smaller]
+    set smaller [expr {[font configure AgentTranscriptFont -size] == $expected}]
+    event generate .log <Control-KeyPress-0>
+    update
+    set reset [expr {[font configure AgentTranscriptFont -size] == $transcriptBaseSize}]
+    focus -force .prompt
+    update
+    event generate .prompt <KeyPress-F8>
+    update
+    list $compact $smaller $reset $showTranscriptTools [focus] $followTranscript \
+        [expr {[lindex [.log yview] 1] >= 0.999}] [.prompt get] [.log cget -state] $channel
+} -cleanup {
+    set showTranscriptTools $oldTools
+    set followTranscript $oldFollow
+    set wrapTranscript $oldWrap
+    updateTranscriptWrap
+    updateTranscriptTools
+    .fontbar.reset invoke
+    .prompt delete 0 end
+    clearTranscript
+} -result [list {0 .log 1 1 1} 1 1 1 .prompt 1 1 pending disabled {}]
+
 source [file join $root tests gui-test-finish.tcl]
 finishGuiTests
