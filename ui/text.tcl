@@ -38,6 +38,37 @@ proc ::agent::transcriptRetentionNotice {discarded} {
     if {!$discarded} {return ""}
     return "Older lines discarded: $discarded"
 }
+# Bookmarks are session-local logical line positions. Discarded lines never
+# alias a later line, and only positions still in the retained text survive.
+proc ::agent::transcriptBookmarkPositions {marks discarded retained} {
+    set keep {}
+    foreach mark $marks {
+        if {$mark > $discarded && $mark <= $discarded + $retained} {lappend keep $mark}
+    }
+    return [lsort -integer -unique $keep]
+}
+proc ::agent::transcriptBookmarkEdit {marks discarded retained line action {limit 32}} {
+    set marks [::agent::transcriptBookmarkPositions $marks $discarded $retained]
+    if {$line < 1 || $line > $retained} {return [list $marks empty]}
+    set anchor [expr {$discarded + $line}]
+    set at [lsearch -exact $marks $anchor]
+    switch -- $action {
+        add {
+            if {$at >= 0} {return [list $marks exists]}
+            if {[llength $marks] >= $limit} {return [list $marks full]}
+            return [list [lsort -integer [linsert $marks end $anchor]] added]
+        }
+        remove {
+            if {$at < 0} {return [list $marks missing]}
+            return [list [lreplace $marks $at $at] removed]
+        }
+        default {error "Unknown bookmark action"}
+    }
+}
+proc ::agent::transcriptBookmarkLine {marks discarded retained anchor} {
+    if {$anchor ni [::agent::transcriptBookmarkPositions $marks $discarded $retained]} {return 0}
+    return [expr {$anchor - $discarded}]
+}
 # A directional search resumes from its retained match only for the same
 # query, otherwise starts at the appropriate end of the visible text.
 proc ::agent::transcriptSearchPlan {direction query previous ranges {matchCase 0}} {

@@ -15,6 +15,7 @@ set output ""
 set outputLimit 1048576
 set transcriptByteLimit 4194304
 set discardedTranscriptLines 0
+set transcriptBookmarks {}
 set completed 0
 set failedRequests 0
 set rejected 0
@@ -150,6 +151,12 @@ menu .transcriptActions.menu -tearoff 0
 .transcriptActions.menu add command -label "Save transcript..." -command saveTranscript
 .transcriptActions.menu add command -label "Selection info" -command showTranscriptSelectionInfo
 .transcriptActions.menu add command -label "Transcript info" -command showTranscriptInfo
+.transcriptActions.menu add separator
+.transcriptActions.menu add command -label "Bookmark reading position" -command [list editTranscriptBookmark add]
+.transcriptActions.menu add command -label "Remove bookmark here" -command [list editTranscriptBookmark remove]
+menu .transcriptActions.menu.bookmarks -tearoff 0 -postcommand rebuildTranscriptBookmarkMenu
+.transcriptActions.menu add cascade -label "Go to bookmark" -menu .transcriptActions.menu.bookmarks
+.transcriptActions.menu add command -label "Clear bookmarks" -command clearTranscriptBookmarks
 grid .transcriptFeedback -row 10 -column 0 -sticky ew
 grid .transcriptActions -row 10 -column 1 -sticky e
 grid rowconfigure . 0 -weight 1
@@ -209,6 +216,57 @@ proc navigateTranscript {destination} {
             scrollFollowingTranscript
         }
     }
+}
+proc retainedTranscriptLines {} {
+    return [::agent::transcriptLineCount [.log get 1.0 end-1c]]
+}
+proc currentTranscriptBookmarkLine {} {
+    set total [retainedTranscriptLines]
+    return [expr {min($total, [lindex [split [.log index @0,0] .] 0])}]
+}
+proc editTranscriptBookmark {action} {
+    global transcriptBookmarks discardedTranscriptLines
+    lassign [::agent::transcriptBookmarkEdit $transcriptBookmarks $discardedTranscriptLines \
+        [retainedTranscriptLines] [currentTranscriptBookmarkLine] $action] transcriptBookmarks result
+    switch -- $result {
+        added {set message "Reading position bookmarked"}
+        exists {set message "Reading position already bookmarked"}
+        full {set message "Bookmark limit reached (32)"}
+        removed {set message "Bookmark removed"}
+        missing {set message "No bookmark here"}
+        empty {set message "No retained transcript line"}
+    }
+    .transcriptFeedback configure -text $message
+}
+proc rebuildTranscriptBookmarkMenu {} {
+    global transcriptBookmarks discardedTranscriptLines
+    set total [retainedTranscriptLines]
+    set transcriptBookmarks [::agent::transcriptBookmarkPositions $transcriptBookmarks $discardedTranscriptLines $total]
+    set menu .transcriptActions.menu.bookmarks
+    $menu delete 0 end
+    if {![llength $transcriptBookmarks]} {
+        $menu add command -label "No retained bookmarks" -state disabled
+        return
+    }
+    foreach anchor $transcriptBookmarks {
+        set line [expr {$anchor - $discardedTranscriptLines}]
+        $menu add command -label "Line $line" -command [list gotoTranscriptBookmark $anchor]
+    }
+}
+proc gotoTranscriptBookmark {anchor} {
+    global transcriptBookmarks discardedTranscriptLines
+    set line [::agent::transcriptBookmarkLine $transcriptBookmarks $discardedTranscriptLines [retainedTranscriptLines] $anchor]
+    if {!$line} {
+        .transcriptFeedback configure -text "Bookmark no longer retained"
+        return
+    }
+    pauseTranscriptFollow
+    .log yview $line.0
+    .transcriptFeedback configure -text "Moved to bookmark: line $line"
+}
+proc clearTranscriptBookmarks {} {
+    set ::transcriptBookmarks {}
+    .transcriptFeedback configure -text "Bookmarks cleared"
 }
 proc clearTranscriptSelection {} {
     .log tag remove sel 1.0 end
@@ -437,7 +495,7 @@ proc saveTranscript {{scope all}} {
     .transcriptFeedback configure -text $success
 }
 proc clearTranscript {} {
-    global channel discardedTranscriptLines
+    global channel discardedTranscriptLines transcriptBookmarks
     if {$channel ne ""} return
     .log configure -state normal
     .log delete 1.0 end
@@ -445,12 +503,13 @@ proc clearTranscript {} {
     resetTranscriptSearch
     .transcriptFeedback configure -text ""
     set discardedTranscriptLines 0
+    set transcriptBookmarks {}
     .retention configure -text ""
     resetPendingTranscriptUpdates
 }
 # Retention only changes the visible transcript, not the current request.
 proc trimTranscriptBefore {cutoff} {
-    global discardedTranscriptLines
+    global discardedTranscriptLines transcriptBookmarks
     # The widget has an implicit final LF that is not retained user text.
     if {[.log compare $cutoff > end-1c]} {set cutoff end-1c}
     set removed [::agent::transcriptLineCount [.log get 1.0 $cutoff]]
@@ -464,6 +523,7 @@ proc trimTranscriptBefore {cutoff} {
     .log delete 1.0 $cutoff
     .log configure -state disabled
     incr discardedTranscriptLines $removed
+    set transcriptBookmarks [::agent::transcriptBookmarkPositions $transcriptBookmarks $discardedTranscriptLines [retainedTranscriptLines]]
     .retention configure -text [::agent::transcriptRetentionNotice $discardedTranscriptLines]
 }
 proc logText {s} {

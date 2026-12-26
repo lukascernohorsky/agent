@@ -447,6 +447,18 @@ only the parked prompt. The 1 MiB UTF-8 limit applies to parking/swapping.
 No draft is saved on disk, submitted, added to request history or exported
 with the transcript. It lasts only for this GUI session.
 
+In **Transcript actions**, **Bookmark reading position** records the top
+visible logical line (not a wrapped display line). **Go to bookmark** lists
+up to 32 retained positions, ordered by their current line numbers; an
+explicit jump pauses following new output. Remove the bookmark at the
+current reading position, or clear all bookmarks using the same menu.
+Bookmarks follow logical lines when older lines are discarded, and evicted
+positions disappear rather than pointing to different content. Clearing a
+transcript clears its bookmarks. These controls remain available with F8
+tool panels hidden. Bookmarks persist only in memory for the GUI session;
+they do not edit the transcript, change the draft, send requests or write
+files. Native graphical qualification of the new bookmark actions is pending.
+
 The next candidate uses libai #73 checkout
 `ef1003f05908500f8f2bd15454d1b3b1cac9945fc1125f0a04847630774de665`
 (tree `db46492fae1d8b0d429c3ab2d5ccdaef0846672f885198b5b06f81f765c2a05f`),
