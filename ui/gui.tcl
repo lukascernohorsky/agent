@@ -32,6 +32,10 @@ font create AgentTranscriptFont {*}[font actual [.log cget -font]]
 set transcriptBaseSize [font configure AgentTranscriptFont -size]
 .log configure -font AgentTranscriptFont
 .log tag configure searchMatch -background #f6db75 -foreground black
+.log tag configure allMatches -background #d1e6fa -foreground black
+# Keep the current match and native selection more prominent than the
+# optional snapshot of all matches.
+.log tag lower allMatches sel
 ttk::scrollbar .scroll -orient vertical -command scrollTranscript
 ttk::scrollbar .hscroll -orient horizontal -command [list .log xview]
 ttk::entry .prompt
@@ -46,11 +50,17 @@ ttk::button .search.next -text "Find next" -command findTranscript
 ttk::button .search.previous -text "Find previous" -command [list findTranscript previous]
 ttk::checkbutton .search.case -text "Match case" -variable matchTranscriptCase -command resetTranscriptSearch
 ttk::label .search.result -text ""
+ttk::button .search.all -text "Highlight matches" -command highlightTranscriptMatches
+ttk::button .search.clear -text "Clear marks" -command clearTranscriptMarks
+ttk::label .search.summary -text ""
 grid .search.query -row 0 -column 0 -columnspan 4 -sticky ew
 grid .search.previous -row 1 -column 0 -sticky w
 grid .search.next -row 1 -column 1 -sticky w
 grid .search.case -row 1 -column 2 -sticky w
 grid .search.result -row 1 -column 3 -sticky w
+grid .search.all -row 2 -column 0 -sticky w
+grid .search.clear -row 2 -column 1 -sticky w
+grid .search.summary -row 2 -column 2 -columnspan 2 -sticky w
 grid columnconfigure .search 3 -weight 1
 ttk::frame .export
 ttk::label .export.status -text ""
@@ -230,15 +240,44 @@ proc scrollFollowingTranscript {} {
 proc updateTranscriptFollow {} {
     scrollFollowingTranscript
 }
+# The optional all-match view describes a snapshot of the retained text.
+# It is independent of the current directional match and native selection.
+proc clearTranscriptMarks {} {
+    .log tag remove allMatches 1.0 end
+    .search.summary configure -text ""
+}
+proc highlightTranscriptMatches {} {
+    global matchTranscriptCase
+    clearTranscriptMarks
+    set query [.search.query get]
+    if {$query eq ""} return
+    if {[catch {
+        lassign [::agent::transcriptMatchRanges .log $query $matchTranscriptCase 500] ranges more
+    }]} {
+        .search.summary configure -text "Unable to enumerate matches"
+        return
+    }
+    foreach {first last} $ranges {
+        .log tag add allMatches $first $last
+    }
+    set n [expr {[llength $ranges] / 2}]
+    if {$more} {
+        .search.summary configure -text "First $n matches marked"
+    } else {
+        .search.summary configure -text "$n matches marked"
+    }
+}
 # Editing the query invalidates its old highlight and result immediately.
 proc resetTranscriptSearch {} {
     global lastTranscriptQuery
     set lastTranscriptQuery ""
+    clearTranscriptMarks
     .log tag remove searchMatch 1.0 end
     .search.result configure -text ""
 }
 proc transcriptQueryChanged {args} {
     global transcriptQuery lastTranscriptQuery
+    clearTranscriptMarks
     if {$transcriptQuery ne $lastTranscriptQuery} {resetTranscriptSearch}
 }
 proc focusTranscriptSearch {} {
@@ -326,6 +365,7 @@ proc trimTranscriptBefore {cutoff} {
     if {[.log compare $cutoff > end-1c]} {set cutoff end-1c}
     set removed [::agent::transcriptLineCount [.log get 1.0 $cutoff]]
     if {!$removed} return
+    clearTranscriptMarks
     set ranges [.log tag ranges searchMatch]
     if {[llength $ranges] == 2 && [.log compare [lindex $ranges 0] < $cutoff]} {
         resetTranscriptSearch
@@ -350,6 +390,7 @@ proc logText {s} {
         trimTranscriptBefore [.log index "1.0 + $drop lines"]
     }
     if {$s ne ""} {
+        clearTranscriptMarks
         .export.status configure -text ""
         # A previous miss may have become a match after new output arrives.
         if {[.search.result cget -text] eq "Not found"} {resetTranscriptSearch}

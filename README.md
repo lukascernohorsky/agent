@@ -289,6 +289,13 @@ query as a regular expression. Changing this option or editing a query clears it
 invalidates a previous miss, and retention clears a match if any of it was
 discarded. A wholly retained match stays highlighted. The matched text itself is
 checked before highlighting, including supplementary Unicode characters.
+**Highlight matches** marks up to the first 500 non-overlapping literal
+matches in the retained transcript using the current case option; its
+separate summary distinguishes a complete count from a truncated one.
+It leaves the current directional match, view, native selection and follow
+preference unchanged. **Clear marks** removes only these additional marks.
+Editing the query, changing case, or changing the retained transcript
+invalidates these snapshot marks; use **Highlight matches** again to refresh.
 From the transcript, prompt or search field, Ctrl+F (also Command+F on
 macOS) focuses and selects the search query; F3 and Shift+F3 find the next
 and previous match without sending the pending prompt. Search, navigation
@@ -373,3 +380,19 @@ synchronize Follow new output. Input and selection are unchanged.
 The new graphical case awaits qualification.
 
 The next candidate pins libai PR #67 exact qualified checkout `51383eb2156d4f161275271a47ee91b162a7ed8589254e03b696b68af2070a58` (Native Make #77 and C17 #183, 3/3 jobs). Four relocated packages and an independent CMake build-tree consumer passed. Downstream graphical qualification remains pending.
+
+The marked-matches candidate pins libai PR #69's exact qualified checkout
+`8e7c3ae76cc3e3838026d8d0b71f83946a8d3a9b2decb079da00654443fa45c8`,
+tree `0d2322cdbcc374194a50b485d3af133b5d8b240d0b36dc5cc18921c88b8cdf35`.
+The tested revision has the same source tree as PR #69 head
+`7138f973268b28129f9e2ff41da79404ce1078b662284eae165c13831e908650`.
+Native Make #79 and C17 #185 passed all three libai jobs on this tree.
+The embedded CMake packaging changes do not replace the standalone
+installed archive consumed by Agent. Downstream graphical qualification
+of the marked-matches candidate remains pending.
+
+Native Make #110 completed the marked-matches behavior checks but reported
+an exact-string mismatch in GUI case 59: its expected list had five spaces
+between two elements, whereas the actual Tcl list had one. All asserted
+values matched, including the 500/501 boundary. The canonical expected list
+preserves the original exact assertions; requalification is pending.

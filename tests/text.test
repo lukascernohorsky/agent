@@ -150,6 +150,56 @@ test text-search-match-end-ascii {Ordinary forward range remains exact} -body {
     list [::agent::transcriptMatchEnd matchIndexWidget 1 3 cat 1] \
         [::agent::transcriptMatchEnd matchIndexWidget 1 3 dog 1]
 } -result {4 {}}
+# Model only Tk's observable index and search rules, including a count
+# reported in Tcl string units and character-step indices for supplementary
+# text. Native graphical regressions independently exercise the real widget.
+proc matchRangeWidget {method args} {
+    global matchIndexText
+    switch -- $method {
+        index {
+            if {$args eq "end-1c"} {return [expr {[llength $matchIndexText]-1}]}
+            return [matchIndexWidget $method {*}$args]
+        }
+        get {return [matchIndexWidget $method {*}$args]}
+        compare {
+            lassign $args a op b
+            if {$a eq "1.0"} {set a 0}
+            if {$b eq "1.0"} {set b 0}
+            return [expr "$a $op $b"]
+        }
+        search {
+            upvar 1 [lindex $args [expr {[lsearch -exact $args -count]+1}]] count
+            lassign [lrange $args [expr {[lsearch -exact $args --]+1}] end] query start stop
+            if {$start eq "1.0"} {set start 0}
+            set nocase [expr {[lsearch -exact $args -nocase] >= 0}]
+            for {set a $start} {$a < $stop} {incr a} {
+                for {set b [expr {$a+1}]} {$b <= [llength $matchIndexText]} {incr b} {
+                    set text [matchIndexWidget get $a $b]
+                    if {$nocase ? [string equal -nocase $text $query] : [string equal $text $query]} {
+                        set count [string length $text]
+                        return $a
+                    }
+                    if {[string length $text] >= [string length $query]} break
+                }
+            }
+            return ""
+        }
+        default {error "Unexpected modeled widget method"}
+    }
+}
+test text-search-ranges {Non-overlapping literal supplementary matches and exact case} -body {
+    set matchIndexText [list K $emoji k $emoji Z "\n"]
+    list [::agent::transcriptMatchRanges matchRangeWidget "k$emoji" 0 2] \
+        [::agent::transcriptMatchRanges matchRangeWidget "k$emoji" 1 2] \
+        [::agent::transcriptMatchRanges matchRangeWidget "" 0 2]
+} -result {{{0 2 2 4} 0} {{2 4} 0} {{} 0}}
+test text-search-ranges-cap {Distinguish exact cap from an additional match} -body {
+    set matchIndexText {a a a "\n"}
+    list [::agent::transcriptMatchRanges matchRangeWidget a 1 3] \
+        [::agent::transcriptMatchRanges matchRangeWidget a 1 2] \
+        [::agent::transcriptMatchRanges matchRangeWidget aa 1 2] \
+        [::agent::transcriptMatchRanges matchRangeWidget "a\n" 1 2]
+} -result {{{0 1 1 2 2 3} 0} {{0 1 1 2} 1} {{0 2} 0} {{} 0}}
 # Terminal's existing pipeline uses the system encoding; qualify its
 # byte-budget verdict directly on hosts where it is already UTF-8.
 ::tcltest::testConstraint utf8locale [expr {[encoding system] eq "utf-8"}]

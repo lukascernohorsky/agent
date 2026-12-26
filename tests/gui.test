@@ -1205,5 +1205,81 @@ test agent-gui-57 {Native wheel and page movement pause follow but horizontal ge
     clearTranscript
 } -result {1 {0 1} 1 0 pending disabled {}}
 
+set emoji [encoding convertfrom utf-8 [binary format H* f09f9880]]
+test agent-gui-58 {Mark literal matches without moving the active match, view, selection or prompt} -setup {
+    clearTranscript
+    set oldFollow $followTranscript
+    set oldCase $matchTranscriptCase
+    set matchTranscriptCase 0
+    set followTranscript 1
+    set emoji [encoding convertfrom utf-8 [binary format H* f09f9880]]
+    logText "K$emoji k$emoji \[x\] \[X\]\n"
+    logText [string repeat "line\n" 100]
+    set transcriptQuery "k$emoji"
+    .search.next invoke
+    .log tag add sel 1.0 1.1
+    .prompt insert 0 pending
+    update idletasks
+} -body {
+    set before [.log index @0,0]
+    set current [.log tag ranges searchMatch]
+    .search.all invoke
+    set matches {}
+    foreach {first last} [.log tag ranges allMatches] {
+        lappend matches [.log get $first $last]
+    }
+    set snapshot [list [.search.summary cget -text] $matches $followTranscript \
+        [expr {[.log index @0,0] eq $before}] [expr {[.log tag ranges searchMatch] eq $current}] \
+        [.log tag ranges sel] [.prompt get]]
+    .search.clear invoke
+    set cleared [list [.log tag ranges allMatches] [.search.summary cget -text] \
+        [expr {[.log tag ranges searchMatch] eq $current}]]
+    set transcriptQuery {[x]}
+    .search.all invoke
+    set literal {}
+    foreach {first last} [.log tag ranges allMatches] {lappend literal [.log get $first $last]}
+    .search.case invoke
+    set invalidated [list [.log tag ranges allMatches] [.search.summary cget -text]]
+    .search.all invoke
+    list $snapshot $cleared $literal $invalidated [.search.summary cget -text] \
+        [.log get {*}[.log tag ranges allMatches]] [.log cget -state] $channel
+} -cleanup {
+    set followTranscript $oldFollow
+    set matchTranscriptCase $oldCase
+    set transcriptQuery ""
+    .prompt delete 0 end
+    clearTranscript
+} -result [list [list {2 matches marked} [list "K$emoji" "k$emoji"] 0 1 1 {1.0 1.1} pending] \
+    [list {} {} 1] [list {[x]} {[X]}] [list {} {}] {1 matches marked} {[x]} disabled {}]
+
+test agent-gui-59 {Mark snapshot cap is exact, adjacent matches count separately and appended output invalidates marks} -setup {
+    clearTranscript
+    set oldFollow $followTranscript
+    set followTranscript 1
+    set transcriptQuery x
+    logText [string repeat x 500]
+    update idletasks
+} -body {
+    set before [.log index @0,0]
+    .search.all invoke
+    set exact [list [.search.summary cget -text] [string length [.log get {*}[.log tag ranges allMatches]]] \
+        $followTranscript [expr {[.log index @0,0] eq $before}]]
+    logText x
+    set invalidated [list [.search.summary cget -text] [.log tag ranges allMatches]]
+    .search.all invoke
+    set truncated [list [.search.summary cget -text] [string length [.log get {*}[.log tag ranges allMatches]]]]
+    set transcriptQuery absent
+    .search.all invoke
+    set miss [list [.search.summary cget -text] [.log tag ranges allMatches]]
+    set transcriptQuery ""
+    .search.all invoke
+    list $exact $invalidated $truncated $miss [.search.summary cget -text] \
+        [.log tag ranges allMatches] $followTranscript [.log cget -state] $channel
+} -cleanup {
+    set followTranscript $oldFollow
+    set transcriptQuery ""
+    clearTranscript
+} -result [list {{500 matches marked} 500 1 1} {{} {}} {{First 500 matches marked} 500} {{0 matches marked} {}} {} {} 1 disabled {}]
+
 source [file join $root tests gui-test-finish.tcl]
 finishGuiTests
