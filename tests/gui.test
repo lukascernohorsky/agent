@@ -112,7 +112,7 @@ test agent-gui-11 {UTF-8 byte limit permits exactly one MiB of ordinary Unicode}
 } -result {1 {} {Prompt too large}}
 test agent-gui-12 {Native scrollbar is connected to transcript} -body {
     list [.log cget -yscrollcommand] [.scroll cget -command] [.scroll cget -orient]
-} -result {{.scroll set} {.log yview} vertical}
+} -result {{.scroll set} scrollTranscript vertical}
 test agent-gui-13 {Clear transcript preserves typed prompt and read-only state} -setup {
     logText "old conversation\n"
     .prompt insert 0 pending
@@ -1096,6 +1096,114 @@ test agent-gui-54 {Transcript keyboard oldest/latest synchronizes follow and pre
     .prompt delete 0 end
     clearTranscript
 } -result {{0 1} 1 1 {1.0 1.7} pending 1 disabled {}}
+
+test agent-gui-55 {Manual vertical scrollbar reading pauses following until Latest} -setup {
+    clearTranscript
+    set oldFollow $followTranscript
+    set followTranscript 1
+    logText [string repeat "earlier line\n" 300]
+    .prompt delete 0 end
+    .prompt insert 0 pending
+    update idletasks
+} -body {
+    # Invoke exactly the callback that Tk's scrollbar uses, not a direct
+    # yview operation, which is intentionally reserved for rendering.
+    {*}[.scroll cget -command] moveto 0
+    update idletasks
+    set before [.log index @0,0]
+    set paused [list $followTranscript [expr {[lindex [.log yview] 0] <= 0.001}]]
+    logText "later output\n"
+    update idletasks
+    set retained [expr {[.log index @0,0] eq $before}]
+    .nav.last invoke
+    update idletasks
+    list $paused $retained $followTranscript [expr {[lindex [.log yview] 1] >= 0.999}] \
+        [.prompt get] [.log cget -state] $channel
+} -cleanup {
+    set followTranscript $oldFollow
+    .prompt delete 0 end
+    clearTranscript
+} -result {{0 1} 1 1 1 pending disabled {}}
+
+test agent-gui-56 {A found match pauses follow while misses and empty queries do not} -setup {
+    clearTranscript
+    set oldFollow $followTranscript
+    set followTranscript 1
+    set transcriptQuery ""
+    logText "needle at the beginning\n"
+    logText [string repeat "later line\n" 300]
+    .prompt delete 0 end
+    .prompt insert 0 pending
+    .log tag add sel 1.0 1.6
+    update idletasks
+} -body {
+    set transcriptQuery missing
+    .search.next invoke
+    set miss [list $followTranscript [.search.result cget -text]]
+    set transcriptQuery ""
+    .search.next invoke
+    set empty $followTranscript
+    set transcriptQuery needle
+    .search.next invoke
+    update idletasks
+    set first [.log index @0,0]
+    set found [list $followTranscript [.search.result cget -text] [.log tag ranges searchMatch]]
+    logText "new output\n"
+    update idletasks
+    set retained [expr {[.log index @0,0] eq $first}]
+    .nav.last invoke
+    update idletasks
+    list $miss $empty $found $retained $followTranscript \
+        [expr {[lindex [.log yview] 1] >= 0.999}] [.log tag ranges sel] [.prompt get] $channel
+} -cleanup {
+    set followTranscript $oldFollow
+    set transcriptQuery ""
+    .prompt delete 0 end
+    clearTranscript
+} -result {{1 {Not found}} 1 {0 Found {1.0 1.6}} 1 1 1 {1.0 1.6} pending {}}
+
+test agent-gui-57 {Native wheel and page movement pause follow but horizontal gestures do not} -setup {
+    clearTranscript
+    set oldFollow $followTranscript
+    set oldWrap $wrapTranscript
+    set followTranscript 1
+    set wrapTranscript 0
+    updateTranscriptWrap
+    logText [string repeat "[string repeat x 250]\n" 300]
+    .prompt delete 0 end
+    .prompt insert 0 pending
+    focus -force .log
+    update
+} -body {
+    if {[focus] ne ".log"} {error "Transcript did not gain keyboard focus"}
+    if {[tk windowingsystem] eq "x11"} {
+        event generate .log <Shift-Button-5>
+    } else {
+        event generate .log <Shift-MouseWheel> -delta -120
+    }
+    update
+    set horizontal $followTranscript
+    if {[tk windowingsystem] eq "x11"} {
+        event generate .log <Button-4>
+    } else {
+        event generate .log <MouseWheel> -delta 120
+    }
+    update
+    set wheel [list $followTranscript [expr {[lindex [.log yview] 1] < 0.999}]]
+    .nav.last invoke
+    event generate .log <Control-KeyPress-Prior>
+    update
+    set horizontalPage $followTranscript
+    event generate .log <KeyPress-Prior>
+    update
+    list $horizontal $wheel $horizontalPage $followTranscript [.prompt get] [.log cget -state] $channel
+} -cleanup {
+    set followTranscript $oldFollow
+    set wrapTranscript $oldWrap
+    updateTranscriptWrap
+    .prompt delete 0 end
+    clearTranscript
+} -result {1 {0 1} 1 0 pending disabled {}}
 
 source [file join $root tests gui-test-finish.tcl]
 finishGuiTests
