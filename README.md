@@ -351,3 +351,12 @@ the status in row 1, now occupied by the explicit save-selection button.
 The updated regression checks the new button's row and column as well
 as the status row and all prior query/navigation positions. Native
 requalification is pending; C17 #211 passed.
+
+Native Make #106 qualified all 52 GUI cases on both GNU and BSD make
+after correcting the export layout assertion; C17 #212 passed.
+The transcript now additionally accepts Ctrl+A, Ctrl+C and Escape while
+it has focus (Command+A/C on macOS), without redefining editing shortcuts
+in the prompt or search field. The new keyboard regression awaits native
+graphical testing.
+
+The subsequent candidate pins libai PR #66 exact qualified checkout `7d2867359600396823eda798a68370ff313e9627c111028c82a600ac2f1b16f9` (Native Make #76 and C17 #182, 3/3 jobs). Four relocated libai package layouts with whitespace in the path passed public consumer, header, license and archive inventories. Downstream qualification uses a standard relocated prefix; downstream whitespace support is not implied.

@@ -434,5 +434,13 @@ foreach widget {.log .prompt .search.query} {
     bind $widget <F3> {findTranscript; break}
     bind $widget <Shift-F3> {findTranscript previous; break}
 }
+# Transcript-only shortcuts do not override the editable prompt or search.
+bind .log <Control-a> {selectTranscript; break}
+bind .log <Control-c> {copyTranscript selection; break}
+bind .log <Escape> {clearTranscriptSelection; break}
+if {[tk windowingsystem] eq "aqua"} {
+    bind .log <Command-a> {selectTranscript; break}
+    bind .log <Command-c> {copyTranscript selection; break}
+}
 wm protocol . WM_DELETE_WINDOW quit
 focus .prompt
