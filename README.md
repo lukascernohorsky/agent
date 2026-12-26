@@ -209,7 +209,7 @@ native integration and staged CLI/frontend installation. This verifies
 consumption of the installed public headers and actual static archive,
 not CMake as an Agent build dependency. The existing native workflow
 builds libai with native make. Native Make #102 passed 44/44 GUI tests in both Linux lanes. The new transcript accessibility candidate pins the qualified libai PR #63 test revision
-`c97213306477ce66a108d83f303ed61c16463fd096537f30af9ad85a90104735` (Native Make #73 and C17 #179, all three jobs passed). Local GNU/BSD make tests against a freshly relocated standard CMake installation passed: 39/39 text, 4/4 FreeBSD baseline model, 1/1 modeled GUI exit, native integration and staged CLI/frontend installation. Its 47 actual Tk scenarios still await hosted qualification.
+`c97213306477ce66a108d83f303ed61c16463fd096537f30af9ad85a90104735` (Native Make #73 and C17 #179, all three jobs passed). Local GNU/BSD make tests against a freshly relocated standard CMake installation passed: 39/39 text, 4/4 FreeBSD baseline model, 1/1 modeled GUI exit, native integration and staged CLI/frontend installation. Native Make #103 subsequently passed 47/47 actual Tk scenarios on both make implementations and C17 #209 passed.
 
 ## Development roadmap
 
@@ -340,3 +340,5 @@ Native Make #102 subsequently passed all 44 GUI cases on both GNU and BSD
 make using the exact pinned libai package; C17 #208 also passed. The new
 layout, shortcut and wrap-follow cases (45–47) are additional graphical
 regressions awaiting native GUI qualification, not part of that result.
+
+The transcript-copy candidate now pins libai PR #64 test revision `891158a354928ee8273209899b3c007b44c294f87cd0c1e2441dd72adddf17c8` (Native Make #74 and C17 #180, 3/3 jobs). Four relocated libai package layouts preserve the installed LICENSE byte-for-byte; the 50 current graphical Agent scenarios are a new native qualification batch.
