@@ -358,3 +358,5 @@ The transcript now additionally accepts Ctrl+A, Ctrl+C and Escape while
 it has focus (Command+A/C on macOS), without redefining editing shortcuts
 in the prompt or search field. The new keyboard regression awaits native
 graphical testing.
+
+The subsequent candidate pins libai PR #66 exact qualified checkout `7d2867359600396823eda798a68370ff313e9627c111028c82a600ac2f1b16f9` (Native Make #76 and C17 #182, 3/3 jobs). Four relocated libai package layouts with whitespace in the path passed public consumer, header, license and archive inventories. Downstream qualification uses a standard relocated prefix; downstream whitespace support is not implied.
