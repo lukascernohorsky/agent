@@ -117,3 +117,17 @@ Nabídka Draft nabízí zalomený náhled aktuálního nebo odloženého koncept
 pouze pro čtení. Náhled nic neodesílá, neukládá ani neprohazuje. Změna
 zobrazeného konceptu náhled zavře; změna druhého jej ponechá. Platí
 dosavadní limit 1 MiB UTF-8.
+
+
+### Přehled konverzace
+
+Nabídka **Transcript actions → Conversation outline...** zobrazuje
+nejvýše 100 nejnovějších uchovaných úseků dotazů a odpovědí v
+chronologickém pořadí. Filtr All/Prompt/Response, Refresh a Go (nebo
+dvojklik) umožní přejít na uchovaný řádek. Úseky vznikají ze skutečných
+událostí zobrazení, ne z textu připomínajícího značku role; místní
+nápověda ani stav nejsou úseky. Po odstranění starších řádků se přepočítá
+číslování; částečně zachovaný úsek vede na první dostupný řádek,
+zaniklý úsek nebo snímek před vymazáním přepisu je odmítnut. Přehled
+nekopíruje text přepisu a jeho používání neodesílá požadavek ani
+nemění koncept, výběr, statistiky nebo uložená data.

@@ -560,7 +560,6 @@ foreach {name launch} {gui wish terminal tclsh} {
         set outcomes
     } -result {1 1}
 }
-set failed $::tcltest::numTests(Failed)
 test agent-text-draft-preview {Draft view preserves literal Unicode and rejects oversize independently} -body {
     set current {literal [expr 1/0] č}
     set parked [list {parked č} 0 {} {}]
@@ -568,5 +567,26 @@ test agent-text-draft-preview {Draft view preserves literal Unicode and rejects 
         [::agent::draftPreview current {} $parked] [lindex [::agent::draftPreview current [string repeat x 1048577] {}] 0] \
         [catch {::agent::draftPreview bad {} {}}]
 } -result {{ready {Current draft} {literal [expr 1/0] č} 21} {ready {Parked draft} {parked č} 9} {empty {Current draft} {} 0} over 1}
+test agent-text-outline-model {Explicit roles, retention, filtering and stale navigation} -body {
+    set sections {{Prompt 1 1} {Response 2 4} {Prompt 6 6} {Response 7 11} {Prompt 12 13}}
+    set row {9 Response 2 4 2 4 0}
+    list [::agent::transcriptOutlineRetained $sections 2 11] \
+        [::agent::transcriptOutlineRows $sections 9 2 11 Response] \
+        [::agent::transcriptOutlineRows $sections 9 0 13 All 2] \
+        [::agent::transcriptOutlineRows $sections 9 13 0 All] \
+        [::agent::transcriptOutlineTarget $row $sections 9 0 13] \
+        [::agent::transcriptOutlineTarget $row $sections 9 2 11] \
+        [catch {::agent::transcriptOutlineTarget $row $sections 9 4 9}] \
+        [catch {::agent::transcriptOutlineTarget $row $sections 10 0 13}]
+} -result [list {{Response 2 4} {Prompt 6 6} {Response 7 11} {Prompt 12 13}} \
+    [list {{9 Response 2 4 1 2 1} {9 Response 7 11 5 9 0}} 2] \
+    [list {{9 Response 7 11 7 11 0} {9 Prompt 12 13 12 13 0}} 5] \
+    [list {} 0] {2 0} {1 1} 1 1]
+test agent-text-outline-cap {Newest 100 of 2000, chronological retained rows} -body {
+    set many {}; for {set i 1} {$i<=2000} {incr i} {lappend many [list Prompt $i $i]}
+    lassign [::agent::transcriptOutlineRows $many 7 0 2000 Prompt] items total
+    list [llength $items] $total [lindex $items 0] [lindex $items end]
+} -result {100 2000 {7 Prompt 1901 1901 1901 1901 0} {7 Prompt 2000 2000 2000 2000 0}}
+set failed $::tcltest::numTests(Failed)
 ::tcltest::cleanupTests
 exit [expr {$failed != 0}]

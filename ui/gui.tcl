@@ -19,6 +19,9 @@ set transcriptEpoch 0
 set transcriptLineSnapshot {}
 set transcriptLineInput {}
 set transcriptBookmarks {}
+set transcriptSections {}
+set transcriptOutlineRows {}
+set transcriptOutlineFilter All
 set completed 0
 set failedRequests 0
 set rejected 0
@@ -172,6 +175,7 @@ menu .transcriptActions.menu.bookmarks -tearoff 0 -postcommand rebuildTranscript
 .transcriptActions.menu add separator
 .transcriptActions.menu add command -label "Go to retained line..." -command openTranscriptLineChooser
 .transcriptActions.menu add command -label "Reading position" -command showTranscriptReadingPosition
+.transcriptActions.menu add command -label "Conversation outline..." -command openTranscriptOutline
 grid .transcriptFeedback -row 10 -column 0 -sticky ew
 grid .transcriptActions -row 10 -column 1 -sticky e
 grid rowconfigure . 0 -weight 1
@@ -289,6 +293,83 @@ proc applyTranscriptLineChooser {} {
     .transcriptFeedback configure -text "Moved to retained line $line"
     destroy .gotoTranscript
     return 1
+}
+proc closeTranscriptOutline {} {
+    set ::transcriptOutlineRows {}
+    if {[winfo exists .outline]} {destroy .outline}
+}
+proc refreshTranscriptOutline {} {
+    if {![winfo exists .outline]} {return}
+    lassign [::agent::transcriptOutlineRows $::transcriptSections $::transcriptEpoch \
+        $::discardedTranscriptLines [retainedTranscriptLines] $::transcriptOutlineFilter] ::transcriptOutlineRows total
+    .outline.rows delete 0 end
+    foreach row $::transcriptOutlineRows {
+        lassign $row epoch role start end first last partial
+        set label "$role: line $first"
+        if {$first != $last} {append label "–$last"}
+        if {$partial} {append label " (partly discarded)"}
+        .outline.rows insert end $label
+    }
+    if {!$total} {
+        .outline.status configure -text "No retained sections"
+    } else {
+        .outline.status configure -text "Showing [llength $::transcriptOutlineRows] of $total retained sections (newest, in order)"
+    }
+}
+proc applyTranscriptOutline {} {
+    if {![winfo exists .outline]} {return 0}
+    set sel [.outline.rows curselection]
+    if {$sel eq {}} {
+        .outline.status configure -text "Select an outline entry"
+        return 0
+    }
+    set row [lindex $::transcriptOutlineRows [lindex $sel 0]]
+    if {[catch {::agent::transcriptOutlineTarget $row $::transcriptSections $::transcriptEpoch \
+        $::discardedTranscriptLines [retainedTranscriptLines]} target]} {
+        .outline.status configure -text $target
+        return 0
+    }
+    lassign $target line partial
+    pauseTranscriptFollow
+    .log yview $line.0
+    set message "Moved to outline line $line"
+    if {$partial} {append message " (first retained line of partly discarded section)"}
+    .outline.status configure -text $message
+    .transcriptFeedback configure -text $message
+    return 1
+}
+proc openTranscriptOutline {} {
+    closeTranscriptOutline
+    set ::transcriptOutlineFilter All
+    toplevel .outline
+    wm title .outline "Conversation outline"
+    wm transient .outline .
+    wm protocol .outline WM_DELETE_WINDOW closeTranscriptOutline
+    ttk::label .outline.label -text "Show"
+    ttk::combobox .outline.filter -values {All Prompt Response} -state readonly \
+        -textvariable transcriptOutlineFilter
+    listbox .outline.rows -height 12 -width 42 -exportselection 0 -yscrollcommand [list .outline.scroll set]
+    ttk::scrollbar .outline.scroll -orient vertical -command [list .outline.rows yview]
+    ttk::label .outline.status -text "" -wraplength 360
+    ttk::button .outline.go -text Go -command applyTranscriptOutline
+    ttk::button .outline.refresh -text Refresh -command refreshTranscriptOutline
+    ttk::button .outline.close -text Close -command closeTranscriptOutline
+    grid .outline.label -row 0 -column 0 -sticky w
+    grid .outline.filter -row 0 -column 1 -columnspan 2 -sticky ew
+    grid .outline.rows -row 1 -column 0 -columnspan 3 -sticky nsew
+    grid .outline.scroll -row 1 -column 3 -sticky ns
+    grid .outline.status -row 2 -column 0 -columnspan 4 -sticky ew
+    grid .outline.go -row 3 -column 0 -sticky ew
+    grid .outline.refresh -row 3 -column 1 -sticky ew
+    grid .outline.close -row 3 -column 2 -sticky ew
+    grid rowconfigure .outline 1 -weight 1
+    grid columnconfigure .outline 1 -weight 1
+    bind .outline.filter <<ComboboxSelected>> {refreshTranscriptOutline}
+    bind .outline.rows <Double-Button-1> {applyTranscriptOutline; break}
+    bind .outline.rows <Return> {applyTranscriptOutline; break}
+    bind .outline <Escape> {closeTranscriptOutline; break}
+    refreshTranscriptOutline
+    focus .outline.rows
 }
 proc editTranscriptBookmark {action} {
     global transcriptBookmarks discardedTranscriptLines
@@ -571,6 +652,7 @@ proc clearTranscript {} {
     set discardedTranscriptLines 0
     incr ::transcriptEpoch
     set transcriptBookmarks {}
+    set ::transcriptSections {}
     .retention configure -text ""
     resetPendingTranscriptUpdates
 }
@@ -591,13 +673,23 @@ proc trimTranscriptBefore {cutoff} {
     .log configure -state disabled
     incr discardedTranscriptLines $removed
     set transcriptBookmarks [::agent::transcriptBookmarkPositions $transcriptBookmarks $discardedTranscriptLines [retainedTranscriptLines]]
+    set ::transcriptSections [::agent::transcriptOutlineRetained $::transcriptSections $discardedTranscriptLines [retainedTranscriptLines]]
     .retention configure -text [::agent::transcriptRetentionNotice $discardedTranscriptLines]
 }
-proc logText {s} {
+proc logText {s {role {}}} {
     global transcriptByteLimit
+    set sectionStart [lindex [split [.log index end-1c] .] 0]
     .log configure -state normal
     .log insert end $s
     .log configure -state disabled
+    # Only actual nonempty, terminated display events record a section.
+    if {$role in {Prompt Response} && $s ne "" && [string index $s end] eq "\n"} {
+        set sectionEnd [retainedTranscriptLines]
+        if {$sectionEnd >= $sectionStart} {
+            lappend ::transcriptSections [list $role [expr {$::discardedTranscriptLines+$sectionStart}] \
+                [expr {$::discardedTranscriptLines+$sectionEnd}]]
+        }
+    }
     # Bound retained text independently of the size of individual responses.
     if {[lindex [split [.log index end] .] 0] > 2000} {
         trimTranscriptBefore [.log index end-2000lines]
@@ -769,7 +861,7 @@ proc send {} {
     .send configure -state disabled
     .clear configure -state disabled
     .status configure -text Working
-    logText "You: $prompt\n"
+    logText "You: $prompt\n" Prompt
     fileevent $ch readable receive
 }
 proc receive {} {
@@ -797,7 +889,7 @@ proc finish {failed} {
         .status configure -text "Request failed"
     } else {
         incr completed
-        logText [::agent::withFinalNewline "Agent: $output"]
+        logText [::agent::withFinalNewline "Agent: $output"] Response
         .status configure -text Ready
     }
     set output ""

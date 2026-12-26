@@ -1958,5 +1958,88 @@ test agent-gui-83 {Preview remains usable with active request and collapsed tool
     .prompt delete 0 end; set showTranscriptTools 1; updateTranscriptTools
 } -result {pending 1 pending 0}
 
+test agent-gui-84 {Outline records explicit display roles and ignores literal role-like text} -setup {
+    clearTranscript; closeTranscriptOutline
+} -body {
+    logText "You: local fake\n"
+    logText "You: question\n" Prompt
+    logText "Agent: first\nYou: fake\nAgent: fake\n" Response
+    logText "local status\n"
+    .transcriptActions.menu invoke "Conversation outline..."
+    list $transcriptSections [.outline.rows get 0 end] [llength $transcriptOutlineRows]
+} -cleanup {
+    closeTranscriptOutline; clearTranscript
+} -result [list {{Prompt 2 2} {Response 3 5}} {{Prompt: line 2} {Response: line 3–5}} 2]
+test agent-gui-85 {Outline filter and local jump preserve text, selection, prompt and counters} -setup {
+    clearTranscript; closeTranscriptOutline
+    .prompt delete 0 end; .prompt insert 0 pending
+    logText "You: question\n" Prompt
+    logText [string repeat "response line\n" 80] Response
+    .log tag add sel 1.0 1.3
+    set before [.log get 1.0 end-1c]; set selection [.log tag ranges sel]
+    set oldCounts [list $completed $failedRequests $rejected]
+    set followTranscript 1
+    openTranscriptOutline
+} -body {
+    set transcriptOutlineFilter Response; refreshTranscriptOutline
+    .outline.rows selection set 0
+    set applied [applyTranscriptOutline]; update
+    list [llength $transcriptOutlineRows] $applied $followTranscript \
+        [expr {[.log dlineinfo 2.0] ne {}}] [expr {[.log get 1.0 end-1c] eq $before}] \
+        [expr {[.log tag ranges sel] eq $selection}] [.prompt get] \
+        [expr {[list $completed $failedRequests $rejected] eq $oldCounts}] $channel
+} -cleanup {
+    closeTranscriptOutline; .prompt delete 0 end; clearTranscript
+    set followTranscript 1; updateTranscriptFollow
+} -result {1 1 0 1 1 1 pending 1 {}}
+test agent-gui-86 {Partly retained section navigates at its surviving line; fully lost entry refuses} -setup {
+    clearTranscript; closeTranscriptOutline
+    logText "You: question\n" Prompt
+    logText "Agent: first\nsecond\nthird\nfourth\nfifth\n" Response
+    openTranscriptOutline
+    .outline.rows selection set 1
+} -body {
+    trimTranscriptBefore 4.0
+    set partial [applyTranscriptOutline]
+    set notice [.outline.status cget -text]
+    refreshTranscriptOutline
+    set rows [.outline.rows get 0 end]
+    .outline.rows selection set 0
+    trimTranscriptBefore end-1c
+    set followTranscript 1
+    set missing [applyTranscriptOutline]
+    list $partial $notice $rows $missing $followTranscript [.outline.status cget -text]
+} -cleanup {
+    closeTranscriptOutline; clearTranscript
+} -result [list 1 {Moved to outline line 1 (first retained line of partly discarded section)} {{Response: line 1–3 (partly discarded)}} 0 1 {Outline entry no longer retained; refresh}]
+test agent-gui-87 {Cleared transcript epoch cannot alias old outline; refresh recovers} -setup {
+    clearTranscript; closeTranscriptOutline
+    logText "old\n" Prompt
+    openTranscriptOutline; .outline.rows selection set 0
+} -body {
+    clearTranscript; logText "new\n" Prompt
+    set followTranscript 1
+    set stale [applyTranscriptOutline]
+    set before [list $stale $followTranscript [.outline.status cget -text]]
+    refreshTranscriptOutline; .outline.rows selection set 0
+    list $before [applyTranscriptOutline] $followTranscript [.log get 1.0 end-1c]
+} -cleanup {
+    closeTranscriptOutline; clearTranscript; set followTranscript 1; updateTranscriptFollow
+} -result [list {0 1 {Outline entry no longer retained; refresh}} 1 0 "new\n"]
+test agent-gui-88 {Outline remains available with compact tools; newest 100, empty filter and close} -setup {
+    clearTranscript; closeTranscriptOutline
+    for {set i 1} {$i<=101} {incr i} {logText "prompt$i\n" Prompt}
+    set showTranscriptTools 0; updateTranscriptTools
+} -body {
+    .transcriptActions.menu invoke "Conversation outline..."
+    set capped [list [.outline.rows size] [.outline.rows get 0] [.outline.rows get end]]
+    set transcriptOutlineFilter Response; refreshTranscriptOutline
+    set empty [list [.outline.rows size] [.outline.status cget -text] [applyTranscriptOutline]]
+    .outline.close invoke
+    list $capped $empty [winfo exists .outline] $showTranscriptTools
+} -cleanup {
+    closeTranscriptOutline; clearTranscript; set showTranscriptTools 1; updateTranscriptTools
+} -result [list {100 {Prompt: line 2} {Prompt: line 101}} {0 {No retained sections} 0} 0 0]
+
 source [file join $root tests gui-test-finish.tcl]
 finishGuiTests

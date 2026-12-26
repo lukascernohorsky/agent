@@ -600,3 +600,19 @@ and parked drafts. Previewing does not swap, send or save either draft;
 it closes if the displayed draft changes, while changes to the other
 draft leave the preview open. The existing 1 MiB UTF-8 limit bounds
 preview memory, without changing ordinary editing or send behavior.
+
+
+### Conversation outline (graphical transcript)
+
+**Transcript actions → Conversation outline...** shows up to the newest
+100 retained prompt/response display sections in chronological order.
+Filter All/Prompt/Response, Refresh and Go (or double-click) navigate
+retained logical lines. Entries derive from explicit display events,
+never text that merely resembles a role marker. Local help/status are
+not sections. Trimming earlier lines rebases intact entries; partially
+discarded sections go to their first retained line, fully discarded
+sections and snapshots from a cleared transcript are refused. No
+transcript text is copied into the outline; neither navigation nor
+filtering sends a request or changes the prompt, selection, counters or
+saved data. The coordinated candidate uses the exact libai #82
+qualified revision and tree.

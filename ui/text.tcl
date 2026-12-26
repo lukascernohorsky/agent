@@ -56,6 +56,37 @@ proc ::agent::transcriptRetentionNotice {discarded} {
     if {!$discarded} {return ""}
     return "Older lines discarded: $discarded"
 }
+# Explicit display sections are line metadata, never parsed response text.
+proc ::agent::transcriptOutlineRetained {sections discarded retained} {
+    if {!$retained} {return {}}
+    set keep {}
+    set last [expr {$discarded+$retained}]
+    foreach section $sections {
+        lassign $section role start end
+        if {$end > $discarded && $start <= $last} {lappend keep $section}
+    }
+    return $keep
+}
+proc ::agent::transcriptOutlineRows {sections epoch discarded retained filter {limit 100}} {
+    if {$filter ni {All Prompt Response}} {error "Unknown outline filter"}
+    set rows {}; set total 0
+    foreach section [lreverse [::agent::transcriptOutlineRetained $sections $discarded $retained]] {
+        lassign $section role start end
+        if {$filter ne "All" && $role ne $filter} continue
+        incr total
+        if {[llength $rows] >= $limit} continue
+        lappend rows [list $epoch $role $start $end [expr {max(1,$start-$discarded)}] \
+            [expr {min($retained,$end-$discarded)}] [expr {$start <= $discarded}]]
+    }
+    return [list [lreverse $rows] $total]
+}
+proc ::agent::transcriptOutlineTarget {row sections epoch discarded retained} {
+    lassign $row oldEpoch role start end
+    if {$oldEpoch != $epoch || [list $role $start $end] ni [::agent::transcriptOutlineRetained $sections $discarded $retained]} {
+        error "Outline entry no longer retained; refresh"
+    }
+    return [list [expr {max(1,$start-$discarded)}] [expr {$start <= $discarded}]]
+}
 # Bookmarks are session-local logical line positions. Discarded lines never
 # alias a later line, and only positions still in the retained text survive.
 proc ::agent::transcriptBookmarkPositions {marks discarded retained} {
