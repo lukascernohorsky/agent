@@ -9,7 +9,9 @@ Vyhledávání a ovládací prvky přepisu neodesílají připravený dotaz.
   exportu a velikosti písma. Skrývání vrací prostor textu zejména na
   malém displeji. Vstup dotazu, odeslání, vyhledávání, zalamování,
   informace o vyřazených řádcích a sledování nového výstupu zůstávají
-  k dispozici. Výběr, dotaz, značky vyhledávání a nastavení se nemažou.
+  k dispozici. Nabídka **Transcript actions** zachovává navigaci, výběr,
+  kopírování, místní uložení a informace i ve skrytém režimu. Stavová
+  informace zůstává viditelná. Výběr, dotaz, značky vyhledávání a nastavení se nemažou.
 - S fokusem v přepisu Ctrl+Plus nebo Ctrl+Equals zvětší text,
   Ctrl+Minus jej zmenší a Ctrl+0 vrátí výchozí velikost
   (na macOS lze použít Command). Klávesy fungují i při skrytém panelu.
