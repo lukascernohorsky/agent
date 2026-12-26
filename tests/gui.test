@@ -1045,5 +1045,31 @@ test agent-gui-52 {Empty selection does not open chooser; cancellation does not 
     clearTranscript
 } -result {{0 {No transcript selection}} 1 prior disabled}
 
+test agent-gui-53 {Transcript shortcuts select, copy and clear without affecting editable prompt} -setup {
+    clearTranscript
+    logText "Příliš žluťoučký\nsecond line"
+    .prompt delete 0 end
+    .prompt insert 0 pending
+    set before [.log get 1.0 end-1c]
+    focus -force .log
+    update
+} -body {
+    if {[focus] ne ".log"} {error "Transcript did not gain keyboard focus"}
+    event generate .log <Control-KeyPress-a>
+    update
+    set selected [selectedTranscriptText]
+    event generate .log <Control-KeyPress-c>
+    update
+    set copied [clipboard get -displayof .log]
+    set status [.export.status cget -text]
+    event generate .log <KeyPress-Escape>
+    update
+    list [expr {$selected eq $before}] [expr {$copied eq $before}]  $status [.log tag ranges sel] [.prompt get]  [expr {[.log get 1.0 end-1c] eq $before}] [.log cget -state] $channel
+} -cleanup {
+    clipboard clear -displayof .log
+    .prompt delete 0 end
+    clearTranscript
+} -result {1 1 {Selection copied} {} pending 1 disabled {}}
+
 source [file join $root tests gui-test-finish.tcl]
 finishGuiTests

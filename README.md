@@ -351,3 +351,10 @@ the status in row 1, now occupied by the explicit save-selection button.
 The updated regression checks the new button's row and column as well
 as the status row and all prior query/navigation positions. Native
 requalification is pending; C17 #211 passed.
+
+Native Make #106 qualified all 52 GUI cases on both GNU and BSD make
+after correcting the export layout assertion; C17 #212 passed.
+The transcript now additionally accepts Ctrl+A, Ctrl+C and Escape while
+it has focus (Command+A/C on macOS), without redefining editing shortcuts
+in the prompt or search field. The new keyboard regression awaits native
+graphical testing.
