@@ -464,6 +464,20 @@ UTF-8/LF, and creates a new file only, refusing existing paths. A failed
 export does not change request counts or session exit status. Nothing is
 automatically saved when exiting the terminal.
 
+For long retained output, `/transcript-page` displays the current numbered
+page (starting at the oldest retained line initially), and
+`/transcript-page LINE` starts a page at the specified retained line.
+`/transcript-prev` and `/transcript-next` move by up to 40 logical lines,
+and `/transcript-tail` displays the latest 40 lines. The page numbers match
+`/transcript-find` and refer only to the retained snapshot, not historical
+request or token numbers. Appending new output does not move a page's
+retained starting position. If retention removes that line, navigation
+reports the eviction and returns to the oldest retained line; clearing
+the transcript also resets the reading position. At either end, paging
+stays within the retained text. These commands do not call the provider,
+change the request counters or exit status, or write a file. Invalid page
+arguments are reported locally.
+
 The terminal transcript candidate now qualifies against the exact libai
 PR #74 test checkout
 `2d939956082c1f0141b3d8a3ebcec370861a8be3a5fe7200830fe36124c76baf`
@@ -473,4 +487,6 @@ including the actual relocated libcurl development paths and portable
 pkg-config argument decoder. Against the freshly relocated standard
 CMake libai package Agent's local GNU/BSD core/session, 46 text tests,
 five host-gate models, GUI-exit check and installed frontends passed.
-Hosted graphical and full Agent qualification remain pending.
+Native Make #116 subsequently passed 68/68 Tk scenarios in both Linux
+lanes; C17 #222 passed. The new terminal paging workflow has independent
+local Tcl coverage; new hosted qualification remains pending.

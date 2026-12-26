@@ -20,6 +20,7 @@ set failed 0
 set rejected 0
 set transcript {}
 set discarded 0
+set transcriptPageAnchor 0
 while {1} {
     puts -nonewline "> "
     flush stdout
@@ -27,6 +28,7 @@ while {1} {
     if {$prompt eq ""} continue
     if {$prompt eq "/help"} {
         puts "Local commands: /help, /status, /quit, /transcript, /transcript-info, /transcript-clear, /transcript-find LITERAL, /transcript-save PATH"
+        puts "Read a numbered transcript page (up to 40 lines): /transcript-page ?LINE?, /transcript-prev, /transcript-next, /transcript-tail"
         puts "Each ordinary prompt starts an independent request; this frontend does not keep conversation history."
         puts "The local transcript retains only successful displayed exchanges for this session; it is never sent with a request."
         continue
@@ -51,7 +53,35 @@ while {1} {
     if {$prompt eq "/transcript-clear"} {
         set transcript {}
         set discarded 0
+        set transcriptPageAnchor 0
         puts "Transcript cleared"
+        continue
+    }
+    if {[regexp {^/transcript-(page|prev|next|tail)([ \t]|$)} $prompt -> action]} {
+        set arg [string trim [string range $prompt [string length "/transcript-$action"] end] " \t"]
+        if {$action eq "page"} {
+            if {$arg ne ""} {set action jump}
+        } elseif {$arg ne ""} {
+            puts "Usage: /transcript-$action"
+            continue
+        }
+        if {[catch {
+            ::agent::terminalTranscriptPage $transcript $discarded $transcriptPageAnchor $action $arg
+        } result]} {
+            puts $result
+            continue
+        }
+        lassign $result transcriptPageAnchor total rows expired
+        if {$total == 0} {
+            puts "No retained transcript"
+            continue
+        }
+        if {$expired} {puts "Earlier page discarded; showing oldest retained lines"}
+        puts "Lines [lindex $rows 0 0]-[lindex $rows end 0] of $total"
+        foreach row $rows {
+            lassign $row number line
+            puts "$number: $line"
+        }
         continue
     }
     if {$prompt eq "/transcript-find" || [string first "/transcript-find " $prompt] == 0} {

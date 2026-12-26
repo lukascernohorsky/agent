@@ -55,3 +55,16 @@ V paměti zůstávají jen úspěšné zobrazené výměny s odstraněnými ří
 znaky, nejvýše 2000 logických řádků a 4 MiB UTF-8. Přepis se nikdy
 automaticky nezapisuje ani neposílá modelu; stávající soubor se
 nepřepisuje a lokální příkazy nemění statistiky požadavků.
+
+Delší text lze číst po stránkách nejvýše 40 logických řádků:
+`/transcript-page` ukáže aktuální stránku (napoprvé od nejstaršího
+uchovaného řádku), `/transcript-page ČÍSLO` začne od uvedeného řádku,
+`/transcript-prev` a `/transcript-next` přejdou na předchozí či další
+stránku a `/transcript-tail` ukáže posledních 40 řádků. Číslování
+odpovídá výsledkům `/transcript-find` v aktuálně uchovaném přepisu,
+nikoli číslům požadavků či tokenů. Přidání odpovědi nepřesune
+začátek čtené stránky; pokud uchovávání její první řádek vyřadí,
+terminál na to upozorní a zobrazí stránku od nejstaršího dostupného
+řádku. Vymazání přepisu resetuje pozici. Příkazy zůstávají místní:
+neodesílají požadavky, nemění výstupní stav ani statistiky a nic
+nezapisují na disk. Nesprávné argumenty nespouštějí požadavek.
