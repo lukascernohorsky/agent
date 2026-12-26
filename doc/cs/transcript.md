@@ -106,3 +106,9 @@ vymazání přepisu přechod odmítne; **Refresh** zachytí aktuální číslov�
 **Reading position** ukáže aktuální logický řádek a celkový počet.
 Příkazy pouze procházejí lokální zobrazení, nepřepisují vstup, záložky,
 výběr ani statistiky a nespouštějí požadavek.
+
+Editor dotazu průběžně zobrazuje skutečný počet bajtů UTF-8 a zbývající
+místo (nebo překročení) stávajícího limitu 1 MiB. Odložený koncept má
+samostatný počet bajtů, nezmenšuje limit aktuálního dotazu. Nejde o odhad
+tokenů. Text zůstává upravitelný a stávající kontroly odeslání a odložení
+se nemění.

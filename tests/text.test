@@ -25,6 +25,15 @@ test text-boundary {One MiB of ordinary Unicode text fits the byte budget} -body
 test text-combined {Count the combined ordinary Unicode response} -body {
     list [::agent::utf8Bytes "A$emoji\u010d"] [::agent::utf8Bytes "\u0000"]
 } -result {7 1}
+test composer-byte-budget {Prompt and parked draft use exact independent external bytes} -body {
+    list [::agent::composerByteBudget {} {}] \
+        [::agent::composerByteBudget "A$emoji\u010d" [list "\u00e9" 1 {} {}]] \
+        [::agent::composerByteBudget [string repeat $emoji 262144] {}] \
+        [::agent::composerByteBudget "[string repeat \u010d 524288]x" {}]
+} -result [list {Prompt: 0/1048576 UTF-8 bytes (1048576 left)} \
+    {Prompt: 7/1048576 UTF-8 bytes (1048569 left); parked: 2 bytes} \
+    {Prompt: 1048576/1048576 UTF-8 bytes (0 left)} \
+    {Prompt: 1048577/1048576 UTF-8 bytes (1 over)}]
 test text-transcript-export {Save literal Unicode and preserve newlines byte for byte} -setup {
     close [file tempfile exportPath]
 } -body {

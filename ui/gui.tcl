@@ -26,6 +26,8 @@ set wrapTranscript 1
 set followTranscript 1
 set pendingTranscriptUpdates 0
 set parkedPrompt {}
+set composerText {}
+set composerBudgetPending {}
 set lastTranscriptQuery ""
 set transcriptQuery ""
 set matchTranscriptCase 0
@@ -46,7 +48,7 @@ set transcriptBaseSize [font configure AgentTranscriptFont -size]
 ttk::scrollbar .scroll -orient vertical -command scrollTranscript
 ttk::scrollbar .hscroll -orient horizontal -command [list .log xview]
 ttk::frame .composer
-ttk::entry .prompt
+ttk::entry .prompt -textvariable composerText
 ttk::menubutton .draft -text Draft -menu .draft.menu
 menu .draft.menu -tearoff 0
 .draft.menu add command -label "Park current prompt" -command [list promptDraft park]
@@ -55,6 +57,7 @@ menu .draft.menu -tearoff 0
 .draft.menu add separator
 .draft.menu add command -label "Discard parked prompt" -command [list promptDraft discard]
 ttk::label .draftFeedback -text "No parked prompt"
+ttk::label .promptBudget -text ""
 ttk::button .send -text Send -command send
 ttk::button .clear -text "Clear transcript" -command clearTranscript
 ttk::label .status -text Ready
@@ -123,6 +126,7 @@ grid .prompt -in .composer -row 0 -column 0 -sticky ew
 grid .draft -in .composer -row 0 -column 1
 grid .send -in .composer -row 0 -column 2
 grid .draftFeedback -in .composer -row 1 -column 0 -columnspan 3 -sticky w
+grid .promptBudget -in .composer -row 2 -column 0 -columnspan 3 -sticky w
 grid columnconfigure .composer 0 -weight 1
 grid .status -row 3 -column 0 -sticky w
 grid .clear -row 3 -column 1 -sticky e
@@ -612,6 +616,19 @@ proc logText {s} {
 }
 # Explicit session-only prompt parking: never sends, saves to disk,
 # or silently replaces a pending draft. Preserve native cursor/selection.
+proc scheduleComposerBudget {args} {
+    global composerBudgetPending
+    if {$composerBudgetPending eq {}} {
+        set composerBudgetPending [after idle updateComposerBudget]
+    }
+}
+proc updateComposerBudget {} {
+    global composerBudgetPending parkedPrompt
+    set composerBudgetPending {}
+    if {[winfo exists .promptBudget] && [winfo exists .prompt]} {
+        .promptBudget configure -text [::agent::composerByteBudget [.prompt get] $parkedPrompt]
+    }
+}
 proc promptSnapshot {} {
     set first {}
     set last {}
@@ -640,7 +657,7 @@ proc promptDraft {action} {
                 .draftFeedback configure -text "Already parked; use Swap"
             } elseif {$text eq ""} {
                 .draftFeedback configure -text "No current prompt to park"
-            } elseif {[::agent::utf8Bytes $text] > 1048576} {
+            } elseif {[::agent::utf8Bytes $text] > [::agent::promptByteLimit]} {
                 .draftFeedback configure -text "Current prompt too large to park"
             } else {
                 set parkedPrompt $current
@@ -662,7 +679,7 @@ proc promptDraft {action} {
         swap {
             if {$parkedPrompt eq {} || $text eq ""} {
                 .draftFeedback configure -text "Swap needs both prompts"
-            } elseif {[::agent::utf8Bytes $text] > 1048576} {
+            } elseif {[::agent::utf8Bytes $text] > [::agent::promptByteLimit]} {
                 .draftFeedback configure -text "Current prompt too large to park"
             } else {
                 set previous $parkedPrompt
@@ -693,7 +710,7 @@ proc send {} {
         logText "[::agent::sessionCounts $completed $failedRequests $rejected]\n"
         return
     }
-    if {[::agent::utf8Bytes $prompt] > 1048576} {
+    if {[::agent::utf8Bytes $prompt] > [::agent::promptByteLimit]} {
         incr rejected
         .status configure -text "Prompt too large"
         return
@@ -754,6 +771,9 @@ proc quit {} {
     destroy .
 }
 trace add variable transcriptQuery write transcriptQueryChanged
+trace add variable composerText write scheduleComposerBudget
+trace add variable parkedPrompt write scheduleComposerBudget
+scheduleComposerBudget
 bind .prompt <Return> {send}
 bind .search.query <Return> {findTranscript; break}
 bind .search.query <Shift-Return> {findTranscript previous; break}
