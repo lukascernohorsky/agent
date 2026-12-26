@@ -342,3 +342,5 @@ layout, shortcut and wrap-follow cases (45–47) are additional graphical
 regressions awaiting native GUI qualification, not part of that result.
 
 The transcript-copy candidate now pins libai PR #64 test revision `891158a354928ee8273209899b3c007b44c294f87cd0c1e2441dd72adddf17c8` (Native Make #74 and C17 #180, 3/3 jobs). Four relocated libai package layouts preserve the installed LICENSE byte-for-byte; Native Make #104 passed 50/50 actual graphical cases on both GNU and BSD make; C17 #210 passed. The following explicit “Save selection...” action exports only the snapshot of selected visible text in UTF-8, never opens a chooser for an empty selection and does not change the transcript. Two new graphical tests await qualification.
+
+The next candidate pins libai PR #65 exact qualified checkout `50ba0b2a0248fedeb290654e79beb9be6bc26154af407c811de42f2d6b1fe464` (Native Make #75 and C17 #181, 3/3 jobs). The generated header inventory regression and all four relocated package layouts passed. Downstream graphical qualification remains pending.
