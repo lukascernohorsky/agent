@@ -521,3 +521,28 @@ and BSD Make builds of Agent against the physically relocated #76 package
 passed core/session, 53 text tests, five host-gate checks, one GUI-exit
 test and installed frontend checks. Native graphical qualification of
 bookmarks is pending.
+
+### Terminal transcript bookmarks
+
+Use `/transcript-bookmark LINE` for a numbered retained line, or omit
+LINE to bookmark the current page's first line (the oldest retained
+line before paging). `/transcript-bookmarks` lists up to 32 stable
+decimal bookmark IDs and current retained line numbers. Use
+`/transcript-bookmark-go ID` to open a 40-line page at that position,
+`/transcript-unbookmark ID` to remove it, or
+`/transcript-bookmarks-clear` to clear all marks without moving the page.
+IDs remain stable when earlier lines are discarded; marks disappear
+when their own line expires. Clearing the transcript removes them and
+never reuses their previous line IDs in the same terminal session.
+Malformed and expired bookmarks are reported locally. No bookmark
+command sends a request, changes request statistics, or writes data.
+
+This candidate consumes the exact qualified libai PR #77 test checkout
+`4ca86fe1ff761a7b9aa17921173a65a59a79de9748f183ab235ad983ba225789`
+(tree `e423661e1eea8800abbb1b484b4ae74b4feb89850d8439d523157dc411a1d721`).
+Native Make #87 and C17 #193 passed 3/3 including real independent Ninja
+Multi-Config Release and Debug receipt checks. Local GNU and BSD builds
+against its physically relocated CMake package passed core/session, all
+57 text tests, five host checks, one GUI-exit check, and the actual
+installed terminal bookmark commands. Native graphical qualification
+of the unchanged GUI for this candidate is pending.

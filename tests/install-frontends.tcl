@@ -45,8 +45,13 @@ try {
     puts $fd {puts -nonewline "reply:[read stdin]"}
     close $fd
     set fd ""
-    set output [exec -- [info nameofexecutable] $terminal [info nameofexecutable] $mock unused unused << "hello\n/transcript-page 2\n/status\n/quit\n"]
+    set output [exec -- [info nameofexecutable] $terminal [info nameofexecutable] $mock unused unused << "hello\n/transcript-page 2\n/transcript-bookmark\n/transcript-bookmarks\n/transcript-bookmark-go 2\n/transcript-unbookmark 2\n/transcript-bookmarks\n/status\n/quit\n"]
     if {[string first "Lines 2-2 of 2\n2: Agent: reply:hello" $output] < 0 ||
+        [string first {Bookmark 2 added at retained line 2} $output] < 0 ||
+        [string first {Bookmark 2: retained line 2} $output] < 0 ||
+        [regexp -all -- {Lines 2-2 of 2} $output] != 2 ||
+        [string first {Bookmark 2 removed} $output] < 0 ||
+        [string first {No transcript bookmarks} $output] < 0 ||
         [string first {Session: 1 completed, 0 failed, 0 rejected; exit status so far: 0} $output] < 0} {
         error "Installed terminal page differs"
     }
