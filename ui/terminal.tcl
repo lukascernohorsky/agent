@@ -18,18 +18,68 @@ set status 0
 set completed 0
 set failed 0
 set rejected 0
+set transcript {}
+set discarded 0
 while {1} {
     puts -nonewline "> "
     flush stdout
     if {[gets stdin prompt] < 0 || $prompt eq "/quit"} break
     if {$prompt eq ""} continue
     if {$prompt eq "/help"} {
-        puts "Local commands: /help, /status, /quit"
+        puts "Local commands: /help, /status, /quit, /transcript, /transcript-info, /transcript-clear, /transcript-find LITERAL, /transcript-save PATH"
         puts "Each ordinary prompt starts an independent request; this frontend does not keep conversation history."
+        puts "The local transcript retains only successful displayed exchanges for this session; it is never sent with a request."
         continue
     }
     if {$prompt eq "/status"} {
         puts "[::agent::sessionCounts $completed $failed $rejected]; exit status so far: $status"
+        continue
+    }
+    if {$prompt eq "/transcript"} {
+        if {$transcript eq ""} {
+            puts "No retained transcript"
+        } else {
+            puts -nonewline $transcript
+        }
+        continue
+    }
+    if {$prompt eq "/transcript-info"} {
+        puts [::agent::transcriptSummary $transcript]
+        puts "Older lines discarded: $discarded"
+        continue
+    }
+    if {$prompt eq "/transcript-clear"} {
+        set transcript {}
+        set discarded 0
+        puts "Transcript cleared"
+        continue
+    }
+    if {$prompt eq "/transcript-find" || [string first "/transcript-find " $prompt] == 0} {
+        set query [string range $prompt [string length "/transcript-find "] end]
+        if {$query eq ""} {
+            puts "Usage: /transcript-find LITERAL"
+        } else {
+            lassign [::agent::terminalTranscriptFind $transcript $query 100] rows more
+            if {$rows eq {}} {puts "No transcript matches"}
+            foreach row $rows {
+                lassign $row number line
+                puts "$number: $line"
+            }
+            if {$more} {puts "Only first 100 matching lines shown"}
+        }
+        continue
+    }
+    if {$prompt eq "/transcript-save" || [string first "/transcript-save " $prompt] == 0} {
+        set path [string range $prompt [string length "/transcript-save "] end]
+        if {$path eq ""} {
+            puts "Usage: /transcript-save PATH"
+        } elseif {$transcript eq ""} {
+            puts "No retained transcript"
+        } elseif {[catch {::agent::writeNewTranscript $path $transcript}]} {
+            puts stderr "Unable to save transcript to a new file"
+        } else {
+            puts "Transcript saved"
+        }
         continue
     }
     if {[::agent::utf8Bytes $prompt] > 1048576 || [string first "\u0000" $prompt] >= 0} {
@@ -44,7 +94,11 @@ while {1} {
         if {$status == 0} {set status 1}
     } else {
         incr completed
-        puts -nonewline [::agent::withFinalNewline [safeText $reply]]
+        set displayReply [::agent::withFinalNewline [safeText $reply]]
+        puts -nonewline $displayReply
+        append transcript "You: [safeText $prompt]\nAgent: $displayReply"
+        lassign [::agent::trimTerminalTranscript $transcript 2000 4194304] transcript removed
+        incr discarded $removed
     }
 }
 

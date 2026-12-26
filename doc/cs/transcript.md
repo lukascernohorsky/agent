@@ -43,3 +43,15 @@ okna, obnovit jej do prázdného vstupu nebo vyměnit dva rozepsané vstupy.
 Zachovává pozici kurzoru a výběr. Odložený vstup se nikdy automaticky
 neodesílá, neukládá na disk ani nepřepisuje rozpracovaný text. Discard zahodí
 jen odloženou zprávu. Limit je 1 MiB v UTF-8; zavřením okna koncept zaniká.
+
+
+### Lokální přepis v terminálu
+
+Tcl terminál nabízí `/transcript` (zobrazení), `/transcript-info`
+(statistiky), `/transcript-clear` (vymazání lokálního přepisu),
+`/transcript-find LITERAL` (max. 100 odpovídajících řádků) a
+`/transcript-save PATH` (výslovný export do nového souboru UTF-8/LF).
+V paměti zůstávají jen úspěšné zobrazené výměny s odstraněnými řídicími
+znaky, nejvýše 2000 logických řádků a 4 MiB UTF-8. Přepis se nikdy
+automaticky nezapisuje ani neposílá modelu; stávající soubor se
+nepřepisuje a lokální příkazy nemění statistiky požadavků.

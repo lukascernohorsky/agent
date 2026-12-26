@@ -452,3 +452,14 @@ The next candidate uses libai #73 checkout
 (tree `db46492fae1d8b0d429c3ab2d5ccdaef0846672f885198b5b06f81f765c2a05f`),
 including exact installed public-header inventory checks. Native graphical
 qualification of the draft actions is pending.
+
+
+The standalone Tcl terminal frontend now offers `/transcript`,
+`/transcript-info`, `/transcript-clear`, `/transcript-find LITERAL`, and
+`/transcript-save PATH`. The session retains only successful ordinary
+prompt/displayed-response exchanges (sanitized, at most 2000 logical
+lines and 4 MiB UTF-8). It never resends them to the model. Literal
+search reports up to 100 matching retained lines; export is explicit,
+UTF-8/LF, and creates a new file only, refusing existing paths. A failed
+export does not change request counts or session exit status. Nothing is
+automatically saved when exiting the terminal.
