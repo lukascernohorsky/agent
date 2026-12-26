@@ -289,6 +289,13 @@ query as a regular expression. Changing this option or editing a query clears it
 invalidates a previous miss, and retention clears a match if any of it was
 discarded. A wholly retained match stays highlighted. The matched text itself is
 checked before highlighting, including supplementary Unicode characters.
+**Highlight matches** marks up to the first 500 non-overlapping literal
+matches in the retained transcript using the current case option; its
+separate summary distinguishes a complete count from a truncated one.
+It leaves the current directional match, view, native selection and follow
+preference unchanged. **Clear marks** removes only these additional marks.
+Editing the query, changing case, or changing the retained transcript
+invalidates these snapshot marks; use **Highlight matches** again to refresh.
 From the transcript, prompt or search field, Ctrl+F (also Command+F on
 macOS) focuses and selects the search query; F3 and Shift+F3 find the next
 and previous match without sending the pending prompt. Search, navigation

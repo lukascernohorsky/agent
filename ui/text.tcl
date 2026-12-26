@@ -127,3 +127,32 @@ proc ::agent::transcriptMatchEnd {widget start count query matchCase} {
     }
     return ""
 }
+
+# Enumerate a bounded, non-overlapping literal snapshot using the widget's
+# native search and the existing Unicode-safe endpoint verification. Never
+# wrap or count the implicit final newline. Look for one additional match
+# to distinguish "exactly limit" from a truncated snapshot.
+proc ::agent::transcriptMatchRanges {widget query matchCase limit} {
+    if {$query eq ""} {return [list {} 0]}
+    if {![string is integer -strict $limit] || $limit < 1} {
+        error "Invalid transcript mark limit"
+    }
+    set options {-forwards -exact}
+    if {!$matchCase} {lappend options -nocase}
+    set ranges {}
+    set start 1.0
+    set stop [$widget index end-1c]
+    while {[$widget compare $start < $stop]} {
+        set match [$widget search {*}$options -count count -- $query $start $stop]
+        if {$match eq ""} break
+        set end [::agent::transcriptMatchEnd $widget $match $count $query $matchCase]
+        if {$end eq "" || ![$widget compare $match >= $start] || ![$widget compare $end > $match]} {
+            error "Could not verify transcript match range"
+        }
+        if {[$widget compare $end > $stop]} break
+        if {[llength $ranges] / 2 == $limit} {return [list $ranges 1]}
+        lappend ranges $match $end
+        set start $end
+    }
+    return [list $ranges 0]
+}
