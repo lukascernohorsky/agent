@@ -3,6 +3,7 @@ package require tcltest 2
 namespace import ::tcltest::test
 set root [file dirname [file dirname [file normalize [info script]]]]
 source [file join $root ci freebsd-baseline.tcl]
+::agent::ci::checkNativeHost
 test freebsd-release-minimum {Accept minimum and newer release patch levels} -body {
     lmap version {15.2-RELEASE 15.2-RELEASE-p0 15.2-RELEASE-p12 15.3-RELEASE 16.0-RELEASE-p2} {
         ::agent::ci::isFreeBSDRelease $version
@@ -32,6 +33,37 @@ test freebsd-release-pair {Require independently eligible kernel and userland} -
     }
     set results
 } -result {0 0 1 1 1 1}
+test freebsd-test-entry-points {Reject a modeled failed host gate before running direct tests} -body {
+    set work [file join [::tcltest::temporaryDirectory] agent-host-gate-[pid]]
+    if {[file exists $work]} {error "Use a fresh modeled fixture"}
+    file mkdir $work
+    set original [pwd]
+    try {
+        foreach name {Makefile ci tests} {
+            file copy -- [file join $root $name] $work
+        }
+        set fd [open [file join $work ci freebsd-baseline.tcl] a]
+        puts $fd {proc ::agent::ci::checkNativeHost {} {error MODEL_HOST_REJECTED}}
+        close $fd
+        cd $work
+        set maker make
+        if {[info exists ::env(AGENT_TEST_MAKE)]} {set maker $::env(AGENT_TEST_MAKE)}
+        set outcomes {}
+        foreach target {check integration check-token-toggle} {
+            lappend outcomes [expr {
+                [catch {exec $maker -j2 $target TCLSH=[info nameofexecutable] 2>@1} output] &&
+                [string match {*MODEL_HOST_REJECTED*} $output] && ![file exists build]}]
+        }
+        foreach script {tests/text.test tests/gui.test tests/gui-exit.test tests/install-frontends.tcl tests/freebsd-baseline.test tests/interactive-status.tcl tests/generation-options.tcl tests/token-toggle.tcl tests/loopback.tcl tests/ollama-generation.tcl tests/llama-generation.tcl} {
+            lappend outcomes [expr {[catch {exec [info nameofexecutable] $script 2>@1} output] &&
+                [string match {*MODEL_HOST_REJECTED*} $output]}]
+        }
+        set outcomes
+    } finally {
+        cd $original
+        file delete -force -- $work
+    }
+} -result {1 1 1 1 1 1 1 1 1 1 1 1 1 1}
 set failed $::tcltest::numTests(Failed)
 ::tcltest::cleanupTests
 exit [expr {$failed != 0}]

@@ -15,6 +15,7 @@ build/agent: src/main.c src/agent.c src/agent.h src/session.h src/context_displa
 	$(CC) $(CPPFLAGS) $(TOKEN_USAGE_CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -I"$(LIBAI_INCLUDE)" src/agent.c src/main.c $(LIBAI_ARCHIVE) $(LDFLAGS) `$(PKG_CONFIG) --libs libcurl` -o $@
 
 check:
+	$(TCLSH) ci/check-native-host.tcl
 	mkdir -p build
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -Isrc tests/core.c src/agent.c -o build/core
 	./build/core
@@ -38,7 +39,9 @@ clean:
 force-agent-build:
 
 TCLSH ?= tclsh
-integration: all check
+integration:
+	$(TCLSH) ci/check-native-host.tcl
+	$(MAKE) all check
 	$(TCLSH) tests/interactive-status.tcl ./build/agent
 	$(TCLSH) "$(LIBAI_FIXTURE)" $(TCLSH) tests/loopback.tcl ./build/agent
 	$(TCLSH) tests/generation-options.tcl ./build/agent "$(LIBAI_FIXTURE)"
@@ -46,6 +49,7 @@ integration: all check
 
 # Verify both configuration transitions without removing build artifacts.
 check-token-toggle:
+	$(TCLSH) ci/check-native-host.tcl
 	$(MAKE) all TOKEN_USAGE_CPPFLAGS=
 	$(TCLSH) tests/token-toggle.tcl ./build/agent off
 	$(MAKE) all TOKEN_USAGE_CPPFLAGS=-DAGENT_ENABLE_TOKEN_USAGE

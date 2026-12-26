@@ -1,4 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
+source [file join [file dirname [file dirname [file normalize [info script]]]] ci freebsd-baseline.tcl]
+::agent::ci::checkNativeHost
 # Explicitly run with the local libai fixture supporting /llama-options.
 set exe [lindex $argv 0]
 unset -nocomplain ::env(AGENT_OLLAMA_NUM_CTX) ::env(AGENT_OLLAMA_NUM_PREDICT)

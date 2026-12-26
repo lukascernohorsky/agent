@@ -1,4 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
+source [file join [file dirname [file dirname [file normalize [info script]]]] ci freebsd-baseline.tcl]
+::agent::ci::checkNativeHost
 package require tcltest 2
 namespace import ::tcltest::test
 set dir [file dirname [file normalize [info script]]]

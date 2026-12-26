@@ -138,7 +138,8 @@ required for these tests.
 
 **FreeBSD test baseline:** native FreeBSD qualification must use
 FreeBSD 15.2-RELEASE or a newer release; patch-level updates are permitted.
-The portable CI script checks and records the running kernel
+The portable CI script and supported direct Make/Tcl test entry points
+check and record the running kernel
 (`freebsd-version -r`) and userland (`freebsd-version -u`) before any tests on
 a FreeBSD host. Both must meet the release baseline; older, STABLE,
 CURRENT and prerelease builds are rejected, with no older-release fallback. Agent's current hosted
@@ -272,7 +273,10 @@ transcript contents or search highlight. Manual vertical scrollbar movement,
 mouse-wheel scrolling, Page Up/Down and a successful transcript search also
 pause follow mode, so subsequent output does not interrupt the earlier
 text being read. Horizontal scrolling, empty queries and missing matches
-do not pause it. Choose **Latest** or re-enable **Follow new output** to
+do not pause it. The always-visible **Latest** button counts nonempty
+transcript append updates while follow is paused (not requests, tokens or
+unread lines). This includes local status text; retention is independent.
+Choose **Latest** or re-enable **Follow new output** to
 return to the newest output.
 The visible transcript is retained up to approximately 2,000 logical lines
 and 4 MiB of UTF-8 text. The oldest whole lines are discarded as needed,
@@ -424,3 +428,12 @@ The persistent transcript actions candidate pins libai PR #71 qualified
 checkout `85fc618d4e5b161cfb3615c3ab4a463ff5a3df5fa31ba30bcef8106cf741554a`,
 tree `486925864111aaad6f8e96f4918ccef3db2bb543732dfca20643b5f81e9a5e8a`.
 Native Make #81 and C17 #187 passed all three libai jobs.
+
+The paused-output indicator candidate pins libai PR #72 qualified checkout
+`de8b44ff8ae9f7e29a4c89052101d8d178e8ecd3c3f1a6379fbda0cf0c9dd5b6`,
+tree `27a5e82328b2d489d0e687779d3f47eaae002433cf28ac7144c324b1102684c5`.
+Native Make #82 and C17 #188 passed all three libai jobs, including
+the direct test-entry-point and runtime CTest host-gate failure models.
+Agent applies its own native host gate for direct test entry points.
+A rejecting policy in a disposable copy verifies that direct Make/Tcl
+test commands stop before test work; this is not native FreeBSD qualification.

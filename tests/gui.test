@@ -1,4 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
+source [file join [file dirname [file dirname [file normalize [info script]]]] ci freebsd-baseline.tcl]
+::agent::ci::checkNativeHost
 package require Tk 8.6 9
 package require tcltest 2
 namespace import ::tcltest::test
@@ -1454,6 +1456,98 @@ test agent-gui-63 {Compact actions report copy errors and resume latest without 
     .prompt delete 0 end
     clearTranscript
 } -result [list {1 {Unable to copy transcript}} {1 1 1 0 {1.0 1.8}} {} pending 1 disabled {}]
+
+
+test agent-gui-64 {Latest count tracks paused nonempty append updates without moving reading position} -setup {
+    clearTranscript
+    set oldTools $showTranscriptTools
+    set oldFollow $followTranscript
+    set followTranscript 1
+    set showTranscriptTools 1
+    updateTranscriptTools
+    logText [string repeat "ordinary line\n" 300]
+    .prompt insert 0 pending
+    .log tag add sel 1.0 1.8
+    update
+    uplevel #0 [linsert [.scroll cget -command] end moveto 0.0]
+    update
+    set top [.log index @0,0]
+    set before [.log get 1.0 end-1c]
+} -body {
+    logText "Příliš žluťoučký\n"
+    logText ""
+    logText "latest"
+    update
+    set appended [list $pendingTranscriptUpdates [.latest cget -text] \
+        [expr {[.log index @0,0] eq $top}] $followTranscript \
+        [expr {[.log get 1.0 end-1c] eq "${before}Příliš žluťoučký\nlatest"}] \
+        [.log tag ranges sel] [.prompt get]]
+    .search.query delete 0 end
+    .search.query insert 0 ordinary
+    .search.next invoke
+    .search.query delete 0 end
+    .search.query insert 0 absent
+    .search.next invoke
+    .fontbar.larger invoke
+    .fontbar.reset invoke
+    .tools invoke
+    update
+    set compact [list $pendingTranscriptUpdates [.latest cget -text] \
+        [winfo ismapped .latest] [winfo ismapped .nav] $followTranscript]
+    .latest invoke
+    update
+    list $appended $compact $pendingTranscriptUpdates [.latest cget -text] \
+        $followTranscript [expr {[lindex [.log yview] 1] >= 0.999}] \
+        [.prompt get] [.log tag ranges sel] [.log cget -state] $channel
+} -cleanup {
+    set showTranscriptTools $oldTools
+    set followTranscript $oldFollow
+    updateTranscriptTools
+    .prompt delete 0 end
+    .search.query delete 0 end
+    .fontbar.reset invoke
+    clearTranscript
+} -result [list [list 2 {Latest (2 updates)} 1 0 1 {1.0 1.8} pending] \
+    [list 2 {Latest (2 updates)} 1 0 0] 0 Latest 1 1 pending {1.0 1.8} disabled {}]
+
+test agent-gui-65 {Resume and clear reset update count without changing retention or request counters} -setup {
+    clearTranscript
+    set oldFollow $followTranscript
+    set oldLimit $transcriptByteLimit
+    set oldCounters [list $completed $failedRequests $rejected]
+    set followTranscript 1
+    updateTranscriptFollow
+    logText "first\n"
+} -body {
+    set following [list $pendingTranscriptUpdates [.latest cget -text]]
+    .follow invoke
+    set transcriptByteLimit 20
+    logText "second ordinary line\n"
+    logText "third ordinary line\n"
+    update
+    set paused [list $pendingTranscriptUpdates [expr {$discardedTranscriptLines > 0}] $followTranscript]
+    set retentionBefore $discardedTranscriptLines
+    .follow invoke
+    set resumed [list $pendingTranscriptUpdates [.latest cget -text] \
+        [expr {$discardedTranscriptLines == $retentionBefore}] $followTranscript]
+    .follow invoke
+    logText "fourth\n"
+    set channel fixture-busy
+    clearTranscript
+    set busy [list $pendingTranscriptUpdates [.latest cget -text]]
+    set channel ""
+    clearTranscript
+    list $following $paused $resumed $busy \
+        $pendingTranscriptUpdates [.latest cget -text] $discardedTranscriptLines \
+        $followTranscript [expr {[list $completed $failedRequests $rejected] eq $oldCounters}] \
+        [.log get 1.0 end-1c]
+} -cleanup {
+    set channel ""
+    set transcriptByteLimit $oldLimit
+    set followTranscript $oldFollow
+    updateTranscriptFollow
+    clearTranscript
+} -result [list {0 Latest} {2 1 0} {0 Latest 1 1} {1 {Latest (1 update)}} 0 Latest 0 0 1 {}]
 
 source [file join $root tests gui-test-finish.tcl]
 finishGuiTests

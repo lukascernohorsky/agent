@@ -16,7 +16,10 @@ Vyhledávání a ovládací prvky přepisu neodesílají připravený dotaz.
   Ctrl+Minus jej zmenší a Ctrl+0 vrátí výchozí velikost
   (na macOS lze použít Command). Klávesy fungují i při skrytém panelu.
 - **Follow new output** sleduje nejnovější výstup. Ruční svislé posouvání
-  nebo nalezená shoda sledování pozastaví; **Latest** nebo opětovné
+  nebo nalezená shoda sledování pozastaví. Trvale viditelné tlačítko
+  **Latest** počítá neprázdné přírůstky přepisu během pozastavení (nikoli
+  požadavky, tokeny ani nepřečtené řádky); zahrnuje i místní stavové zprávy.
+  Uchovávání textu je nezávislé. **Latest** nebo opětovné
   zapnutí sledování vrátí nejnovější výstup. Skrytí a zobrazení panelů
   nemění nastavení sledování. Pozice v pozastaveném přepisu se zachová,
   pokud to rozsah viditelného textu dovolí.

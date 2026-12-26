@@ -1,4 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
+source [file join [file dirname [file dirname [file normalize [info script]]]] ci freebsd-baseline.tcl]
+::agent::ci::checkNativeHost
 set exe [lindex $argv 0]
 set base $::env(IDE_TEST_ENDPOINT)
 set reply [exec -keepnewline -- $exe ollama $base/api/chat abc << hi]
