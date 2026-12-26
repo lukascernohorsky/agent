@@ -1631,5 +1631,86 @@ test agent-gui-68 {Empty and oversized drafts rejected; local commands and trans
     clearTranscript
 } -result [list {{} {No current prompt to park}} {1 {} {Current prompt too large to park}} {1 draft {Current prompt too large to park}} draft {} current 1 {}]
 
+test agent-gui-69 {Reading bookmarks preserve transcript, selection and draft while pausing follow on jump} -setup {
+    clearTranscript
+    .prompt delete 0 end
+    .prompt insert 0 draft
+    for {set i 1} {$i <= 100} {incr i} {logText "Line $i\n"}
+    navigateTranscript oldest
+    .log yview 12.0
+    update idletasks
+    set first [currentTranscriptBookmarkLine]
+    .log tag add sel 2.0 2.end
+    set snapshot [.log get 1.0 end-1c]
+    set selected [.log tag ranges sel]
+    set counters [list $completed $failedRequests $rejected $pendingTranscriptUpdates]
+} -body {
+    .transcriptActions.menu invoke "Bookmark reading position"
+    .transcriptActions.menu invoke "Bookmark reading position"
+    set dedup [llength $transcriptBookmarks]
+    .log yview 45.0
+    update idletasks
+    .transcriptActions.menu invoke "Bookmark reading position"
+    rebuildTranscriptBookmarkMenu
+    set followTranscript 1
+    .transcriptActions.menu.bookmarks invoke "Line $first"
+    update idletasks
+    list $dedup [llength $transcriptBookmarks] $followTranscript \
+        [expr {[.log dlineinfo $first.0] ne {}}] [expr {[.log get 1.0 end-1c] eq $snapshot}] \
+        [expr {[.log tag ranges sel] eq $selected}] [.prompt get] \
+        [expr {[list $completed $failedRequests $rejected $pendingTranscriptUpdates] eq $counters}]
+} -cleanup {
+    clearTranscript
+    .prompt delete 0 end
+} -result {1 2 0 1 1 1 draft 1}
+
+test agent-gui-70 {Retention prunes evicted bookmarks and revalidates stale menu commands} -setup {
+    clearTranscript
+    for {set i 1} {$i <= 100} {incr i} {logText "Line $i\n"}
+    navigateTranscript oldest
+    .log yview 5.0
+    update idletasks
+    .transcriptActions.menu invoke "Bookmark reading position"
+    set stale [lindex $transcriptBookmarks 0]
+    .log yview 40.0
+    update idletasks
+    .transcriptActions.menu invoke "Bookmark reading position"
+    set survivor [lindex $transcriptBookmarks end]
+    set trimLine [expr {$stale + 2}]
+    trimTranscriptBefore $trimLine.0
+} -body {
+    set expected [expr {$survivor - $discardedTranscriptLines}]
+    set prior [.log yview]
+    gotoTranscriptBookmark $stale
+    set refused [list [expr {[.log yview] eq $prior}] [.transcriptFeedback cget -text]]
+    rebuildTranscriptBookmarkMenu
+    .transcriptActions.menu.bookmarks invoke "Line $expected"
+    update idletasks
+    set survived [list [expr {$transcriptBookmarks eq [list $survivor]}] [expr {[.log dlineinfo $expected.0] ne {}}]]
+    clearTranscript
+    list $refused $survived $transcriptBookmarks
+} -cleanup {clearTranscript} -result {{1 {Bookmark no longer retained}} {1 1} {}}
+
+test agent-gui-71 {Bookmarks remain reachable when optional transcript panels are hidden} -setup {
+    clearTranscript
+    logText "First\nSecond\n"
+    navigateTranscript oldest
+    update idletasks
+    set showTranscriptTools 0
+    updateTranscriptTools
+} -body {
+    .transcriptActions.menu invoke "Bookmark reading position"
+    set existing [llength $transcriptBookmarks]
+    .transcriptActions.menu invoke "Remove bookmark here"
+    set removed [llength $transcriptBookmarks]
+    .transcriptActions.menu invoke "Bookmark reading position"
+    .transcriptActions.menu invoke "Clear bookmarks"
+    list [winfo ismapped .transcriptActions] $existing $removed $transcriptBookmarks
+} -cleanup {
+    set showTranscriptTools 1
+    updateTranscriptTools
+    clearTranscript
+} -result {1 1 0 {}}
+
 source [file join $root tests gui-test-finish.tcl]
 finishGuiTests

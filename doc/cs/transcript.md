@@ -44,6 +44,18 @@ Zachovává pozici kurzoru a výběr. Odložený vstup se nikdy automaticky
 neodesílá, neukládá na disk ani nepřepisuje rozpracovaný text. Discard zahodí
 jen odloženou zprávu. Limit je 1 MiB v UTF-8; zavřením okna koncept zaniká.
 
+### Záložky v grafickém přepisu
+
+V nabídce **Transcript actions** uloží **Bookmark reading position** horní
+viditelný logický řádek (nikoli zalomený řádek zobrazení). **Go to bookmark**
+nabídne až 32 zachovaných pozic podle aktuálních čísel řádků; přechod na
+záložku pozastaví automatické sledování nového výstupu. Záložku lze odebrat
+na nynější pozici nebo vymazat všechny. Vyřazení starších řádků pozice
+přečísluje, vyřazené záložky nezamění za jiný obsah. Vymazání přepisu
+vymaže jeho záložky. Nabídka je dostupná i se skrytými panely F8.
+Jde výhradně o paměť této relace: žádné ukládání na disk, změny přepisu,
+konceptu ani síťové požadavky. Nativní grafické ověření nových akcí čeká.
+
 
 ### Lokální přepis v terminálu
 

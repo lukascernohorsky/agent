@@ -405,6 +405,29 @@ test terminal-transcript-sanitized {Replay stores only sanitized successful resp
         [expr {[string first "Session: 1 completed, 1 failed, 0 rejected" $out] >= 0}]
 } -result {1 1 1 1 1}
 
+test transcript-bookmark-retained {Logical anchors rebase after retention and reject stale identities} -body {
+    set marks {}
+    lassign [::agent::transcriptBookmarkEdit $marks 0 100 5 add] marks added
+    lassign [::agent::transcriptBookmarkEdit $marks 0 100 5 add] marks duplicate
+    lassign [::agent::transcriptBookmarkEdit $marks 0 100 25 add] marks second
+    set trimmed [::agent::transcriptBookmarkPositions $marks 10 90]
+    list $marks $added $duplicate $second $trimmed \
+        [::agent::transcriptBookmarkLine $trimmed 10 90 5] \
+        [::agent::transcriptBookmarkLine $trimmed 10 90 25] \
+        [::agent::transcriptBookmarkEdit $trimmed 10 90 15 remove]
+} -result {{5 25} added exists added 25 0 15 {{} removed}}
+test transcript-bookmark-limit {Empty and out-of-range positions do not bookmark implicit lines; cap and remove} -body {
+    set marks {}
+    for {set line 1} {$line <= 32} {incr line} {
+        lassign [::agent::transcriptBookmarkEdit $marks 50 100 $line add] marks result
+        if {$result ne "added"} {error "Unexpected bookmark result: $result"}
+    }
+    list [llength $marks] [lindex [::agent::transcriptBookmarkEdit $marks 50 100 33 add] 1] \
+        [lindex [::agent::transcriptBookmarkEdit {} 0 0 0 add] 1] \
+        [lindex [::agent::transcriptBookmarkEdit {} 0 2 3 add] 1] \
+        [lindex [::agent::transcriptBookmarkEdit $marks 50 100 40 remove] 1] \
+        [llength [lindex [::agent::transcriptBookmarkEdit $marks 50 100 1 remove] 0]]
+} -result {32 full empty empty missing 31}
 ::tcltest::removeFile terminal-mock.tcl
 # Use tclsh deliberately: --help and malformed arguments need no Tk display.
 foreach {name launch} {gui wish terminal tclsh} {
