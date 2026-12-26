@@ -31,10 +31,11 @@ foreach {name launch} {terminal tclsh gui wish} {
 # provider or executable. Only local commands are sent.
 set terminal [file join $installed terminal.tcl]
 set absent [file join $prefix share agent "missing-agent-[pid]"]
-set output [exec -- [info nameofexecutable] $terminal $absent ollama unused unused << "/help\n/transcript-page\n/transcript-tail\n/status\n/quit\n"]
+set output [exec -- [info nameofexecutable] $terminal $absent ollama unused unused << "/help\n/transcript-page\n/transcript-tail\n/transcript-find-context\n/status\n/quit\n"]
 if {[string first {Local commands: /help, /status, /quit} $output] < 0 ||
     [string first {/transcript-prev, /transcript-next, /transcript-tail} $output] < 0 ||
     [regexp -all -- {No retained transcript} $output] != 2 ||
+    [string first {Usage: /transcript-find-context LITERAL} $output] < 0 ||
     [string first {Session: 0 completed, 0 failed, 0 rejected; exit status so far: 0} $output] < 0} {
     error "Installed terminal local commands differ"
 }
@@ -45,10 +46,11 @@ try {
     puts $fd {puts -nonewline "reply:[read stdin]"}
     close $fd
     set fd ""
-    set output [exec -- [info nameofexecutable] $terminal [info nameofexecutable] $mock unused unused << "hello\n/transcript-page 2\n/transcript-bookmark\n/transcript-bookmarks\n/transcript-bookmark-go 2\n/transcript-unbookmark 2\n/transcript-bookmarks\n/status\n/quit\n"]
+    set output [exec -- [info nameofexecutable] $terminal [info nameofexecutable] $mock unused unused << "hello\n/transcript-page 2\n/transcript-bookmark\n/transcript-bookmarks\n/transcript-find-context reply:hello\n/transcript-bookmark-go 2\n/transcript-unbookmark 2\n/transcript-bookmarks\n/status\n/quit\n"]
     if {[string first "Lines 2-2 of 2\n2: Agent: reply:hello" $output] < 0 ||
         [string first {Bookmark 2 added at retained line 2} $output] < 0 ||
         [string first {Bookmark 2: retained line 2} $output] < 0 ||
+        [string first "1:   You: hello\n2: * Agent: reply:hello" $output] < 0 ||
         [regexp -all -- {Lines 2-2 of 2} $output] != 2 ||
         [string first {Bookmark 2 removed} $output] < 0 ||
         [string first {No transcript bookmarks} $output] < 0 ||
