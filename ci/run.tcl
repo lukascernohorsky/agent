@@ -24,9 +24,11 @@ proc run {args} {
         return -options $options $message
     }
 }
-run $make check
+run $make TCLSH=[info nameofexecutable] check
 run [info nameofexecutable] tests/text.test
+set ::env(AGENT_TEST_MAKE) $make
 run [info nameofexecutable] tests/freebsd-baseline.test
+unset ::env(AGENT_TEST_MAKE)
 run [info nameofexecutable] tests/gui-exit.test
 if {[auto_execok xvfb-run] ne {}} {
     run xvfb-run -a [info nameofexecutable] tests/gui.test

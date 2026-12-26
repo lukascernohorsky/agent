@@ -9,4 +9,5 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - run: command -v tclsh || (sudo apt-get update && sudo apt-get install -y tcl)
       - run: make check

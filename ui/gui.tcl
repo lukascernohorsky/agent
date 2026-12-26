@@ -20,6 +20,7 @@ set failedRequests 0
 set rejected 0
 set wrapTranscript 1
 set followTranscript 1
+set pendingTranscriptUpdates 0
 set lastTranscriptQuery ""
 set transcriptQuery ""
 set matchTranscriptCase 0
@@ -45,6 +46,9 @@ ttk::button .clear -text "Clear transcript" -command clearTranscript
 ttk::label .status -text Ready
 ttk::checkbutton .wrap -text "Wrap transcript" -variable wrapTranscript -command updateTranscriptWrap
 ttk::checkbutton .follow -text "Follow new output" -variable followTranscript -command updateTranscriptFollow
+ttk::frame .reading
+# Fixed width avoids reflowing the reading viewport when the count changes.
+ttk::button .latest -text Latest -width 23 -command [list navigateTranscript latest]
 ttk::frame .search
 ttk::entry .search.query -textvariable transcriptQuery
 ttk::button .search.next -text "Find next" -command findTranscript
@@ -104,8 +108,11 @@ grid .prompt -row 2 -column 0 -sticky ew
 grid .send -row 2 -column 1
 grid .status -row 3 -column 0 -sticky w
 grid .clear -row 3 -column 1 -sticky e
-grid .wrap -row 4 -column 0 -sticky w
-grid .follow -row 4 -column 1 -sticky e
+grid .reading -row 4 -column 0 -columnspan 2 -sticky ew
+grid .wrap -in .reading -row 0 -column 0 -sticky w
+grid .follow -in .reading -row 0 -column 1 -sticky e
+grid .latest -in .reading -row 0 -column 2 -sticky e
+grid columnconfigure .reading 0 -weight 1
 grid .search -row 5 -column 0 -columnspan 2 -sticky ew
 grid .export -row 6 -column 0 -columnspan 2 -sticky ew
 grid .retention -row 7 -column 0 -sticky w
@@ -280,11 +287,26 @@ proc updateTranscriptWrap {} {
         if {[winfo exists .log]} {scrollFollowingTranscript}
     }
 }
+# Count display updates, not unread requests, tokens or lines. Retention
+# can discard text independently, and empty appends do not count.
+proc updatePendingTranscriptUpdates {} {
+    global pendingTranscriptUpdates
+    if {$pendingTranscriptUpdates > 0} {
+        .latest configure -text "Latest ($pendingTranscriptUpdates [expr {$pendingTranscriptUpdates == 1 ? {update} : {updates}}])"
+    } else {
+        .latest configure -text Latest
+    }
+}
+proc resetPendingTranscriptUpdates {} {
+    set ::pendingTranscriptUpdates 0
+    updatePendingTranscriptUpdates
+}
 # Tk text line heights are calculated asynchronously; yview can otherwise
 # use stale pixel fractions even after update idletasks (Tk TIP 438).
 proc scrollFollowingTranscript {} {
     global followTranscript
     if {!$followTranscript} return
+    resetPendingTranscriptUpdates
     if {[package vcompare [package provide Tk] 8.6.5] >= 0} {
         .log sync
     }
@@ -410,6 +432,7 @@ proc clearTranscript {} {
     .transcriptFeedback configure -text ""
     set discardedTranscriptLines 0
     .retention configure -text ""
+    resetPendingTranscriptUpdates
 }
 # Retention only changes the visible transcript, not the current request.
 proc trimTranscriptBefore {cutoff} {
@@ -443,6 +466,10 @@ proc logText {s} {
         trimTranscriptBefore [.log index "1.0 + $drop lines"]
     }
     if {$s ne ""} {
+        if {!$::followTranscript} {
+            incr ::pendingTranscriptUpdates
+            updatePendingTranscriptUpdates
+        }
         clearTranscriptMarks
         .transcriptFeedback configure -text ""
         # A previous miss may have become a match after new output arrives.

@@ -1,4 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
+source [file join [file dirname [file dirname [file normalize [info script]]]] ci freebsd-baseline.tcl]
+::agent::ci::checkNativeHost
 if {$argc != 2 || [lindex $argv 1] ni {on off}} {error "usage: token-toggle.tcl PATH_TO_AGENT on|off"}
 lassign $argv exe mode
 set exe [file normalize $exe]
