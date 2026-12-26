@@ -94,3 +94,13 @@ Vyřazení starších řádků pouze přečísluje zachované záložky; vyřaze
 pozice se odstraní. Vymazání přepisu smaže záložky a jejich dřívější
 identifikátory se v téže relaci znovu nepoužijí. Žádný z těchto příkazů
 neodesílá požadavek, nemění statistiky ani nezapisuje na disk.
+
+### Přechod na uchovaný řádek grafického přepisu
+
+**Transcript actions → Go to retained line...** zachytí číslování
+uchovaných řádků při otevření okna. Přidání odpovědi a vyřazení starších
+řádků nepřesměruje zvolený řádek na jiný obsah. Vyřazený řádek nebo
+vymazání přepisu přechod odmítne; **Refresh** zachytí aktuální číslování.
+**Reading position** ukáže aktuální logický řádek a celkový počet.
+Příkazy pouze procházejí lokální zobrazení, nepřepisují vstup, záložky,
+výběr ani statistiky a nespouštějí požadavek.
