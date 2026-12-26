@@ -350,3 +350,16 @@ proc ::agent::transcriptSnapshotLine {line snapshot current} {
     }
     return [expr {$anchor - $currentDiscarded}]
 }
+
+# Read-only session draft view with the same byte limit as the composer.
+proc ::agent::draftPreview {scope current parked} {
+    switch -- $scope {
+        current {set title "Current draft"; set text $current}
+        parked {set title "Parked draft"; set text [lindex $parked 0]}
+        default {error "Unknown draft preview scope"}
+    }
+    if {$text eq {}} {return [list empty $title {} 0]}
+    set bytes [::agent::utf8Bytes $text]
+    if {$bytes > [::agent::promptByteLimit]} {return [list over $title {} $bytes]}
+    return [list ready $title $text $bytes]
+}

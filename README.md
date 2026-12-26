@@ -594,3 +594,9 @@ package tests. Both local GNU/BSD Agent lanes passed core/session,
 62 text cases, five host checks, one GUI-exit case and actual installed
 frontends with the relocated new package. Four new graphical cases
 await actual hosted Tk qualification.
+
+The Draft menu also offers read-only, word-wrapped views of the current
+and parked drafts. Previewing does not swap, send or save either draft;
+it closes if the displayed draft changes, while changes to the other
+draft leave the preview open. The existing 1 MiB UTF-8 limit bounds
+preview memory, without changing ordinary editing or send behavior.

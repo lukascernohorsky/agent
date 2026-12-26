@@ -561,5 +561,12 @@ foreach {name launch} {gui wish terminal tclsh} {
     } -result {1 1}
 }
 set failed $::tcltest::numTests(Failed)
+test agent-text-draft-preview {Draft view preserves literal Unicode and rejects oversize independently} -body {
+    set current {literal [expr 1/0] č}
+    set parked [list {parked č} 0 {} {}]
+    list [::agent::draftPreview current $current $parked] [::agent::draftPreview parked $current $parked] \
+        [::agent::draftPreview current {} $parked] [lindex [::agent::draftPreview current [string repeat x 1048577] {}] 0] \
+        [catch {::agent::draftPreview bad {} {}}]
+} -result {{ready {Current draft} {literal [expr 1/0] č} 21} {ready {Parked draft} {parked č} 9} {empty {Current draft} {} 0} over 1}
 ::tcltest::cleanupTests
 exit [expr {$failed != 0}]

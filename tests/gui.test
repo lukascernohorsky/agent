@@ -1903,5 +1903,60 @@ test agent-gui-79 {Composer feedback remains visible with collapsed tools and no
     set showTranscriptTools 1
     updateTranscriptTools
 } -result {1 {Prompt: 5/1048576 UTF-8 bytes (1048571 left)} 1}
+test agent-gui-80 {Current and parked previews are literal read-only snapshots and do not send} -setup {
+    .prompt delete 0 end; .prompt insert 0 {literal [expr 1/0] č}
+    set parkedPrompt [list {parked č} 0 {} {}]
+} -body {
+    openDraftPreview current
+    set first [list [.draftPreview.body get 1.0 end-1c] [.draftPreview.body cget -state] [.draftPreview.body cget -wrap]]
+    openDraftPreview parked
+    list $first [.draftPreview.body get 1.0 end-1c] [.prompt get] $channel
+} -cleanup {
+    closeDraftPreview; set parkedPrompt {}; .prompt delete 0 end
+} -result {{{literal [expr 1/0] č} disabled word} {parked č} {literal [expr 1/0] č} {}}
+
+test agent-gui-81 {Only changes to previewed draft invalidate its viewer} -setup {
+    .prompt delete 0 end; .prompt insert 0 current
+    set parkedPrompt [list parked 0 {} {}]
+} -body {
+    openDraftPreview parked
+    .prompt insert end changed
+    set kept [winfo exists .draftPreview]
+    promptDraft discard
+    set closed [winfo exists .draftPreview]
+    openDraftPreview current
+    set parkedPrompt [list newparked 0 {} {}]
+    set keptCurrent [winfo exists .draftPreview]
+    .prompt insert end x
+    list $kept $closed $keptCurrent [winfo exists .draftPreview]
+} -cleanup {
+    closeDraftPreview; set parkedPrompt {}; .prompt delete 0 end
+} -result {1 0 1 0}
+
+test agent-gui-82 {Empty and oversized previews reject without altering drafts} -setup {
+    .prompt delete 0 end; set parkedPrompt {}
+} -body {
+    set empty [openDraftPreview parked]
+    .prompt insert 0 [string repeat x 1048577]
+    set over [openDraftPreview current]
+    list $empty $over [winfo exists .draftPreview] [string length [.prompt get]] [.draftFeedback cget -text]
+} -cleanup {
+    closeDraftPreview; .prompt delete 0 end; set parkedPrompt {}
+} -result {0 0 0 1048577 {Current draft exceeds preview limit (1048577 UTF-8 bytes)}}
+
+test agent-gui-83 {Preview remains usable with active request and collapsed tools} -setup {
+    .prompt delete 0 end; .prompt insert 0 pending
+    set channel [file tempfile tmp]
+    set prior $channel; set showTranscriptTools 0; updateTranscriptTools
+} -body {
+    openDraftPreview current
+    set text [.draftPreview.body get 1.0 end-1c]
+    .draftPreview.close invoke
+    list $text [expr {$channel eq $prior}] [.prompt get] [winfo exists .draftPreview]
+} -cleanup {
+    closeDraftPreview; close $channel; set channel {}; file delete -- $tmp
+    .prompt delete 0 end; set showTranscriptTools 1; updateTranscriptTools
+} -result {pending 1 pending 0}
+
 source [file join $root tests gui-test-finish.tcl]
 finishGuiTests

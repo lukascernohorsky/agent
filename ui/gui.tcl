@@ -26,6 +26,7 @@ set wrapTranscript 1
 set followTranscript 1
 set pendingTranscriptUpdates 0
 set parkedPrompt {}
+set draftPreviewScope {}
 set composerText {}
 set composerBudgetPending {}
 set lastTranscriptQuery ""
@@ -56,6 +57,9 @@ menu .draft.menu -tearoff 0
 .draft.menu add command -label "Swap parked and current" -command [list promptDraft swap]
 .draft.menu add separator
 .draft.menu add command -label "Discard parked prompt" -command [list promptDraft discard]
+.draft.menu add separator
+.draft.menu add command -label "Preview current draft..." -command [list openDraftPreview current]
+.draft.menu add command -label "Preview parked draft..." -command [list openDraftPreview parked]
 ttk::label .draftFeedback -text "No parked prompt"
 ttk::label .promptBudget -text ""
 ttk::button .send -text Send -command send
@@ -629,6 +633,44 @@ proc updateComposerBudget {} {
         .promptBudget configure -text [::agent::composerByteBudget [.prompt get] $parkedPrompt]
     }
 }
+proc closeDraftPreview {} {
+    global draftPreviewScope
+    set draftPreviewScope {}
+    if {[winfo exists .draftPreview]} {destroy .draftPreview}
+}
+proc invalidateDraftPreview {scope args} {
+    global draftPreviewScope
+    if {$scope eq $draftPreviewScope} {closeDraftPreview}
+}
+proc openDraftPreview {scope} {
+    global parkedPrompt draftPreviewScope
+    lassign [::agent::draftPreview $scope [.prompt get] $parkedPrompt] state title text bytes
+    if {$state ne "ready"} {
+        closeDraftPreview
+        .draftFeedback configure -text [expr {$state eq "empty" ? "$title is empty" : "$title exceeds preview limit ($bytes UTF-8 bytes)"}]
+        return 0
+    }
+    closeDraftPreview
+    toplevel .draftPreview
+    wm title .draftPreview "$title ($bytes UTF-8 bytes)"
+    wm transient .draftPreview .
+    wm protocol .draftPreview WM_DELETE_WINDOW closeDraftPreview
+    text .draftPreview.body -wrap word -width 70 -height 18 -yscrollcommand [list .draftPreview.scroll set]
+    ttk::scrollbar .draftPreview.scroll -orient vertical -command [list .draftPreview.body yview]
+    ttk::button .draftPreview.close -text Close -command closeDraftPreview
+    .draftPreview.body insert 1.0 $text
+    .draftPreview.body configure -state disabled
+    grid .draftPreview.body -row 0 -column 0 -sticky nsew
+    grid .draftPreview.scroll -row 0 -column 1 -sticky ns
+    grid .draftPreview.close -row 1 -column 0 -columnspan 2 -sticky e
+    grid rowconfigure .draftPreview 0 -weight 1
+    grid columnconfigure .draftPreview 0 -weight 1
+    bind .draftPreview <Escape> {closeDraftPreview; break}
+    set draftPreviewScope $scope
+    focus .draftPreview.body
+    return 1
+}
+
 proc promptSnapshot {} {
     set first {}
     set last {}
@@ -773,6 +815,8 @@ proc quit {} {
 trace add variable transcriptQuery write transcriptQueryChanged
 trace add variable composerText write scheduleComposerBudget
 trace add variable parkedPrompt write scheduleComposerBudget
+trace add variable composerText write [list invalidateDraftPreview current]
+trace add variable parkedPrompt write [list invalidateDraftPreview parked]
 scheduleComposerBudget
 bind .prompt <Return> {send}
 bind .search.query <Return> {findTranscript; break}

@@ -112,3 +112,8 @@ místo (nebo překročení) stávajícího limitu 1 MiB. Odložený koncept má
 samostatný počet bajtů, nezmenšuje limit aktuálního dotazu. Nejde o odhad
 tokenů. Text zůstává upravitelný a stávající kontroly odeslání a odložení
 se nemění.
+
+Nabídka Draft nabízí zalomený náhled aktuálního nebo odloženého konceptu
+pouze pro čtení. Náhled nic neodesílá, neukládá ani neprohazuje. Změna
+zobrazeného konceptu náhled zavře; změna druhého jej ponechá. Platí
+dosavadní limit 1 MiB UTF-8.
