@@ -1071,5 +1071,31 @@ test agent-gui-53 {Transcript shortcuts select, copy and clear without affecting
     clearTranscript
 } -result {1 1 {Selection copied} {} pending 1 disabled {}}
 
+test agent-gui-54 {Transcript keyboard oldest/latest synchronizes follow and preserves input and selection} -setup {
+    clearTranscript
+    set oldFollow $followTranscript
+    set followTranscript 1
+    logText [string repeat "visible line\n" 120]
+    .log tag add sel 1.0 1.7
+    .prompt delete 0 end
+    .prompt insert 0 pending
+    set before [.log get 1.0 end-1c]
+    focus -force .log
+    update
+} -body {
+    if {[focus] ne ".log"} {error "Transcript did not gain keyboard focus"}
+    event generate .log <Control-KeyPress-Home>
+    update
+    set oldest [list $followTranscript [expr {[lindex [.log yview] 0] <= 0.001}]]
+    event generate .log <Control-KeyPress-End>
+    update
+    list $oldest $followTranscript [expr {[lindex [.log yview] 1] >= 0.999}] \
+        [.log tag ranges sel] [.prompt get] [expr {[.log get 1.0 end-1c] eq $before}] [.log cget -state] $channel
+} -cleanup {
+    set followTranscript $oldFollow
+    .prompt delete 0 end
+    clearTranscript
+} -result {{0 1} 1 1 {1.0 1.7} pending 1 disabled {}}
+
 source [file join $root tests gui-test-finish.tcl]
 finishGuiTests
