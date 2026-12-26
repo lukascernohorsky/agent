@@ -284,3 +284,19 @@ proc ::agent::transcriptMatchRanges {widget query matchCase limit} {
     }
     return [list $ranges 0]
 }
+
+# A modeless GUI chooser uses the numbering captured when it opened.
+# Append/retention can rebase an intact logical line, but clear creates
+# a new epoch so a stale line cannot silently name unrelated text.
+proc ::agent::transcriptSnapshotLine {line snapshot current} {
+    lassign $snapshot epoch discarded total
+    lassign $current currentEpoch currentDiscarded currentTotal
+    if {$epoch != $currentEpoch} {error "Transcript was cleared; refresh the line list"}
+    if {!$total} {error "No retained transcript; refresh the line list"}
+    set relative [::agent::terminalTranscriptLine $total $line]
+    set anchor [expr {$discarded + $relative}]
+    if {$anchor <= $currentDiscarded || $anchor > $currentDiscarded + $currentTotal} {
+        error "Selected line is no longer retained; refresh the line list"
+    }
+    return [expr {$anchor - $currentDiscarded}]
+}

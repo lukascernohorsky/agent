@@ -15,6 +15,9 @@ set output ""
 set outputLimit 1048576
 set transcriptByteLimit 4194304
 set discardedTranscriptLines 0
+set transcriptEpoch 0
+set transcriptLineSnapshot {}
+set transcriptLineInput {}
 set transcriptBookmarks {}
 set completed 0
 set failedRequests 0
@@ -157,6 +160,10 @@ menu .transcriptActions.menu -tearoff 0
 menu .transcriptActions.menu.bookmarks -tearoff 0 -postcommand rebuildTranscriptBookmarkMenu
 .transcriptActions.menu add cascade -label "Go to bookmark" -menu .transcriptActions.menu.bookmarks
 .transcriptActions.menu add command -label "Clear bookmarks" -command clearTranscriptBookmarks
+# Append independent reading actions without changing existing items.
+.transcriptActions.menu add separator
+.transcriptActions.menu add command -label "Go to retained line..." -command openTranscriptLineChooser
+.transcriptActions.menu add command -label "Reading position" -command showTranscriptReadingPosition
 grid .transcriptFeedback -row 10 -column 0 -sticky ew
 grid .transcriptActions -row 10 -column 1 -sticky e
 grid rowconfigure . 0 -weight 1
@@ -223,6 +230,57 @@ proc retainedTranscriptLines {} {
 proc currentTranscriptBookmarkLine {} {
     set total [retainedTranscriptLines]
     return [expr {min($total, [lindex [split [.log index @0,0] .] 0])}]
+}
+proc transcriptLineSnapshot {} {
+    return [list $::transcriptEpoch $::discardedTranscriptLines [retainedTranscriptLines]]
+}
+proc showTranscriptReadingPosition {} {
+    set total [retainedTranscriptLines]
+    if {!$total} {
+        .transcriptFeedback configure -text "No retained transcript"
+    } else {
+        .transcriptFeedback configure -text "Reading line [currentTranscriptBookmarkLine] of $total; older lines discarded: $::discardedTranscriptLines"
+    }
+}
+proc refreshTranscriptLineChooser {} {
+    if {![winfo exists .gotoTranscript]} {return}
+    set ::transcriptLineSnapshot [transcriptLineSnapshot]
+    set total [lindex $::transcriptLineSnapshot 2]
+    set ::transcriptLineInput [expr {$total ? [currentTranscriptBookmarkLine] : ""}]
+    .gotoTranscript.range configure -text [expr {$total ? "Captured retained lines 1–$total" : "No retained lines; refresh after output arrives"}]
+    .gotoTranscript.status configure -text ""
+}
+proc openTranscriptLineChooser {} {
+    if {[winfo exists .gotoTranscript]} {destroy .gotoTranscript}
+    toplevel .gotoTranscript
+    wm title .gotoTranscript "Go to retained transcript line"
+    wm transient .gotoTranscript .
+    ttk::label .gotoTranscript.range -text ""
+    ttk::entry .gotoTranscript.line -textvariable transcriptLineInput -exportselection 0
+    ttk::label .gotoTranscript.status -text "" -wraplength 340
+    ttk::button .gotoTranscript.go -text Go -command applyTranscriptLineChooser
+    ttk::button .gotoTranscript.refresh -text Refresh -command refreshTranscriptLineChooser
+    ttk::button .gotoTranscript.cancel -text Cancel -command {destroy .gotoTranscript}
+    foreach child {range line status go refresh cancel} {
+        pack .gotoTranscript.$child -fill x -padx 8 -pady 3
+    }
+    bind .gotoTranscript.line <Return> {applyTranscriptLineChooser; break}
+    bind .gotoTranscript <Escape> {destroy .gotoTranscript; break}
+    refreshTranscriptLineChooser
+    .gotoTranscript.line selection range 0 end
+    focus .gotoTranscript.line
+}
+proc applyTranscriptLineChooser {} {
+    if {![winfo exists .gotoTranscript]} {return 0}
+    if {[catch {::agent::transcriptSnapshotLine $::transcriptLineInput $::transcriptLineSnapshot [transcriptLineSnapshot]} line]} {
+        .gotoTranscript.status configure -text $line
+        return 0
+    }
+    pauseTranscriptFollow
+    .log yview $line.0
+    .transcriptFeedback configure -text "Moved to retained line $line"
+    destroy .gotoTranscript
+    return 1
 }
 proc editTranscriptBookmark {action} {
     global transcriptBookmarks discardedTranscriptLines
@@ -503,6 +561,7 @@ proc clearTranscript {} {
     resetTranscriptSearch
     .transcriptFeedback configure -text ""
     set discardedTranscriptLines 0
+    incr ::transcriptEpoch
     set transcriptBookmarks {}
     .retention configure -text ""
     resetPendingTranscriptUpdates

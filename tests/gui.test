@@ -1712,5 +1712,103 @@ test agent-gui-71 {Bookmarks remain reachable when optional transcript panels ar
     clearTranscript
 } -result {1 1 0 {}}
 
+test agent-gui-72 {Retained line chooser moves viewport without altering selection, prompts, bookmarks or counters} -setup {
+    clearTranscript
+    .prompt delete 0 end
+    .prompt insert 0 draft
+    for {set i 1} {$i <= 100} {incr i} {
+        if {$i == 39} {logText "\n"} else {logText "Řádek $i\n"}
+    }
+    navigateTranscript oldest
+    .log tag add sel 2.0 2.end
+    set snapshot [.log get 1.0 end-1c]
+    set selection [.log tag ranges sel]
+    set counts [list $completed $failedRequests $rejected $pendingTranscriptUpdates]
+    set followTranscript 1
+} -body {
+    .transcriptActions.menu invoke "Go to retained line..."
+    set transcriptLineInput 0040
+    set moved [.gotoTranscript.go invoke]
+    update idletasks
+    .transcriptActions.menu invoke "Reading position"
+    list $moved [winfo exists .gotoTranscript] $followTranscript \
+        [expr {[.log dlineinfo 40.0] ne {}}] [expr {[.log get 1.0 end-1c] eq $snapshot}] \
+        [expr {[.log tag ranges sel] eq $selection}] [.prompt get] $transcriptBookmarks \
+        [expr {[list $completed $failedRequests $rejected $pendingTranscriptUpdates] eq $counts}] \
+        [string match {Reading line * of 100; older lines discarded: 0} [.transcriptFeedback cget -text]]
+} -cleanup {
+    catch {destroy .gotoTranscript}
+    clearTranscript
+    .prompt delete 0 end
+} -result {1 0 0 1 1 1 draft {} 1 1}
+
+test agent-gui-73 {Empty and malformed retained line commands leave viewport and follow unchanged} -setup {
+    clearTranscript
+    set followTranscript 1
+    openTranscriptLineChooser
+} -body {
+    set empty [applyTranscriptLineChooser]
+    set emptyMessage [string match {*No retained transcript*} [.gotoTranscript.status cget -text]]
+    logText "A\nB\nC\n"
+    refreshTranscriptLineChooser
+    set prior [.log yview]
+    set transcriptLineInput 0x2
+    set invalid [applyTranscriptLineChooser]
+    list $empty $emptyMessage $invalid [winfo exists .gotoTranscript] \
+        [expr {[.log yview] eq $prior}] $followTranscript \
+        [string match {*retained line number from 1 to 3*} [.gotoTranscript.status cget -text]]
+} -cleanup {
+    catch {destroy .gotoTranscript}
+    clearTranscript
+} -result {0 1 0 1 1 1 1}
+
+test agent-gui-74 {Snapshot line surviving earlier retention rebases; evicted line refuses} -setup {
+    clearTranscript
+    for {set i 1} {$i <= 120} {incr i} {logText "Line $i\n"}
+    navigateTranscript oldest
+    openTranscriptLineChooser
+    trimTranscriptBefore 11.0
+    logText "new\n"
+} -body {
+    set prior [.log yview]
+    set transcriptLineInput 5
+    set refused [applyTranscriptLineChooser]
+    set unchanged [expr {[.log yview] eq $prior}]
+    set message [string match {*no longer retained*} [.gotoTranscript.status cget -text]]
+    set transcriptLineInput 50
+    set moved [applyTranscriptLineChooser]
+    update idletasks
+    list $refused $unchanged $message $moved [expr {[.log dlineinfo 40.0] ne {}}] \
+        [.log get 40.0 40.end] [winfo exists .gotoTranscript]
+} -cleanup {
+    catch {destroy .gotoTranscript}
+    clearTranscript
+} -result {0 1 1 1 1 {Line 50} 0}
+
+test agent-gui-75 {Hidden tools retain chooser; clear invalidates even recycled row number until refresh} -setup {
+    clearTranscript
+    for {set i 1} {$i <= 80} {incr i} {logText "Old $i\n"}
+    navigateTranscript oldest
+    set showTranscriptTools 0
+    updateTranscriptTools
+    .transcriptActions.menu invoke "Go to retained line..."
+    set transcriptLineInput 20
+    clearTranscript
+    for {set i 1} {$i <= 80} {incr i} {logText "New $i\n"}
+} -body {
+    set refused [applyTranscriptLineChooser]
+    set message [string match {*Transcript was cleared*} [.gotoTranscript.status cget -text]]
+    set visible [winfo ismapped .transcriptActions]
+    .gotoTranscript.refresh invoke
+    set transcriptLineInput 20
+    set moved [.gotoTranscript.go invoke]
+    update idletasks
+    list $refused $message $visible $moved [expr {[.log dlineinfo 20.0] ne {}}] [.log get 20.0 20.end]
+} -cleanup {
+    catch {destroy .gotoTranscript}
+    set showTranscriptTools 1
+    updateTranscriptTools
+    clearTranscript
+} -result {0 1 1 1 1 {New 20}}
 source [file join $root tests gui-test-finish.tcl]
 finishGuiTests

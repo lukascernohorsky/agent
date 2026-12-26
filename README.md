@@ -546,3 +546,20 @@ against its physically relocated CMake package passed core/session, all
 57 text tests, five host checks, one GUI-exit check, and the actual
 installed terminal bookmark commands. Native graphical qualification
 of the unchanged GUI for this candidate is pending.
+
+The graphical **Transcript actions → Go to retained line...** chooser
+uses the retained line numbering captured when opened. Appending output
+or trimming earlier lines repositions intact captured lines; an expired
+line or a cleared transcript is refused until the user refreshes the
+chooser. **Reading position** reports the current logical line and total.
+These actions only navigate local display text, never change the draft,
+bookmarks, counters or selection, and do not send a request.
+
+The retained-line candidate consumes exact libai #78 checkout
+`f455fd20e6b492bdd9f373b04b7903f393c525147f4d54c25cc88e41b30f3a27`
+(tree `e6e00ace6c72c229441b38577f8f860932afb74eb2ccd0148161713367b6ef6b`).
+Native Make #88 and C17 #194 passed 3/3 including the corrected
+cumulative measurement summary. Both local GNU/BSD core/session lanes,
+58 text cases, five host checks, one GUI-exit check and installed
+frontends passed against the relocated package. Four new graphical
+cases await actual hosted Tk qualification.
