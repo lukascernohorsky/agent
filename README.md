@@ -490,3 +490,12 @@ five host-gate models, GUI-exit check and installed frontends passed.
 Native Make #116 subsequently passed 68/68 Tk scenarios in both Linux
 lanes; C17 #222 passed. The new terminal paging workflow has independent
 local Tcl coverage; new hosted qualification remains pending.
+
+The paging candidate pins qualified libai PR #75 test checkout
+`707581ba1664c870d140509592bc0c0f4fdd16e2753ddd9a7e7c5622d5a68a43`
+(tree `0bc6aede458ca231191bf178686eb66fa5e21886b8650ac4b56606dd18465761`).
+Native Make #85 and C17 #191 passed all three libai jobs, including
+the generated package output freshness tests. Against the actual
+fresh relocated package, Agent GNU/BSD core/session, 51/51 text tests,
+5/5 modeled host gates, GUI-exit and installed functional terminal
+pager passed. Hosted Agent qualification is pending.
