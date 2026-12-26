@@ -864,11 +864,13 @@ test agent-gui-45 {Transcript workspace keeps query, controls and status in sepa
         [dict get [grid info .search.query] -columnspan] \
         [dict get [grid info .search.next] -row] \
         [dict get [grid info .export.info] -row] \
+        [dict get [grid info .export.saveSelection] -row] \
+        [dict get [grid info .export.saveSelection] -column] \
         [dict get [grid info .export.status] -row] \
         [dict get [grid info .export.status] -columnspan] \
         [dict get [grid info .nav.last] -row] \
         [dict get [grid info .nav.find] -row]
-} -result {0 4 1 0 1 3 0 1}
+} -result {0 4 1 0 1 0 2 3 0 1}
 test agent-gui-46 {Find shortcuts navigate matches without submitting or modifying prompt} -setup {
     clearTranscript
     logText "needle first\nneedle second\n"
