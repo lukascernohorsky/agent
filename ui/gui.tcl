@@ -438,6 +438,8 @@ foreach widget {.log .prompt .search.query} {
 bind .log <Control-a> {selectTranscript; break}
 bind .log <Control-c> {copyTranscript selection; break}
 bind .log <Escape> {clearTranscriptSelection; break}
+bind .log <Control-Home> {navigateTranscript oldest; break}
+bind .log <Control-End> {navigateTranscript latest; break}
 if {[tk windowingsystem] eq "aqua"} {
     bind .log <Command-a> {selectTranscript; break}
     bind .log <Command-c> {copyTranscript selection; break}
