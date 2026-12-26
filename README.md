@@ -366,3 +366,5 @@ graphical tests in each Linux lane). Ctrl+Home and Ctrl+End in the
 transcript now jump to the oldest or latest retained output and
 synchronize Follow new output. Input and selection are unchanged.
 The new graphical case awaits qualification.
+
+The next candidate pins libai PR #67 exact qualified checkout `51383eb2156d4f161275271a47ee91b162a7ed8589254e03b696b68af2070a58` (Native Make #77 and C17 #183, 3/3 jobs). Four relocated packages and an independent CMake build-tree consumer passed. Downstream graphical qualification remains pending.
