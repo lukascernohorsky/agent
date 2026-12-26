@@ -13,6 +13,20 @@ lassign $argv exe provider url model
 proc safeText {s} {
     regsub -all {[\x00-\x08\x0b-\x1f\x7f-\x9f]} $s {?}
 }
+proc showTranscriptPage {result} {
+    lassign $result anchor total rows expired
+    if {$total == 0} {
+        puts "No retained transcript"
+        return $anchor
+    }
+    if {$expired} {puts "Earlier page discarded; showing oldest retained lines"}
+    puts "Lines [lindex $rows 0 0]-[lindex $rows end 0] of $total"
+    foreach row $rows {
+        lassign $row number line
+        puts "$number: $line"
+    }
+    return $anchor
+}
 puts "Agent terminal — /help for local commands, /quit to exit"
 set status 0
 set completed 0
@@ -21,6 +35,8 @@ set rejected 0
 set transcript {}
 set discarded 0
 set transcriptPageAnchor 0
+set transcriptBookmarks {}
+set bookmarkBase 0
 while {1} {
     puts -nonewline "> "
     flush stdout
@@ -29,6 +45,7 @@ while {1} {
     if {$prompt eq "/help"} {
         puts "Local commands: /help, /status, /quit, /transcript, /transcript-info, /transcript-clear, /transcript-find LITERAL, /transcript-save PATH"
         puts "Read a numbered transcript page (up to 40 lines): /transcript-page ?LINE?, /transcript-prev, /transcript-next, /transcript-tail"
+        puts "Transcript bookmarks: /transcript-bookmark ?LINE?, /transcript-bookmarks, /transcript-bookmark-go ID, /transcript-unbookmark ID, /transcript-bookmarks-clear"
         puts "Each ordinary prompt starts an independent request; this frontend does not keep conversation history."
         puts "The local transcript retains only successful displayed exchanges for this session; it is never sent with a request."
         continue
@@ -51,10 +68,66 @@ while {1} {
         continue
     }
     if {$prompt eq "/transcript-clear"} {
+        incr bookmarkBase [expr {$discarded + [::agent::transcriptLineCount $transcript]}]
         set transcript {}
         set discarded 0
         set transcriptPageAnchor 0
+        set transcriptBookmarks {}
         puts "Transcript cleared"
+        continue
+    }
+    if {[regexp {^/transcript-(bookmark|bookmarks|bookmark-go|unbookmark|bookmarks-clear)([ \t]|$)} $prompt -> action]} {
+        set arg [string trim [string range $prompt [string length "/transcript-$action"] end] " \t"]
+        set total [::agent::transcriptLineCount $transcript]
+        set bookmarkDiscarded [expr {$bookmarkBase + $discarded}]
+        if {$action in {bookmarks bookmarks-clear} && $arg ne ""} {
+            puts "Usage: /transcript-$action"
+            continue
+        }
+        switch -- $action {
+            bookmark {
+                if {[catch {::agent::terminalBookmarkLine $total $discarded $transcriptPageAnchor $arg} line]} {
+                    puts $line
+                    continue
+                }
+                lassign [::agent::transcriptBookmarkEdit $transcriptBookmarks $bookmarkDiscarded $total $line add] transcriptBookmarks outcome
+                set id [expr {$bookmarkDiscarded + $line}]
+                switch -- $outcome {
+                    added {puts "Bookmark $id added at retained line $line"}
+                    exists {puts "Bookmark $id already exists at retained line $line"}
+                    full {puts "Transcript bookmark limit is 32"}
+                    default {puts "No retained transcript"}
+                }
+            }
+            bookmarks {
+                set transcriptBookmarks [::agent::transcriptBookmarkPositions $transcriptBookmarks $bookmarkDiscarded $total]
+                if {$transcriptBookmarks eq {}} {puts "No transcript bookmarks"}
+                foreach id $transcriptBookmarks {
+                    puts "Bookmark $id: retained line [expr {$id - $bookmarkDiscarded}]"
+                }
+            }
+            bookmarks-clear {
+                set transcriptBookmarks {}
+                puts "Transcript bookmarks cleared"
+            }
+            bookmark-go - unbookmark {
+                if {[catch {::agent::terminalBookmarkId $arg} id]} {
+                    puts $id
+                    continue
+                }
+                set line [::agent::transcriptBookmarkLine $transcriptBookmarks $bookmarkDiscarded $total $id]
+                if {!$line} {
+                    puts "No retained bookmark with ID $id"
+                    continue
+                }
+                if {$action eq "bookmark-go"} {
+                    set transcriptPageAnchor [showTranscriptPage [::agent::terminalTranscriptPage $transcript $discarded $transcriptPageAnchor jump $line]]
+                } else {
+                    lassign [::agent::transcriptBookmarkEdit $transcriptBookmarks $bookmarkDiscarded $total $line remove] transcriptBookmarks outcome
+                    puts "Bookmark $id removed"
+                }
+            }
+        }
         continue
     }
     if {[regexp {^/transcript-(page|prev|next|tail)([ \t]|$)} $prompt -> action]} {
@@ -71,17 +144,7 @@ while {1} {
             puts $result
             continue
         }
-        lassign $result transcriptPageAnchor total rows expired
-        if {$total == 0} {
-            puts "No retained transcript"
-            continue
-        }
-        if {$expired} {puts "Earlier page discarded; showing oldest retained lines"}
-        puts "Lines [lindex $rows 0 0]-[lindex $rows end 0] of $total"
-        foreach row $rows {
-            lassign $row number line
-            puts "$number: $line"
-        }
+        set transcriptPageAnchor [showTranscriptPage $result]
         continue
     }
     if {$prompt eq "/transcript-find" || [string first "/transcript-find " $prompt] == 0} {
@@ -129,6 +192,7 @@ while {1} {
         append transcript "You: [safeText $prompt]\nAgent: $displayReply"
         lassign [::agent::trimTerminalTranscript $transcript 2000 4194304] transcript removed
         incr discarded $removed
+        set transcriptBookmarks [::agent::transcriptBookmarkPositions $transcriptBookmarks [expr {$bookmarkBase + $discarded}] [::agent::transcriptLineCount $transcript]]
     }
 }
 

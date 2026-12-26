@@ -54,7 +54,7 @@ na nynější pozici nebo vymazat všechny. Vyřazení starších řádků pozic
 přečísluje, vyřazené záložky nezamění za jiný obsah. Vymazání přepisu
 vymaže jeho záložky. Nabídka je dostupná i se skrytými panely F8.
 Jde výhradně o paměť této relace: žádné ukládání na disk, změny přepisu,
-konceptu ani síťové požadavky. Nativní grafické ověření nových akcí čeká.
+konceptu ani síťové požadavky. Grafické ověření záložek prošlo v nativním CI #118 (71/71 v obou úlohách).
 
 
 ### Lokální přepis v terminálu
@@ -80,3 +80,17 @@ terminál na to upozorní a zobrazí stránku od nejstaršího dostupného
 řádku. Vymazání přepisu resetuje pozici. Příkazy zůstávají místní:
 neodesílají požadavky, nemění výstupní stav ani statistiky a nic
 nezapisují na disk. Nesprávné argumenty nespouštějí požadavek.
+
+### Záložky v terminálu
+
+`/transcript-bookmark ČÍSLO` uloží zadaný uchovaný řádek; bez čísla
+uloží první řádek aktuální stránky (před prvním stránkováním nejstarší
+dostupný řádek). `/transcript-bookmarks` vypíše nejvýše 32 záložek
+se stabilními desetinnými identifikátory a aktuálními čísly řádků.
+`/transcript-bookmark-go ID` přejde na stránku od této pozice,
+`/transcript-unbookmark ID` záložku odebere a
+`/transcript-bookmarks-clear` odstraní všechny bez změny pozice.
+Vyřazení starších řádků pouze přečísluje zachované záložky; vyřazené
+pozice se odstraní. Vymazání přepisu smaže záložky a jejich dřívější
+identifikátory se v téže relaci znovu nepoužijí. Žádný z těchto příkazů
+neodesílá požadavek, nemění statistiky ani nezapisuje na disk.

@@ -131,6 +131,30 @@ proc ::agent::terminalTranscriptFind {text query limit} {
 # Pages use the same visible line numbers as terminalTranscriptFind. Keep
 # the cursor as a session-relative logical line internally so new appends
 # and removal of earlier lines do not silently move a retained page.
+# The terminal uses retained line numbering for creation and stable
+# decimal identities for subsequent navigation/removal.
+proc ::agent::terminalTranscriptLine {total line} {
+    if {![regexp {^[0-9]{1,4}$} $line] ||
+        [scan $line %d first] != 1 || $first < 1 || $first > $total} {
+        error "Use a retained line number from 1 to $total"
+    }
+    return $first
+}
+proc ::agent::terminalBookmarkLine {total discarded pageAnchor arg} {
+    if {!$total} {error "No retained transcript"}
+    if {$arg ne ""} {return [::agent::terminalTranscriptLine $total $arg]}
+    if {!$pageAnchor} {return 1}
+    if {$pageAnchor <= $discarded || $pageAnchor > $discarded + $total} {
+        error "Earlier page discarded; choose a retained line"
+    }
+    return [expr {$pageAnchor - $discarded}]
+}
+proc ::agent::terminalBookmarkId {spelling} {
+    if {![regexp {^[0-9]{1,64}$} $spelling]} {error "Use a decimal bookmark ID"}
+    set id [string trimleft $spelling 0]
+    if {$id eq ""} {error "Use a decimal bookmark ID"}
+    return $id
+}
 proc ::agent::terminalTranscriptPage {text discarded anchor action {line ""} {size 40}} {
     set total [::agent::transcriptLineCount $text]
     if {!$total} {return [list 0 0 {} 0]}
@@ -138,10 +162,7 @@ proc ::agent::terminalTranscriptPage {text discarded anchor action {line ""} {si
         # A retained transcript has at most 2,000 lines. Limit the decimal
         # spelling before conversion, avoid Tcl's octal interpretation,
         # and reject everything outside the current snapshot.
-        if {![regexp {^[0-9]{1,4}$} $line] ||
-            [scan $line %d first] != 1 || $first < 1 || $first > $total} {
-            error "Use a retained line number from 1 to $total"
-        }
+        set first [::agent::terminalTranscriptLine $total $line]
     }
     set expired 0
     if {$action eq "tail"} {
