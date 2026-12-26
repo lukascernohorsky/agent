@@ -32,7 +32,7 @@ font create AgentTranscriptFont {*}[font actual [.log cget -font]]
 set transcriptBaseSize [font configure AgentTranscriptFont -size]
 .log configure -font AgentTranscriptFont
 .log tag configure searchMatch -background #f6db75 -foreground black
-ttk::scrollbar .scroll -orient vertical -command [list .log yview]
+ttk::scrollbar .scroll -orient vertical -command scrollTranscript
 ttk::scrollbar .hscroll -orient horizontal -command [list .log xview]
 ttk::entry .prompt
 ttk::button .send -text Send -command send
@@ -102,6 +102,16 @@ grid .nav -row 8 -column 0 -columnspan 2 -sticky w
 grid .fontbar -row 9 -column 0 -columnspan 2 -sticky e
 grid rowconfigure . 0 -weight 1
 grid columnconfigure . 0 -weight 1
+# A manual vertical reading action pauses automatic scrolling. Keep
+# direct widget calls (used by rendering and explicit navigation) separate
+# from the user-facing scrollbar command.
+proc pauseTranscriptFollow {} {
+    set ::followTranscript 0
+}
+proc scrollTranscript {args} {
+    pauseTranscriptFollow
+    .log yview {*}$args
+}
 # Explicit navigation also synchronizes the Follow new output preference.
 proc navigateTranscript {destination} {
     global followTranscript
@@ -260,6 +270,8 @@ proc findTranscript {{direction next}} {
         return
     }
     .log tag add searchMatch $match $end
+    # Reading an explicit match should not be interrupted by new output.
+    pauseTranscriptFollow
     .log see $match
     .search.result configure -text "Found"
 }
@@ -438,6 +450,23 @@ foreach widget {.log .prompt .search.query} {
 bind .log <Control-a> {selectTranscript; break}
 bind .log <Control-c> {copyTranscript selection; break}
 bind .log <Escape> {clearTranscriptSelection; break}
+# Let Tk itself perform native wheel/page movement; these widget bindings
+# only pause following and do not consume the event. Horizontal wheel
+# gestures are not a request to stop following vertical output.
+foreach event {<MouseWheel> <Prior> <Next>} {
+    bind .log $event {pauseTranscriptFollow}
+}
+foreach event {<Shift-MouseWheel> <Control-Prior> <Control-Next>} {
+    bind .log $event {# Horizontal scrolling leaves the follow preference unchanged.}
+}
+if {[tk windowingsystem] eq "x11"} {
+    foreach event {<Button-4> <Button-5>} {
+        bind .log $event {pauseTranscriptFollow}
+    }
+    foreach event {<Shift-Button-4> <Shift-Button-5>} {
+        bind .log $event {# Horizontal scrolling leaves the follow preference unchanged.}
+    }
+}
 bind .log <Control-Home> {navigateTranscript oldest; break}
 bind .log <Control-End> {navigateTranscript latest; break}
 if {[tk windowingsystem] eq "aqua"} {

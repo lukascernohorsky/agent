@@ -268,7 +268,12 @@ The view synchronizes Tk line-height metrics before scrolling to the end
 on Tk 8.6.5 and newer, rather than using stale scroll fractions.
 **Oldest** moves to the beginning and pauses follow mode; **Latest** moves
 to the end and resumes it. Neither navigation button changes the prompt,
-transcript contents or search highlight.
+transcript contents or search highlight. Manual vertical scrollbar movement,
+mouse-wheel scrolling, Page Up/Down and a successful transcript search also
+pause follow mode, so subsequent output does not interrupt the earlier
+text being read. Horizontal scrolling, empty queries and missing matches
+do not pause it. Choose **Latest** or re-enable **Follow new output** to
+return to the newest output.
 The visible transcript is retained up to approximately 2,000 logical lines
 and 4 MiB of UTF-8 text. The oldest whole lines are discarded as needed,
 without truncating a multibyte character. This limit affects only the local
