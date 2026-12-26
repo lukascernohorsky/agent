@@ -380,3 +380,13 @@ synchronize Follow new output. Input and selection are unchanged.
 The new graphical case awaits qualification.
 
 The next candidate pins libai PR #67 exact qualified checkout `51383eb2156d4f161275271a47ee91b162a7ed8589254e03b696b68af2070a58` (Native Make #77 and C17 #183, 3/3 jobs). Four relocated packages and an independent CMake build-tree consumer passed. Downstream graphical qualification remains pending.
+
+The marked-matches candidate pins libai PR #69's exact qualified checkout
+`8e7c3ae76cc3e3838026d8d0b71f83946a8d3a9b2decb079da00654443fa45c8`,
+tree `0d2322cdbcc374194a50b485d3af133b5d8b240d0b36dc5cc18921c88b8cdf35`.
+The tested revision has the same source tree as PR #69 head
+`7138f973268b28129f9e2ff41da79404ce1078b662284eae165c13831e908650`.
+Native Make #79 and C17 #185 passed all three libai jobs on this tree.
+The embedded CMake packaging changes do not replace the standalone
+installed archive consumed by Agent. Downstream graphical qualification
+of the marked-matches candidate remains pending.
