@@ -437,3 +437,18 @@ the direct test-entry-point and runtime CTest host-gate failure models.
 Agent applies its own native host gate for direct test entry points.
 A rejecting policy in a disposable copy verifies that direct Make/Tcl
 test commands stop before test work; this is not native FreeBSD qualification.
+
+
+The GUI **Draft** menu lets you explicitly park one unfinished input in
+memory, restore it into an empty composer, or swap it with a different
+unfinished input. Both cursor and selected text are restored. An existing
+slot or nonempty composer is never implicitly overwritten; Discard affects
+only the parked prompt. The 1 MiB UTF-8 limit applies to parking/swapping.
+No draft is saved on disk, submitted, added to request history or exported
+with the transcript. It lasts only for this GUI session.
+
+The next candidate uses libai #73 checkout
+`ef1003f05908500f8f2bd15454d1b3b1cac9945fc1125f0a04847630774de665`
+(tree `db46492fae1d8b0d429c3ab2d5ccdaef0846672f885198b5b06f81f765c2a05f`),
+including exact installed public-header inventory checks. Native graphical
+qualification of the draft actions is pending.

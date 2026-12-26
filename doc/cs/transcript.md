@@ -34,3 +34,12 @@ Vyhledávání a ovládací prvky přepisu neodesílají připravený dotaz.
 
 Klávesové zkratky ve vstupních polích se nemění, s výjimkou F8
 pro přepnutí viditelnosti panelů.
+
+
+### Rozpracovaná zpráva
+
+Nabídka **Draft** umožňuje bezpečně odložit jediný rozepsaný vstup v paměti
+okna, obnovit jej do prázdného vstupu nebo vyměnit dva rozepsané vstupy.
+Zachovává pozici kurzoru a výběr. Odložený vstup se nikdy automaticky
+neodesílá, neukládá na disk ani nepřepisuje rozpracovaný text. Discard zahodí
+jen odloženou zprávu. Limit je 1 MiB v UTF-8; zavřením okna koncept zaniká.

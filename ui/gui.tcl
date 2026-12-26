@@ -21,6 +21,7 @@ set rejected 0
 set wrapTranscript 1
 set followTranscript 1
 set pendingTranscriptUpdates 0
+set parkedPrompt {}
 set lastTranscriptQuery ""
 set transcriptQuery ""
 set matchTranscriptCase 0
@@ -40,7 +41,16 @@ set transcriptBaseSize [font configure AgentTranscriptFont -size]
 .log tag lower allMatches sel
 ttk::scrollbar .scroll -orient vertical -command scrollTranscript
 ttk::scrollbar .hscroll -orient horizontal -command [list .log xview]
+ttk::frame .composer
 ttk::entry .prompt
+ttk::menubutton .draft -text Draft -menu .draft.menu
+menu .draft.menu -tearoff 0
+.draft.menu add command -label "Park current prompt" -command [list promptDraft park]
+.draft.menu add command -label "Restore parked prompt" -command [list promptDraft restore]
+.draft.menu add command -label "Swap parked and current" -command [list promptDraft swap]
+.draft.menu add separator
+.draft.menu add command -label "Discard parked prompt" -command [list promptDraft discard]
+ttk::label .draftFeedback -text "No parked prompt"
 ttk::button .send -text Send -command send
 ttk::button .clear -text "Clear transcript" -command clearTranscript
 ttk::label .status -text Ready
@@ -104,8 +114,12 @@ grid .log -row 0 -column 0 -columnspan 2 -sticky nsew
 grid .scroll -row 0 -column 2 -sticky ns
 grid .hscroll -row 1 -column 0 -columnspan 2 -sticky ew
 grid remove .hscroll
-grid .prompt -row 2 -column 0 -sticky ew
-grid .send -row 2 -column 1
+grid .composer -row 2 -column 0 -columnspan 2 -sticky ew
+grid .prompt -in .composer -row 0 -column 0 -sticky ew
+grid .draft -in .composer -row 0 -column 1
+grid .send -in .composer -row 0 -column 2
+grid .draftFeedback -in .composer -row 1 -column 0 -columnspan 3 -sticky w
+grid columnconfigure .composer 0 -weight 1
 grid .status -row 3 -column 0 -sticky w
 grid .clear -row 3 -column 1 -sticky e
 grid .reading -row 4 -column 0 -columnspan 2 -sticky ew
@@ -476,6 +490,73 @@ proc logText {s} {
         if {[.search.result cget -text] eq "Not found"} {resetTranscriptSearch}
     }
     scrollFollowingTranscript
+}
+# Explicit session-only prompt parking: never sends, saves to disk,
+# or silently replaces a pending draft. Preserve native cursor/selection.
+proc promptSnapshot {} {
+    set first {}
+    set last {}
+    if {[.prompt selection present]} {
+        set first [.prompt index sel.first]
+        set last [.prompt index sel.last]
+    }
+    return [list [.prompt get] [.prompt index insert] $first $last]
+}
+proc showPromptSnapshot {snapshot} {
+    lassign $snapshot text cursor first last
+    .prompt delete 0 end
+    .prompt insert 0 $text
+    .prompt selection clear
+    if {$first ne ""} {.prompt selection range $first $last}
+    .prompt icursor $cursor
+    focus .prompt
+}
+proc promptDraft {action} {
+    global parkedPrompt
+    set current [promptSnapshot]
+    set text [lindex $current 0]
+    switch -- $action {
+        park {
+            if {$parkedPrompt ne {}} {
+                .draftFeedback configure -text "Already parked; use Swap"
+            } elseif {$text eq ""} {
+                .draftFeedback configure -text "No current prompt to park"
+            } elseif {[::agent::utf8Bytes $text] > 1048576} {
+                .draftFeedback configure -text "Current prompt too large to park"
+            } else {
+                set parkedPrompt $current
+                showPromptSnapshot [list {} 0 {} {}]
+                .draftFeedback configure -text "Prompt parked"
+            }
+        }
+        restore {
+            if {$parkedPrompt eq {}} {
+                .draftFeedback configure -text "No parked prompt"
+            } elseif {$text ne ""} {
+                .draftFeedback configure -text "Current prompt not empty; use Swap"
+            } else {
+                showPromptSnapshot $parkedPrompt
+                set parkedPrompt {}
+                .draftFeedback configure -text "Prompt restored"
+            }
+        }
+        swap {
+            if {$parkedPrompt eq {} || $text eq ""} {
+                .draftFeedback configure -text "Swap needs both prompts"
+            } elseif {[::agent::utf8Bytes $text] > 1048576} {
+                .draftFeedback configure -text "Current prompt too large to park"
+            } else {
+                set previous $parkedPrompt
+                set parkedPrompt $current
+                showPromptSnapshot $previous
+                .draftFeedback configure -text "Prompts swapped; one parked"
+            }
+        }
+        discard {
+            set parkedPrompt {}
+            .draftFeedback configure -text "No parked prompt"
+        }
+    }
 }
 proc send {} {
     global exe provider url model channel output completed failedRequests rejected
