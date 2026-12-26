@@ -61,11 +61,15 @@ ttk::button .nav.last -text "Latest" -command [list navigateTranscript latest]
 ttk::button .nav.select -text "Select transcript" -command selectTranscript
 ttk::button .nav.clear -text "Clear selection" -command clearTranscriptSelection
 ttk::button .nav.find -text "Find selection" -command findSelectedTranscript
+ttk::button .nav.copySelection -text "Copy selection" -command [list copyTranscript selection]
+ttk::button .nav.copyAll -text "Copy transcript" -command [list copyTranscript all]
 grid .nav.first -row 0 -column 0 -sticky w
 grid .nav.last -row 0 -column 1 -sticky w
 grid .nav.select -row 1 -column 0 -sticky w
 grid .nav.clear -row 1 -column 1 -sticky w
 grid .nav.find -row 1 -column 2 -sticky w
+grid .nav.copySelection -row 2 -column 0 -sticky w
+grid .nav.copyAll -row 2 -column 1 -sticky w
 ttk::frame .fontbar
 ttk::button .fontbar.smaller -text "Smaller text" -command [list zoomTranscript smaller]
 ttk::button .fontbar.larger -text "Larger text" -command [list zoomTranscript larger]
@@ -127,6 +131,35 @@ proc selectedTranscriptText {} {
         if {[.log compare $first < $last]} {append text [.log get $first $last]}
     }
     return $text
+}
+# Copy only the retained visible transcript, and only on explicit request.
+# Empty text must not replace the user's clipboard contents.
+proc copyTranscript {scope} {
+    switch -- $scope {
+        selection {
+            set text [selectedTranscriptText]
+            set empty "No transcript selection"
+            set success "Selection copied"
+        }
+        all {
+            set text [.log get 1.0 end-1c]
+            set empty "No transcript text"
+            set success "Transcript copied"
+        }
+        default {error "Unknown transcript copy scope"}
+    }
+    if {$text eq ""} {
+        .export.status configure -text $empty
+        return
+    }
+    if {[catch {
+        clipboard clear -displayof .log
+        clipboard append -displayof .log -- $text
+    }]} {
+        .export.status configure -text "Unable to copy transcript"
+        return
+    }
+    .export.status configure -text $success
 }
 proc showTranscriptSelectionInfo {} {
     .export.status configure -text [::agent::transcriptSelectionSummary [selectedTranscriptText]]
