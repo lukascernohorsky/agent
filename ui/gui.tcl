@@ -64,7 +64,7 @@ grid .search.clear -row 2 -column 1 -sticky w
 grid .search.summary -row 2 -column 2 -columnspan 2 -sticky w
 grid columnconfigure .search 3 -weight 1
 ttk::frame .export
-ttk::label .export.status -text ""
+ttk::label .transcriptFeedback -text ""
 ttk::label .retention -text ""
 ttk::checkbutton .tools -text "Transcript tools" -variable showTranscriptTools -command updateTranscriptTools
 ttk::frame .nav
@@ -95,7 +95,6 @@ grid .export.save -row 0 -column 0 -sticky w
 grid .export.info -row 0 -column 1 -sticky w
 grid .export.selectionInfo -row 0 -column 2 -sticky w
 grid .export.saveSelection -row 1 -column 0 -sticky w
-grid .export.status -row 2 -column 0 -columnspan 3 -sticky ew
 grid columnconfigure .export 2 -weight 1
 grid .log -row 0 -column 0 -columnspan 2 -sticky nsew
 grid .scroll -row 0 -column 2 -sticky ns
@@ -113,6 +112,25 @@ grid .retention -row 7 -column 0 -sticky w
 grid .tools -row 7 -column 1 -sticky e
 grid .nav -row 8 -column 0 -columnspan 2 -sticky w
 grid .fontbar -row 9 -column 0 -columnspan 2 -sticky e
+# Keep feedback and every local transcript action available even when
+# F8 hides the optional tool panels.
+ttk::menubutton .transcriptActions -text "Transcript actions" -menu .transcriptActions.menu
+menu .transcriptActions.menu -tearoff 0
+.transcriptActions.menu add command -label "Oldest" -command [list navigateTranscript oldest]
+.transcriptActions.menu add command -label "Latest" -command [list navigateTranscript latest]
+.transcriptActions.menu add separator
+.transcriptActions.menu add command -label "Select transcript" -command selectTranscript
+.transcriptActions.menu add command -label "Clear selection" -command clearTranscriptSelection
+.transcriptActions.menu add command -label "Find selection" -command findSelectedTranscript
+.transcriptActions.menu add command -label "Copy selection" -command [list copyTranscript selection]
+.transcriptActions.menu add command -label "Copy transcript" -command [list copyTranscript all]
+.transcriptActions.menu add separator
+.transcriptActions.menu add command -label "Save selection..." -command [list saveTranscript selection]
+.transcriptActions.menu add command -label "Save transcript..." -command saveTranscript
+.transcriptActions.menu add command -label "Selection info" -command showTranscriptSelectionInfo
+.transcriptActions.menu add command -label "Transcript info" -command showTranscriptInfo
+grid .transcriptFeedback -row 10 -column 0 -sticky ew
+grid .transcriptActions -row 10 -column 1 -sticky e
 grid rowconfigure . 0 -weight 1
 grid columnconfigure . 0 -weight 1
 # Leave the composer, search, scrollbars, retention and follow available
@@ -173,7 +191,7 @@ proc navigateTranscript {destination} {
 }
 proc clearTranscriptSelection {} {
     .log tag remove sel 1.0 end
-    .export.status configure -text ""
+    .transcriptFeedback configure -text ""
 }
 proc selectTranscript {} {
     clearTranscriptSelection
@@ -206,30 +224,30 @@ proc copyTranscript {scope} {
         default {error "Unknown transcript copy scope"}
     }
     if {$text eq ""} {
-        .export.status configure -text $empty
+        .transcriptFeedback configure -text $empty
         return
     }
     if {[catch {
         clipboard clear -displayof .log
         clipboard append -displayof .log -- $text
     }]} {
-        .export.status configure -text "Unable to copy transcript"
+        .transcriptFeedback configure -text "Unable to copy transcript"
         return
     }
-    .export.status configure -text $success
+    .transcriptFeedback configure -text $success
 }
 proc showTranscriptSelectionInfo {} {
-    .export.status configure -text [::agent::transcriptSelectionSummary [selectedTranscriptText]]
+    .transcriptFeedback configure -text [::agent::transcriptSelectionSummary [selectedTranscriptText]]
 }
 proc findSelectedTranscript {} {
     global transcriptQuery
     set query [::agent::transcriptSelectionQuery [selectedTranscriptText]]
     if {$query eq ""} {
-        .export.status configure -text "Select text on one transcript line"
+        .transcriptFeedback configure -text "Select text on one transcript line"
         return
     }
     set transcriptQuery $query
-    .export.status configure -text ""
+    .transcriptFeedback configure -text ""
     findTranscript
 }
 proc zoomTranscript {action} {
@@ -350,7 +368,7 @@ proc findTranscript {{direction next}} {
     .search.result configure -text "Found"
 }
 proc showTranscriptInfo {} {
-    .export.status configure -text [::agent::transcriptSummary [.log get 1.0 end-1c]]
+    .transcriptFeedback configure -text [::agent::transcriptSummary [.log get 1.0 end-1c]]
 }
 proc saveTranscript {{scope all}} {
     switch -- $scope {
@@ -359,7 +377,7 @@ proc saveTranscript {{scope all}} {
             # New output or a changed selection cannot widen the export.
             set text [selectedTranscriptText]
             if {$text eq ""} {
-                .export.status configure -text "No transcript selection"
+                .transcriptFeedback configure -text "No transcript selection"
                 return
             }
             set title "Save selection"
@@ -377,10 +395,10 @@ proc saveTranscript {{scope all}} {
     # Retain the existing full-transcript behavior after the chooser.
     if {$scope eq "all"} {set text [.log get 1.0 end-1c]}
     if {[catch {::agent::writeTranscript $path $text}]} {
-        .export.status configure -text "Unable to save transcript"
+        .transcriptFeedback configure -text "Unable to save transcript"
         return
     }
-    .export.status configure -text $success
+    .transcriptFeedback configure -text $success
 }
 proc clearTranscript {} {
     global channel discardedTranscriptLines
@@ -389,7 +407,7 @@ proc clearTranscript {} {
     .log delete 1.0 end
     .log configure -state disabled
     resetTranscriptSearch
-    .export.status configure -text ""
+    .transcriptFeedback configure -text ""
     set discardedTranscriptLines 0
     .retention configure -text ""
 }
@@ -426,7 +444,7 @@ proc logText {s} {
     }
     if {$s ne ""} {
         clearTranscriptMarks
-        .export.status configure -text ""
+        .transcriptFeedback configure -text ""
         # A previous miss may have become a match after new output arrives.
         if {[.search.result cget -text] eq "Not found"} {resetTranscriptSearch}
     }

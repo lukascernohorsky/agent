@@ -303,7 +303,10 @@ and export controls use separate rows to reduce the required window width.
 Uncheck **Transcript tools** (F8 anywhere in the window) to collapse the
 optional navigation, export and font panels and give the transcript more
 space. The prompt, send control, search, retention, wrap and follow stay
-available. Restoring the panels keeps their state, and a paused reading
+available. **Transcript actions** gives access to navigation, selection,
+copy, local save and information commands in both layouts. Feedback from
+these actions and transcript keyboard shortcuts stays visible. Restoring
+the panels keeps their state, and a paused reading
 position stays at the same retained line when space permits. With focus in
 the transcript, Ctrl+Plus / Ctrl+Equals, Ctrl+Minus and Ctrl+0 (Command on
 macOS) zoom or reset the text even while its font panel is hidden.
@@ -416,3 +419,8 @@ tree `fb6b62a81139374e63f0b480159c88d862b4bab2bd2fef7eec8a5f851d24467e`,
 matching PR head `cac9378ccadcaa1992db4e5b28f0ffced36de3e5b0068403b6ad69cb77574c18`.
 Native Make #80 and C17 #186 passed all three libai jobs. The source-freshness
 build change does not alter Agent's installed libai API.
+
+The persistent transcript actions candidate pins libai PR #71 qualified
+checkout `85fc618d4e5b161cfb3615c3ab4a463ff5a3df5fa31ba30bcef8106cf741554a`,
+tree `486925864111aaad6f8e96f4918ccef3db2bb543732dfca20643b5f81e9a5e8a`.
+Native Make #81 and C17 #187 passed all three libai jobs.
