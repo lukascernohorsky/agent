@@ -1,0 +1,31 @@
+# Práce s přepisem v grafickém rozhraní Agent
+
+[English README](../../README.md)
+
+Přepis zobrazuje pouze místně uchovávaný text, nikoli kontext modelu.
+Vyhledávání a ovládací prvky přepisu neodesílají připravený dotaz.
+
+- **Transcript tools** nebo klávesa F8 zobrazí/skryjí panely navigace,
+  exportu a velikosti písma. Skrývání vrací prostor textu zejména na
+  malém displeji. Vstup dotazu, odeslání, vyhledávání, zalamování,
+  informace o vyřazených řádcích a sledování nového výstupu zůstávají
+  k dispozici. Výběr, dotaz, značky vyhledávání a nastavení se nemažou.
+- S fokusem v přepisu Ctrl+Plus nebo Ctrl+Equals zvětší text,
+  Ctrl+Minus jej zmenší a Ctrl+0 vrátí výchozí velikost
+  (na macOS lze použít Command). Klávesy fungují i při skrytém panelu.
+- **Follow new output** sleduje nejnovější výstup. Ruční svislé posouvání
+  nebo nalezená shoda sledování pozastaví; **Latest** nebo opětovné
+  zapnutí sledování vrátí nejnovější výstup. Skrytí a zobrazení panelů
+  nemění nastavení sledování. Pozice v pozastaveném přepisu se zachová,
+  pokud to rozsah viditelného textu dovolí.
+- Ctrl+F zaměří hledání, F3/Shift+F3 hledají další/předchozí doslovnou
+  shodu; **Match case** rozlišuje velikost písmen. **Highlight matches**
+  označí nejvýše prvních 500 nepřekrývajících se shod. **Clear marks**
+  odebere tyto značky. Změna textu, dotazu nebo volby velikosti písmen
+  označení zneplatní.
+- Ctrl+A/C v přepisu vybere/zkopíruje text; Escape zruší výběr.
+  **Save transcript...** a **Save selection...** ukládají viditelný
+  přepis/výběr jako UTF-8. Ovládací prvky nemění neodeslaný dotaz.
+
+Klávesové zkratky ve vstupních polích se nemění, s výjimkou F8
+pro přepnutí viditelnosti panelů.
