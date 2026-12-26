@@ -409,3 +409,10 @@ Native Make #111 and C17 #217 subsequently passed all three jobs with
 the exact same libai #69 checkout; both Linux make lanes passed all 59
 native Tk tests. The optional collapsible transcript tools and shortcut
 tests are additional work awaiting native graphical qualification.
+
+The compact transcript tools candidate pins libai PR #70 qualified checkout
+`41a8af18e928045700ad3c8155f5ee86aa68de120c39113a9f443d802bdb7ac4`,
+tree `fb6b62a81139374e63f0b480159c88d862b4bab2bd2fef7eec8a5f851d24467e`,
+matching PR head `cac9378ccadcaa1992db4e5b28f0ffced36de3e5b0068403b6ad69cb77574c18`.
+Native Make #80 and C17 #186 passed all three libai jobs. The source-freshness
+build change does not alter Agent's installed libai API.
