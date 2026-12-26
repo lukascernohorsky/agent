@@ -511,3 +511,13 @@ the generated package output freshness tests. Against the actual
 fresh relocated package, Agent GNU/BSD core/session, 51/51 text tests,
 5/5 modeled host gates, GUI-exit and installed functional terminal
 pager passed. Hosted Agent qualification is pending.
+
+The GUI transcript bookmarks candidate uses the exact libai PR #76
+qualified checkout `416950445ae71c7462913f4f0c5ace28709db0b2962f26b9f4d95e074a48e699`
+(tree `618f9646046d3062ee129b4d8407db43d211792972f30f62463849385c0a30e4`).
+Native Make #86 and C17 #192 passed all three libai jobs, including
+custom Make layout relocation and matching installed consumers. Local GNU
+and BSD Make builds of Agent against the physically relocated #76 package
+passed core/session, 53 text tests, five host-gate checks, one GUI-exit
+test and installed frontend checks. Native graphical qualification of
+bookmarks is pending.
