@@ -235,6 +235,10 @@ proc terminal_run {input} {
 set mock [::tcltest::makeFile {
     set x [read stdin]
     if {$x eq "fail"} {exit 1}
+    if {$x eq "manylines"} {
+        for {set i 1} {$i <= 2003} {incr i} {puts "row$i"}
+        exit 0
+    }
     if {$x eq "line"} {puts "reply:$x"; exit 0}
     if {$x eq "paragraph"} {puts "reply:$x\n"; exit 0}
     puts -nonewline "reply:$x"
@@ -304,6 +308,65 @@ test terminal-transcript-find-literal {Literal line matching, no phantom trailin
         [::agent::terminalTranscriptFind "One\nONE\n" One 100] \
         [::agent::terminalTranscriptFind "x\n" "" 100]
 } -result [list [list {{1 a*}} 1] [list {{1 One}} 0] [list {} 0]]
+
+test terminal-transcript-page-navigation {Numbered logical pages, partial final page and no phantom line} -body {
+    set text "a\n\nč\n$emoji\nlast\n"
+    set a [::agent::terminalTranscriptPage $text 0 0 page "" 2]
+    set b [::agent::terminalTranscriptPage $text 0 [lindex $a 0] next "" 2]
+    set c [::agent::terminalTranscriptPage $text 0 [lindex $b 0] next "" 2]
+    set d [::agent::terminalTranscriptPage $text 0 [lindex $c 0] next "" 2]
+    set e [::agent::terminalTranscriptPage $text 0 [lindex $c 0] prev "" 2]
+    set f [::agent::terminalTranscriptPage $text 0 0 tail "" 2]
+    list $a $b $c [expr {$c eq $d}] [expr {$e eq $b}] $f
+} -result [list {1 5 {{1 a} {2 {}}} 0} [list 3 5 [list {3 č} [list 4 $emoji]] 0] \
+    {5 5 {{5 last}} 0} 1 1 [list 4 5 [list [list 4 $emoji] {5 last}] 0]]
+
+test terminal-transcript-page-anchor {A retained reading position survives append and earlier eviction} -body {
+    set a [::agent::terminalTranscriptPage "a\nb\nc\nd\n" 0 0 jump 3 2]
+    set b [::agent::terminalTranscriptPage "b\nc\nd\ne\n" 1 [lindex $a 0] page "" 2]
+    set c [::agent::terminalTranscriptPage "d\ne\nf\ng\n" 3 [lindex $b 0] next "" 2]
+    list $a $b $c
+} -result {{3 4 {{3 c} {4 d}} 0} {3 4 {{2 c} {3 d}} 0} {4 4 {{1 d} {2 e}} 1}}
+
+test terminal-transcript-page-input {Decimal retained line numbers are checked without evaluating input} -body {
+    set text [string repeat "x\n" 10]
+    set rejected {}
+    foreach line {0 -1 +1 0x1 1e1 11 00009 1.0 {1 2} {[exit]} {9 } } {
+        lappend rejected [catch {::agent::terminalTranscriptPage $text 0 0 jump $line}]
+    }
+    list [::agent::terminalTranscriptPage $text 0 0 jump 0009] \
+        $rejected [::agent::terminalTranscriptPage "" 0 0 page] \
+        [::agent::terminalTranscriptPage "\n" 0 0 page] \
+        [::agent::terminalTranscriptPage "last" 0 0 page]
+} -result {{9 10 {{9 x} {10 x}} 0} {1 1 1 1 1 1 1 1 1 1 1} {0 0 {} 0} {1 1 {{1 {}}} 0} {1 1 {{1 last}} 0}}
+
+test terminal-transcript-page-local {Actual terminal pages and malformed commands stay local; search numbering agrees} -body {
+    set input ""
+    for {set i 1} {$i <= 25} {incr i} {append input "message$i\n"}
+    append input "/transcript-page\n/transcript-next\n/transcript-prev\n/transcript-tail\n"
+    append input "/transcript-page\t0002\n/transcript-page 0\n/transcript-page 1 + 1\n"
+    append input "/transcript-next 2\n/transcript-page\n/transcript-find message25\n/status\n/quit\n"
+    lassign [terminal_run $input] status out
+    list $status [regexp -all -line {^> reply:message} $out] \
+        [regexp -all -- {Lines 1-40 of 50} $out] \
+        [regexp -all -- {Lines 41-50 of 50} $out] \
+        [regexp -all -- {Lines 11-50 of 50} $out] \
+        [regexp -all -- {Lines 2-41 of 50} $out] \
+        [regexp -all -- {Use a retained line number from 1 to 50} $out] \
+        [expr {[string first {Usage: /transcript-next} $out] >= 0}] \
+        [expr {[string first "49: You: message25\n50: Agent: reply:message25" $out] >= 0}] \
+        [expr {[string first {Session: 25 completed, 0 failed, 0 rejected; exit status so far: 0} $out] >= 0}]
+} -result {0 25 2 1 1 2 2 1 1 1}
+
+test terminal-transcript-page-eviction {Actual eviction of the anchor is reported, clear also resets paging} -body {
+    lassign [terminal_run "hi\n/transcript-page\nmanylines\n/transcript-next\n/transcript-info\n/transcript-clear\n/transcript-page\nnew\n/transcript-page\n/status\n/quit\n"] status out
+    list $status [expr {[string first {Earlier page discarded; showing oldest retained lines} $out] >= 0}] \
+        [expr {[string first "Lines 1-40 of 2000\n1: row4" $out] >= 0}] \
+        [expr {[string first {Older lines discarded: 6} $out] >= 0}] \
+        [expr {[string first {No retained transcript} $out] >= 0}] \
+        [expr {[string first "Lines 1-2 of 2\n1: You: new\n2: Agent: reply:new" $out] >= 0}] \
+        [expr {[string first {Session: 3 completed, 0 failed, 0 rejected; exit status so far: 0} $out] >= 0}]
+} -result {0 1 1 1 1 1 1}
 
 test terminal-transcript-local {Replay, literal search, statistics and clear do not trigger requests or alter counts} -body {
     lassign [terminal_run "hi\n/transcript-info\n/transcript\n/transcript-find hi\n/status\n/transcript-clear\n/transcript-info\n/status\n/quit\n"] status out

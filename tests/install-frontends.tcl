@@ -28,12 +28,30 @@ foreach {name launch} {terminal tclsh gui wish} {
     }
 }
 # Exercise actual installed terminal and its sibling helper, with no live
-# provider or executable. Only local /help, /status and /quit are sent.
+# provider or executable. Only local commands are sent.
 set terminal [file join $installed terminal.tcl]
 set absent [file join $prefix share agent "missing-agent-[pid]"]
-set output [exec -- [info nameofexecutable] $terminal $absent ollama unused unused << "/help\n/status\n/quit\n"]
+set output [exec -- [info nameofexecutable] $terminal $absent ollama unused unused << "/help\n/transcript-page\n/transcript-tail\n/status\n/quit\n"]
 if {[string first {Local commands: /help, /status, /quit} $output] < 0 ||
+    [string first {/transcript-prev, /transcript-next, /transcript-tail} $output] < 0 ||
+    [regexp -all -- {No retained transcript} $output] != 2 ||
     [string first {Session: 0 completed, 0 failed, 0 rejected; exit status so far: 0} $output] < 0} {
     error "Installed terminal local commands differ"
+}
+# Reopen the installed script against an ordinary inert local echo fixture
+# to confirm that its sibling helper serves populated pages as well.
+set fd [file tempfile mock]
+try {
+    puts $fd {puts -nonewline "reply:[read stdin]"}
+    close $fd
+    set fd ""
+    set output [exec -- [info nameofexecutable] $terminal [info nameofexecutable] $mock unused unused << "hello\n/transcript-page 2\n/status\n/quit\n"]
+    if {[string first "Lines 2-2 of 2\n2: Agent: reply:hello" $output] < 0 ||
+        [string first {Session: 1 completed, 0 failed, 0 rejected; exit status so far: 0} $output] < 0} {
+        error "Installed terminal page differs"
+    }
+} finally {
+    if {$fd ne ""} {close $fd}
+    file delete -- $mock
 }
 puts "PASS: installed frontend files, headless help, invalid argv and local terminal commands"

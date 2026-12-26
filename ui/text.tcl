@@ -97,6 +97,47 @@ proc ::agent::terminalTranscriptFind {text query limit} {
     }
     return [list $rows 0]
 }
+# Pages use the same visible line numbers as terminalTranscriptFind. Keep
+# the cursor as a session-relative logical line internally so new appends
+# and removal of earlier lines do not silently move a retained page.
+proc ::agent::terminalTranscriptPage {text discarded anchor action {line ""} {size 40}} {
+    set total [::agent::transcriptLineCount $text]
+    if {!$total} {return [list 0 0 {} 0]}
+    if {$action eq "jump"} {
+        # A retained transcript has at most 2,000 lines. Limit the decimal
+        # spelling before conversion, avoid Tcl's octal interpretation,
+        # and reject everything outside the current snapshot.
+        if {![regexp {^[0-9]{1,4}$} $line] ||
+            [scan $line %d first] != 1 || $first < 1 || $first > $total} {
+            error "Use a retained line number from 1 to $total"
+        }
+    }
+    set expired 0
+    if {$action eq "tail"} {
+        set first [expr {max(1,$total-$size+1)}]
+    } elseif {$action ne "jump"} {
+        if {$anchor == 0} {
+            set first 1
+        } elseif {$anchor <= $discarded} {
+            set first 1
+            set expired 1
+        } else {
+            set first [expr {$anchor-$discarded}]
+            if {$action eq "prev"} {
+                set first [expr {max(1,$first-$size)}]
+            } elseif {$action eq "next" && $first+$size <= $total} {
+                incr first $size
+            }
+        }
+    }
+    set last [expr {min($total,$first+$size-1)}]
+    set rows {}
+    set number [expr {$first-1}]
+    foreach value [lrange [split $text "\n"] [expr {$first-1}] [expr {$last-1}]] {
+        lappend rows [list [incr number] $value]
+    }
+    return [list [expr {$discarded+$first}] $total $rows $expired]
+}
 # No implicit overwrite or command pipeline: use an absolute file path
 # and an exclusive create. This is only called by explicit local commands.
 proc ::agent::writeNewTranscript {path text} {
