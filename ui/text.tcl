@@ -74,6 +74,41 @@ proc ::agent::transcriptLinesToTrim {text limit} {
     }
     return $count
 }
+# Bound a local terminal transcript on complete logical lines. This is
+# unrelated to model history and never splits a UTF-8 character.
+proc ::agent::trimTerminalTranscript {text maxLines maxBytes} {
+    set drop [expr {max(0,[::agent::transcriptLineCount $text]-$maxLines)}]
+    set text [join [lrange [split $text "\n"] $drop end] "\n"]
+    set extra [::agent::transcriptLinesToTrim $text $maxBytes]
+    set text [join [lrange [split $text "\n"] $extra end] "\n"]
+    return [list $text [expr {$drop+$extra}]]
+}
+proc ::agent::terminalTranscriptFind {text query limit} {
+    set rows {}
+    if {$query eq "" || $text eq ""} {return [list $rows 0]}
+    set lines [split $text "\n"]
+    if {[string index $text end] eq "\n"} {set lines [lrange $lines 0 end-1]}
+    set number 0
+    foreach line $lines {
+        incr number
+        if {[string first $query $line] < 0} continue
+        if {[llength $rows] == $limit} {return [list $rows 1]}
+        lappend rows [list $number $line]
+    }
+    return [list $rows 0]
+}
+# No implicit overwrite or command pipeline: use an absolute file path
+# and an exclusive create. This is only called by explicit local commands.
+proc ::agent::writeNewTranscript {path text} {
+    if {$path eq ""} {error "Empty transcript path"}
+    set channel [open [file normalize $path] {WRONLY CREAT EXCL}]
+    try {
+        fconfigure $channel -encoding utf-8 -translation lf
+        puts -nonewline $channel $text
+    } finally {
+        close $channel
+    }
+}
 # Tk positive sizes are points, negative sizes are pixels. Keep the units
 # of the original font; adjust only the magnitude and preserve exact reset.
 proc ::agent::transcriptFontSize {current baseline action} {

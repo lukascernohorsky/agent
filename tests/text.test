@@ -291,6 +291,57 @@ test terminal-status-errors {Counts distinguish ordinary errors and preserve cum
         [expr {[string first {Session: 0 completed, 1 failed, 1 rejected; exit status so far: 2} $out] >= 0}] \
         [expr {[string first {Session: 1 completed, 1 failed, 1 rejected; exit status so far: 2} $out] >= 0}]
 } -result {2 1 1 1 1}
+test terminal-transcript-trim {Exact logical line and UTF-8 retention limits} -body {
+    list [::agent::trimTerminalTranscript "A\nč\nB\n" 2 3] \
+        [::agent::trimTerminalTranscript "a\nb\nc" 2 4] \
+        [::agent::trimTerminalTranscript "" 2000 4194304] \
+        [::agent::trimTerminalTranscript "abc" 1 1] \
+        [::agent::trimTerminalTranscript [string repeat "x\n" 2001] 2000 4194304]
+} -match glob -result [list [list "B\n" 2] [list "b\nc" 1] [list {} 0] [list {} 1] [list [string repeat "x\n" 2000] 1]]
+
+test terminal-transcript-find-literal {Literal line matching, no phantom trailing line and bounded output} -body {
+    list [::agent::terminalTranscriptFind "a*\nother\na*\n" "a*" 1] \
+        [::agent::terminalTranscriptFind "One\nONE\n" One 100] \
+        [::agent::terminalTranscriptFind "x\n" "" 100]
+} -result [list [list {{1 a*}} 1] [list {{1 One}} 0] [list {} 0]]
+
+test terminal-transcript-local {Replay, literal search, statistics and clear do not trigger requests or alter counts} -body {
+    lassign [terminal_run "hi\n/transcript-info\n/transcript\n/transcript-find hi\n/status\n/transcript-clear\n/transcript-info\n/status\n/quit\n"] status out
+    set session {Session: 1 completed, 0 failed, 0 rejected; exit status so far: 0}
+    list $status [expr {[string first "Lines: 2; UTF-8 bytes: 24" $out] >= 0}] \
+        [expr {[string first "You: hi\nAgent: reply:hi\n" $out] >= 0}] \
+        [expr {[string first "1: You: hi\n2: Agent: reply:hi" $out] >= 0}] \
+        [regexp -all -- $session $out] \
+        [expr {[string first "Transcript cleared" $out] >= 0}] \
+        [expr {[string first "Lines: 0; UTF-8 bytes: 0" $out] >= 0}]
+} -result {0 1 1 1 2 1 1}
+
+test terminal-transcript-save {Explicit export preserves exact UTF-8 LF and refuses an existing file} -constraints utf8locale -setup {
+    set saved [file join [::tcltest::temporaryDirectory] "terminal transcript [pid].txt"]
+    file delete -- $saved
+} -body {
+    set text "Příliš $emoji"
+    set command "/transcript-save $saved"
+    lassign [terminal_run "$text\n$command\nsecond\n$command\n/status\n/quit\n"] status out
+    set channel [open $saved rb]
+    try {set bytes [read $channel]} finally {close $channel}
+    list $status [expr {$bytes eq [encoding convertto utf-8 "You: $text\nAgent: reply:$text\n"]}] \
+        [expr {[string first "Transcript saved" $out] >= 0}] \
+        [expr {[string first "Unable to save transcript to a new file" $out] >= 0}] \
+        [expr {[string first "Session: 2 completed, 0 failed, 0 rejected" $out] >= 0}]
+} -cleanup {
+    file delete -- $saved
+} -result {0 1 1 1 1}
+
+test terminal-transcript-sanitized {Replay stores only sanitized successful responses, never failed input} -body {
+    set text "safe\u001b[format %s {31m}]"
+    lassign [terminal_run "$text\nfail\n/transcript\n/status\n/quit\n"] status out
+    list $status [expr {[string first "\u001b" $out] < 0}] \
+        [expr {[string first "You: safe?31m\nAgent: reply:safe?31m" $out] >= 0}] \
+        [expr {[string first "You: fail" $out] < 0}] \
+        [expr {[string first "Session: 1 completed, 1 failed, 0 rejected" $out] >= 0}]
+} -result {1 1 1 1 1}
+
 ::tcltest::removeFile terminal-mock.tcl
 # Use tclsh deliberately: --help and malformed arguments need no Tk display.
 foreach {name launch} {gui wish terminal tclsh} {
