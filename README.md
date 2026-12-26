@@ -463,3 +463,14 @@ search reports up to 100 matching retained lines; export is explicit,
 UTF-8/LF, and creates a new file only, refusing existing paths. A failed
 export does not change request counts or session exit status. Nothing is
 automatically saved when exiting the terminal.
+
+The terminal transcript candidate now qualifies against the exact libai
+PR #74 test checkout
+`2d939956082c1f0141b3d8a3ebcec370861a8be3a5fe7200830fe36124c76baf`
+(tree `a7deef873eb20fe07a93a472fd6371ea08c03bf747c832bbc9346253ba9a0e07`).
+Native Make #84 (GNU and BSD) and C17 #190 passed all three libai jobs,
+including the actual relocated libcurl development paths and portable
+pkg-config argument decoder. Against the freshly relocated standard
+CMake libai package Agent's local GNU/BSD core/session, 46 text tests,
+five host-gate models, GUI-exit check and installed frontends passed.
+Hosted graphical and full Agent qualification remain pending.
