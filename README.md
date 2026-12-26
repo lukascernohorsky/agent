@@ -576,3 +576,21 @@ cases, five host checks, one GUI-exit check and installed frontends passed
 against the physically relocated package. The new terminal commands
 are tested with inert local transcript fixtures; hosted qualification
 of this Agent candidate remains pending.
+
+The GUI composer also displays live UTF-8 input bytes and how many bytes
+remain (or exceed) the existing 1 MiB prompt limit. A parked draft has an
+independent count; parking, restoring, swapping and discarding update it.
+This is not a token estimate or a new restriction. The draft stays
+editable, and the previous send and parking checks remain authoritative.
+
+Agent #90's contextual-search candidate subsequently passed Native Make
+#121 (75/75 actual Tk cases on each GNU/BSD lane) and C17 #227.
+The live composer-budget candidate now consumes qualified libai #80
+checkout `51605fc710279f3d0808c64b4d4df2d0a4b2145205024d90f2d0285c2873ae3f`
+(tree `a11a3e890696e816e81b884074ee4c3b5721ba5c5975de596ee169375d2b6b65`).
+Native Make #90 and C17 #196 completed all three libai jobs, including
+effective C/API metadata disagreement rejection and the multi-config
+package tests. Both local GNU/BSD Agent lanes passed core/session,
+62 text cases, five host checks, one GUI-exit case and actual installed
+frontends with the relocated new package. Four new graphical cases
+await actual hosted Tk qualification.

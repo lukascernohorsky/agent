@@ -196,7 +196,7 @@ while {1} {
         }
         continue
     }
-    if {[::agent::utf8Bytes $prompt] > 1048576 || [string first "\u0000" $prompt] >= 0} {
+    if {[::agent::utf8Bytes $prompt] > [::agent::promptByteLimit] || [string first "\u0000" $prompt] >= 0} {
         puts stderr "Invalid or oversized prompt"
         incr rejected
         set status 2

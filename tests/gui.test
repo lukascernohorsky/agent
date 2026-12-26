@@ -1810,5 +1810,98 @@ test agent-gui-75 {Hidden tools retain chooser; clear invalidates even recycled 
     updateTranscriptTools
     clearTranscript
 } -result {0 1 1 1 1 {New 20}}
+test agent-gui-76 {Live composer size observes edits and coalesces updates without altering selection} -setup {
+    .prompt delete 0 end
+    set parkedPrompt {}
+    update idletasks
+} -body {
+    .prompt insert 0 "A\u010d"
+    set pending $composerBudgetPending
+    .prompt insert end "\u00e9"
+    .prompt selection range 1 2
+    .prompt icursor 1
+    set snap [promptSnapshot]
+    set coalesced [expr {$pending ne {} && $pending eq $composerBudgetPending}]
+    update idletasks
+    set first [.promptBudget cget -text]
+    set same [expr {[promptSnapshot] eq $snap}]
+    .prompt delete 1 2
+    update idletasks
+    list $coalesced $first $same [.promptBudget cget -text] $composerBudgetPending
+} -cleanup {
+    .prompt delete 0 end
+} -result {1 {Prompt: 5/1048576 UTF-8 bytes (1048571 left)} 1 {Prompt: 3/1048576 UTF-8 bytes (1048573 left)} {}}
+
+test agent-gui-77 {Park swap restore and discard keep independent live composer counts} -setup {
+    .prompt delete 0 end
+    set parkedPrompt {}
+    .prompt insert 0 "\u010d\u00e9"
+    .prompt selection range 0 1
+    .prompt icursor 1
+    set original [promptSnapshot]
+} -body {
+    promptDraft park
+    update idletasks
+    set parked [.promptBudget cget -text]
+    .prompt insert 0 abc
+    promptDraft swap
+    update idletasks
+    set swapped [.promptBudget cget -text]
+    set same [expr {[promptSnapshot] eq $original}]
+    .prompt delete 0 end
+    promptDraft restore
+    update idletasks
+    set restored [.promptBudget cget -text]
+    promptDraft park
+    .prompt insert 0 XYZ
+    update idletasks
+    promptDraft discard
+    update idletasks
+    list $parked $swapped $same $restored [.promptBudget cget -text] [.prompt get]
+} -cleanup {
+    set parkedPrompt {}
+    .prompt delete 0 end
+} -result {{Prompt: 0/1048576 UTF-8 bytes (1048576 left); parked: 4 bytes} {Prompt: 4/1048576 UTF-8 bytes (1048572 left); parked: 3 bytes} 1 {Prompt: 3/1048576 UTF-8 bytes (1048573 left)} {Prompt: 3/1048576 UTF-8 bytes (1048573 left)} XYZ}
+
+test agent-gui-78 {Exact byte limit and oversized prompt stay editable with existing send rejection} -setup {
+    .prompt delete 0 end
+    set parkedPrompt {}
+    .prompt insert 0 [string repeat x [::agent::promptByteLimit]]
+    set priorRejected $rejected
+} -body {
+    update idletasks
+    set exact [.promptBudget cget -text]
+    .prompt insert end "\u010d"
+    update idletasks
+    set over [.promptBudget cget -text]
+    .send invoke
+    list $exact $over [.status cget -text] [expr {$rejected == $priorRejected+1}] \
+        $channel [expr {[string index [.prompt get] end] eq "\u010d"}]
+} -cleanup {
+    .prompt delete 0 end
+    set rejected $priorRejected
+    .status configure -text Ready
+} -result {{Prompt: 1048576/1048576 UTF-8 bytes (0 left)} {Prompt: 1048578/1048576 UTF-8 bytes (2 over)} {Prompt too large} 1 {} 1}
+
+test agent-gui-79 {Composer feedback remains visible with collapsed tools and no active-request changes} -setup {
+    .prompt delete 0 end
+    .prompt insert 0 abc
+    set channel [file tempfile tmp]
+    set before [list $completed $failedRequests $rejected $channel [.status cget -text]]
+    set showTranscriptTools 0
+    updateTranscriptTools
+} -body {
+    .prompt insert end "\u010d"
+    update idletasks
+    list [winfo ismapped .promptBudget] [.promptBudget cget -text] \
+        [expr {$before eq [list $completed $failedRequests $rejected $channel [.status cget -text]]}]
+} -cleanup {
+    close $channel
+    set channel {}
+    file delete -- $tmp
+    .prompt delete 0 end
+    set showTranscriptTools 1
+    updateTranscriptTools
+} -result {1 {Prompt: 5/1048576 UTF-8 bytes (1048571 left)} 1}
 source [file join $root tests gui-test-finish.tcl]
 finishGuiTests

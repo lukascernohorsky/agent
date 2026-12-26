@@ -4,6 +4,24 @@ namespace eval ::agent {}
 proc ::agent::utf8Bytes {text} {
     string length [encoding convertto utf-8 $text]
 }
+proc ::agent::promptByteLimit {} {return 1048576}
+# This is local input size, not a model's token estimate. The parked
+# draft is independent and does not consume the current prompt's limit.
+proc ::agent::composerByteBudget {current parked} {
+    set limit [::agent::promptByteLimit]
+    set bytes [::agent::utf8Bytes $current]
+    set remaining [expr {$limit - $bytes}]
+    if {$remaining < 0} {
+        set detail "[expr {-$remaining}] over"
+    } else {
+        set detail "$remaining left"
+    }
+    set result "Prompt: $bytes/$limit UTF-8 bytes ($detail)"
+    if {$parked ne {}} {
+        append result "; parked: [::agent::utf8Bytes [lindex $parked 0]] bytes"
+    }
+    return $result
+}
 # Preserve model formatting while ensuring the next prompt starts on a new line.
 proc ::agent::withFinalNewline {text} {
     if {[string index $text end] ne "\n"} {append text "\n"}
