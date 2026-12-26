@@ -390,3 +390,9 @@ Native Make #79 and C17 #185 passed all three libai jobs on this tree.
 The embedded CMake packaging changes do not replace the standalone
 installed archive consumed by Agent. Downstream graphical qualification
 of the marked-matches candidate remains pending.
+
+Native Make #110 completed the marked-matches behavior checks but reported
+an exact-string mismatch in GUI case 59: its expected list had five spaces
+between two elements, whereas the actual Tcl list had one. All asserted
+values matched, including the 500/501 boundary. The canonical expected list
+preserves the original exact assertions; requalification is pending.

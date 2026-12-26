@@ -1279,7 +1279,7 @@ test agent-gui-59 {Mark snapshot cap is exact, adjacent matches count separately
     set followTranscript $oldFollow
     set transcriptQuery ""
     clearTranscript
-} -result {{{500 matches marked} 500 1 1} {{} {}} {{First 500 matches marked} 500}     {{0 matches marked} {}} {} {} 1 disabled {}}
+} -result [list {{500 matches marked} 500 1 1} {{} {}} {{First 500 matches marked} 500} {{0 matches marked} {}} {} {} 1 disabled {}]
 
 source [file join $root tests gui-test-finish.tcl]
 finishGuiTests
