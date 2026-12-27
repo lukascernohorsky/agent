@@ -460,7 +460,7 @@ static void help_topic(FILE *stream,const char *topic,size_t length)
         {"context","/context: show local diagnostic budget, history and last explicit runtime observation."},
         {"context-refresh","/context-refresh: explicitly query configured Ollama /api/ps for the selected model."},
         {"model-info","/model-info: explicitly query configured Ollama /api/show for the selected model metadata."},
-        {"provider","/provider: show configured provider, model and requested generation settings without a request."},
+        {"provider","/provider: show configured provider, model and requested generation/response settings without a request."},
         {"models","/models: show the last explicit model catalog observation locally."},
         {"models-refresh","/models-refresh: explicitly list models using the configured full endpoint."},
         {"model","/model N: select a numbered catalog entry locally; changing models requires empty history."},
@@ -591,6 +591,11 @@ int main(int argc,char **argv)
 #else
         puts("Sampling options unavailable in this libai build.");
 #endif
+#ifdef LIBAI_HAVE_JSON_OBJECT_RESPONSE
+        puts("Response format: AGENT_RESPONSE_FORMAT=text|json-object (default text; JSON object is validated data only).");
+#else
+        puts("JSON-object response mode unavailable in this libai build.");
+#endif
         return 0;
     }
     int interactive=argc==5 && !strcmp(argv[4],"--interactive");
@@ -667,6 +672,14 @@ int main(int argc,char **argv)
     for(size_t i=0;i<sizeof sampling_env/sizeof sampling_env[0];i++)
         if(getenv(sampling_env[i])) {fputs("Sampling settings require a newer libai build\n",stderr);return 2;}
 #endif
+    const char *response_format=getenv("AGENT_RESPONSE_FORMAT");
+    int response_json=response_format && !strcmp(response_format,"json-object");
+    if(response_format && !response_json && strcmp(response_format,"text")) {
+        fputs("Invalid AGENT_RESPONSE_FORMAT (expected text or json-object)\n",stderr);return 2;
+    }
+#ifndef LIBAI_HAVE_JSON_OBJECT_RESPONSE
+    if(response_json) {fputs("JSON-object response mode requires a newer libai build\n",stderr);return 2;}
+#endif
     if(ide_http_init()) return 1;
     ide_ollama_config o={NULL,120000,argv[2]};
     ide_llama_config l={NULL,120000,argv[2]};
@@ -697,6 +710,16 @@ int main(int argc,char **argv)
         .generation={.output_tokens=requested_llama_max},.sampling=sampling};
     if(sampling.enabled) c.provider=strcmp(argv[1],"ollama")?
         libai_llama_provider_sampling(&llama_sampling):libai_ollama_provider_sampling(&ollama_sampling);
+#endif
+#ifdef LIBAI_HAVE_JSON_OBJECT_RESPONSE
+    libai_ollama_format_config ollama_format={.transport=o,
+        .generation={.context_tokens=requested_ctx,.output_tokens=requested_predict},
+        .sampling=sampling,.format=LIBAI_RESPONSE_JSON_OBJECT};
+    libai_llama_format_config llama_format={.transport=l,
+        .generation={.output_tokens=requested_llama_max},
+        .sampling=sampling,.format=LIBAI_RESPONSE_JSON_OBJECT};
+    if(response_json) c.provider=strcmp(argv[1],"ollama")?
+        libai_llama_provider_format(&llama_format):libai_ollama_provider_format(&ollama_format);
 #endif
     static agent_session session;
     c.session=interactive?&session:NULL;
@@ -839,6 +862,8 @@ int main(int argc,char **argv)
                 fputs("\nChat endpoint: configured (not verified)\n",stderr);
                 fprintf(stderr,"Model listing endpoint: %s\n",c.models_url && *c.models_url?"configured (not verified)":"not configured");
                 fputs("CLI request mode: chat (non-streaming)\n",stderr);
+                fprintf(stderr,"Requested response format: %s\n",response_json?
+                    "json-object (validated complete object; not schema or remote capability verification)":"text (default)");
                 fprintf(stderr,"Runtime context endpoint: %s\n",
                     c.runtime_url && *c.runtime_url?"configured (not verified)":"not configured");
                 fprintf(stderr,"Model info endpoint: %s\n",

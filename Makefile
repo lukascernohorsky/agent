@@ -58,6 +58,10 @@ integration:
 	$(TCLSH) tests/draft-native-fixture.tcl $(TCLSH) tests/draft-native-loopback.tcl ./build/agent
 	$(MAKE) check-native-draft
 	$(TCLSH) tests/sampling-fixture.tcl $(TCLSH) tests/sampling-loopback.tcl ./build/agent
+	$(TCLSH) tests/response-format-local.tcl ./build/agent
+	if ./build/agent --help | grep -q '^Response format: AGENT_RESPONSE_FORMAT='; then \
+	    $(TCLSH) tests/response-format-fixture.tcl $(TCLSH) tests/response-format-loopback.tcl ./build/agent; \
+	fi
 	$(TCLSH) tests/generation-options.tcl ./build/agent "$(LIBAI_FIXTURE)"
 .PHONY: integration
 

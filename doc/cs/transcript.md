@@ -211,6 +211,19 @@ UTF-8 a nikdy nepřepíše existující soubor. Zrušení výběru nic nemění.
 automaticky a neodesílá požadavek; vložený obsah zůstane do samostatného
 Apply dočasný.
 
+### Volitelný formát JSON v nativním CLI
+
+Proměnná `AGENT_RESPONSE_FORMAT=json-object` výslovně požádá Ollama nebo
+llama.cpp o JSON objekt; vyžaduje příslušné API libai. Nenastavená hodnota
+nebo `text` zachovává původní textový požadavek. Neplatné hodnoty se
+odmítají před síťovým požadavkem. Ověřený úplný JSON objekt je vrácen
+doslovně jako data; nejde o ověření schématu či schopnosti serveru.
+Nic se automaticky neinterpretuje, nespouští ani neopakuje. Neplatný JSON,
+neúplný objekt, duplicitní klíč nebo překročený limit parseru znamená selhání
+bez částečného výstupu či zápisu do historie. Koncept zůstane při selhání
+uložen v paměti. Při načtení archivu se používá aktuálně zvolený formát.
+Starší libai podporuje text, ale režim JSON objektu jednoznačně odmítne.
+
 ### Víceřádkový koncept v terminálu
 
 Nativní režim `agent … --interactive` podporuje stejných sedm paměťových

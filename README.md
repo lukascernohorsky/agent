@@ -58,6 +58,22 @@ built Agent executable.
 
 ## Using the native CLI
 
+The native CLI optionally requests structured output with
+`AGENT_RESPONSE_FORMAT=json-object` (requires libai's JSON-object API).
+Absent or explicit `text` uses identical default text requests. Invalid
+values, including empty strings, are rejected before contacting a provider.
+Ollama receives `format:"json"`; llama.cpp receives
+`response_format:{"type":"json_object"}`. Generation/sampling settings
+remain independent. The response is a complete validated JSON object,
+not a schema guarantee or remote capability check, and is returned
+verbatim as data; no automatic execution, tool parsing, retries or fallback.
+Malformed or incomplete objects, duplicate decoded keys, or the library's
+bounded parser limits fail the request without printing or saving partial
+content. A failed staged send retains the draft; an archive stores
+messages only and replay uses the current explicit format setting.
+Older libai versions support text and reject explicit JSON-object mode.
+
+
 Example endpoints for locally running providers (replace model IDs and
 URLs with your own trusted settings):
 
