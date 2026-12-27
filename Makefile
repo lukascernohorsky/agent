@@ -6,13 +6,14 @@ LIBAI_INCLUDE ?= $(LIBAI)/src
 LIBAI_ARCHIVE ?= $(LIBAI)/build/libai.a
 LIBAI_FIXTURE ?= $(LIBAI)/tests/http_fixture.tcl
 PREFIX ?= /usr/local
+AGENT_SOURCES = src/agent.c src/main.c src/session_archive.c
 TOKEN_USAGE_CPPFLAGS ?=
 # Set TOKEN_USAGE_CPPFLAGS=-DAGENT_ENABLE_TOKEN_USAGE with matching libai headers/archive.
 all: build/agent
 
-build/agent: src/main.c src/agent.c src/agent.h src/session.h src/context_display.h $(LIBAI_ARCHIVE) Makefile force-agent-build
+build/agent: $(AGENT_SOURCES) src/agent.h src/session.h src/session_archive.h src/context_display.h $(LIBAI_ARCHIVE) Makefile force-agent-build
 	mkdir -p build
-	$(CC) $(CPPFLAGS) $(TOKEN_USAGE_CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -I"$(LIBAI_INCLUDE)" src/agent.c src/main.c $(LIBAI_ARCHIVE) $(LDFLAGS) `$(PKG_CONFIG) --libs libcurl` -o $@
+	$(CC) $(CPPFLAGS) $(TOKEN_USAGE_CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -I"$(LIBAI_INCLUDE)" $(AGENT_SOURCES) $(LIBAI_ARCHIVE) $(LDFLAGS) `$(PKG_CONFIG) --libs libcurl` -o $@
 
 check:
 	$(TCLSH) ci/check-native-host.tcl
@@ -21,6 +22,8 @@ check:
 	./build/core
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -Isrc tests/session.c -o build/session
 	./build/session
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -Isrc tests/session_archive.c src/session_archive.c -o build/session-archive
+	./build/session-archive
 
 # Installation deliberately consumes an already built executable.
 install:
@@ -47,6 +50,7 @@ integration:
 	$(TCLSH) "$(LIBAI_FIXTURE)" $(TCLSH) tests/runtime-context-loopback.tcl ./build/agent
 	$(TCLSH) "$(LIBAI_FIXTURE)" $(TCLSH) tests/model-catalog-loopback.tcl ./build/agent
 	$(TCLSH) "$(LIBAI_FIXTURE)" $(TCLSH) tests/model-info-loopback.tcl ./build/agent
+	$(TCLSH) tests/session-archive-fixture.tcl $(TCLSH) tests/session-archive-loopback.tcl ./build/agent
 	$(TCLSH) tests/generation-options.tcl ./build/agent "$(LIBAI_FIXTURE)"
 .PHONY: integration
 
@@ -71,9 +75,9 @@ check-token-toggle:
 check-runtime-context:
 	$(TCLSH) ci/check-native-host.tcl
 	mkdir -p build
-	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -I"$(LIBAI_INCLUDE)" -Dlibai_ollama_runtime_query=agent_test_runtime_query -Dide_provider_execute=agent_test_provider_execute src/agent.c src/main.c tests/runtime_context_mock.c $(LIBAI_ARCHIVE) $(LDFLAGS) `$(PKG_CONFIG) --libs libcurl` -o build/runtime-context-off
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -I"$(LIBAI_INCLUDE)" -Dlibai_ollama_runtime_query=agent_test_runtime_query -Dide_provider_execute=agent_test_provider_execute $(AGENT_SOURCES) tests/runtime_context_mock.c $(LIBAI_ARCHIVE) $(LDFLAGS) `$(PKG_CONFIG) --libs libcurl` -o build/runtime-context-off
 	$(TCLSH) tests/runtime-context-mock.tcl ./build/runtime-context-off off
-	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -I"$(LIBAI_INCLUDE)" -DAGENT_ENABLE_TOKEN_USAGE -Dlibai_ollama_runtime_query=agent_test_runtime_query -Dide_provider_execute=agent_test_provider_execute src/agent.c src/main.c tests/runtime_context_mock.c $(LIBAI_ARCHIVE) $(LDFLAGS) `$(PKG_CONFIG) --libs libcurl` -o build/runtime-context-on
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -I"$(LIBAI_INCLUDE)" -DAGENT_ENABLE_TOKEN_USAGE -Dlibai_ollama_runtime_query=agent_test_runtime_query -Dide_provider_execute=agent_test_provider_execute $(AGENT_SOURCES) tests/runtime_context_mock.c $(LIBAI_ARCHIVE) $(LDFLAGS) `$(PKG_CONFIG) --libs libcurl` -o build/runtime-context-on
 	$(TCLSH) tests/runtime-context-mock.tcl ./build/runtime-context-on on
 .PHONY: check-runtime-context
 
@@ -82,9 +86,9 @@ check-runtime-context:
 check-model-catalog:
 	$(TCLSH) ci/check-native-host.tcl
 	mkdir -p build
-	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -I"$(LIBAI_INCLUDE)" -Dide_provider_execute=agent_catalog_provider_execute -Dlibai_ollama_runtime_query=agent_catalog_runtime_query src/agent.c src/main.c tests/model_catalog_mock.c $(LIBAI_ARCHIVE) $(LDFLAGS) `$(PKG_CONFIG) --libs libcurl` -o build/model-catalog-off
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -I"$(LIBAI_INCLUDE)" -Dide_provider_execute=agent_catalog_provider_execute -Dlibai_ollama_runtime_query=agent_catalog_runtime_query $(AGENT_SOURCES) tests/model_catalog_mock.c $(LIBAI_ARCHIVE) $(LDFLAGS) `$(PKG_CONFIG) --libs libcurl` -o build/model-catalog-off
 	$(TCLSH) tests/model-catalog-mock.tcl ./build/model-catalog-off off
-	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -I"$(LIBAI_INCLUDE)" -DAGENT_ENABLE_TOKEN_USAGE -Dide_provider_execute=agent_catalog_provider_execute -Dlibai_ollama_runtime_query=agent_catalog_runtime_query src/agent.c src/main.c tests/model_catalog_mock.c $(LIBAI_ARCHIVE) $(LDFLAGS) `$(PKG_CONFIG) --libs libcurl` -o build/model-catalog-on
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -I"$(LIBAI_INCLUDE)" -DAGENT_ENABLE_TOKEN_USAGE -Dide_provider_execute=agent_catalog_provider_execute -Dlibai_ollama_runtime_query=agent_catalog_runtime_query $(AGENT_SOURCES) tests/model_catalog_mock.c $(LIBAI_ARCHIVE) $(LDFLAGS) `$(PKG_CONFIG) --libs libcurl` -o build/model-catalog-on
 	$(TCLSH) tests/model-catalog-mock.tcl ./build/model-catalog-on on
 .PHONY: check-model-catalog
 
@@ -92,8 +96,17 @@ check-model-catalog:
 check-model-info:
 	$(TCLSH) ci/check-native-host.tcl
 	mkdir -p build
-	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -I"$(LIBAI_INCLUDE)" -Dide_provider_execute=agent_info_provider_execute -Dlibai_ollama_runtime_query=agent_info_runtime_query -Dlibai_ollama_model_context_query=agent_info_model_query src/agent.c src/main.c tests/model_info_mock.c $(LIBAI_ARCHIVE) $(LDFLAGS) `$(PKG_CONFIG) --libs libcurl` -o build/model-info-off
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -I"$(LIBAI_INCLUDE)" -Dide_provider_execute=agent_info_provider_execute -Dlibai_ollama_runtime_query=agent_info_runtime_query -Dlibai_ollama_model_context_query=agent_info_model_query $(AGENT_SOURCES) tests/model_info_mock.c $(LIBAI_ARCHIVE) $(LDFLAGS) `$(PKG_CONFIG) --libs libcurl` -o build/model-info-off
 	$(TCLSH) tests/model-info-mock.tcl ./build/model-info-off off
-	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -I"$(LIBAI_INCLUDE)" -DAGENT_ENABLE_TOKEN_USAGE -Dide_provider_execute=agent_info_provider_execute -Dlibai_ollama_runtime_query=agent_info_runtime_query -Dlibai_ollama_model_context_query=agent_info_model_query src/agent.c src/main.c tests/model_info_mock.c $(LIBAI_ARCHIVE) $(LDFLAGS) `$(PKG_CONFIG) --libs libcurl` -o build/model-info-on
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -I"$(LIBAI_INCLUDE)" -DAGENT_ENABLE_TOKEN_USAGE -Dide_provider_execute=agent_info_provider_execute -Dlibai_ollama_runtime_query=agent_info_runtime_query -Dlibai_ollama_model_context_query=agent_info_model_query $(AGENT_SOURCES) tests/model_info_mock.c $(LIBAI_ARCHIVE) $(LDFLAGS) `$(PKG_CONFIG) --libs libcurl` -o build/model-info-on
 	$(TCLSH) tests/model-info-mock.tcl ./build/model-info-on on
 .PHONY: check-model-info
+
+check-session-archive:
+	$(TCLSH) ci/check-native-host.tcl
+	mkdir -p build
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -I"$(LIBAI_INCLUDE)" -Dide_provider_execute=agent_archive_provider_execute $(AGENT_SOURCES) tests/session_archive_mock.c $(LIBAI_ARCHIVE) $(LDFLAGS) `$(PKG_CONFIG) --libs libcurl` -o build/session-archive-off
+	$(TCLSH) tests/session-archive-mock.tcl ./build/session-archive-off off
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -I"$(LIBAI_INCLUDE)" -DAGENT_ENABLE_TOKEN_USAGE -Dide_provider_execute=agent_archive_provider_execute $(AGENT_SOURCES) tests/session_archive_mock.c $(LIBAI_ARCHIVE) $(LDFLAGS) `$(PKG_CONFIG) --libs libcurl` -o build/session-archive-on
+	$(TCLSH) tests/session-archive-mock.tcl ./build/session-archive-on on
+.PHONY: check-session-archive

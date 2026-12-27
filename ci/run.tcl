@@ -45,6 +45,7 @@ if {$libai ne {}} {
     run $make {*}$flags TCLSH=[info nameofexecutable] check-runtime-context
     run $make {*}$flags TCLSH=[info nameofexecutable] check-model-catalog
     run $make {*}$flags TCLSH=[info nameofexecutable] check-model-info
+    run $make {*}$flags TCLSH=[info nameofexecutable] check-session-archive
     if {$fixture ne {}} {
         set ::env(AGENT_REQUIRE_OPTIONS) 1
         try {run $make {*}$flags LIBAI_FIXTURE=$fixture TCLSH=[info nameofexecutable] integration} finally {unset ::env(AGENT_REQUIRE_OPTIONS)}

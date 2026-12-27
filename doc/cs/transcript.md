@@ -342,3 +342,37 @@ strom `22e026ef1f812d72254154a374a224c9512c7555fafcef1d404ca1cdd8891fab`.
 Obě linuxové nativní úlohy i úloha FreeBSD ověřují přesné připnutí.
 Libai prošla Native Make #124 a C17 #230 (3 ze 3 úloh); základní
 C17 test Agenta je na libai nezávislý.
+
+
+## Místní archiv a obnovení historie nativního CLI
+
+`/history-save PATH` výslovně vytvoří nový archiv relace a
+`/history-load PATH` obnoví archiv do prázdné a úplné historie. Cesta je
+zbytek příkazového řádku po oddělovacích mezerách (může obsahovat mezery,
+bez expanze shellu). Bez výslovného příkazu se nic neukládá ani nenačítá,
+například při startu, ukončení nebo změně modelu. Ani jeden příkaz
+nevyvolá síťový požadavek; teprve další běžný chat zahrne obnovené tahy.
+Načítejte pouze důvěryhodné archivy, které chcete odeslat zvolenému
+poskytovateli. Typ poskytovatele a přesný model musí být stejné, adresa
+serveru ani přihlašovací údaje, limity, údaje o modelu či měření tokenů se
+neukládají. Po načtení se původní měření a pozorování zruší, kumulativní
+návratový stav chatu zůstane beze změny.
+
+**Soukromí:** archiv obsahuje nešifrovanou soukromou konverzaci. Uložte jej
+do důvěryhodného adresáře a chraňte nebo odstraňte podle potřeby. Nový
+soubor se vytváří výlučně (v POSIX režimu 0600 nebo přísněji dle umask),
+nikdy se nepřepíše existující soubor ani koncový symbolický odkaz. Windows
+používá běžná práva souborového systému. Při chybě zápisu může zůstat nový
+neúplný soubor, ne však přepsaný starý. Chybný nebo neúplný archiv se
+odmítne bez změny historie. Formát nezajišťuje šifrování ani autentizaci.
+
+Binární formát v1: `AGSESS1` a LF, jeden bajt poskytovatele (`O` nebo `L`),
+32bitová délka identifikátoru modelu (big-endian) a jeho bajty, počet zpráv
+(32bitový big-endian) a střídavě zprávy uživatele a asistenta (32bitová
+délka a přesné bajty). Data za poslední zprávou nejsou dovolena. Prázdný
+archiv nebo prázdná odpověď asistenta jsou přípustné; uživatelská zpráva
+musí být neprázdná a nesmí obsahovat NUL. Limity jsou 1 MiB zpráv,
+256 zpráv, 1024 bajtů identifikátoru modelu a 4096 bajtů cesty. Načítá se
+jen běžný soubor do dočasného bufferu a až po úplné kontrole a úspěšném
+uzavření se historie zveřejní. Nic se nevyřazuje automaticky, model se
+nemění; neúplnou historii nelze uložit ani nahradit bez `/clear`.

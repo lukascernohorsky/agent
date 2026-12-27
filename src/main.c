@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "agent.h"
 #include "session.h"
+#include "session_archive.h"
 #include "http.h"
 #include "llama_provider.h"
 #include "ollama_tags.h"
@@ -333,6 +334,8 @@ static void help_topic(FILE *stream,const char *topic,size_t length)
         {"help","/help [COMMAND|all]: list commands, describe one, or show all descriptions."},
         {"history","/history: show complete turns, stored bytes by role and free local storage."},
         {"history-sizes","/history-sizes [N]: list byte counts for all or the newest N complete turns, without content."},
+        {"history-save","/history-save PATH: save complete history in a new local plaintext archive (private conversation data)."},
+        {"history-load","/history-load PATH: load a matching local session archive into empty history, without sending."},
         {"status","/status: show cumulative exit status and stored history completeness."},
         {"context","/context: show local diagnostic budget, history and last explicit runtime observation."},
         {"context-refresh","/context-refresh: explicitly query configured Ollama /api/ps for the selected model."},
@@ -395,7 +398,7 @@ int main(int argc,char **argv)
         puts("Usage: agent ollama|llama FULL_CHAT_URL MODEL [--interactive] < prompt.txt");
         puts("       agent --help | --help-commands | --version");
         puts("Read a single prompt from stdin, or use --interactive for line-oriented conversations.");
-        puts("Interactive commands: /help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes [N] /keep-turns N /keep-preview N /status /context-refresh /models /models-refresh /model N /model-info");
+        puts("Interactive commands: /help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes [N] /keep-turns N /keep-preview N /status /context-refresh /models /models-refresh /model N /model-info /history-save PATH /history-load PATH");
 #ifdef AGENT_ENABLE_TOKEN_USAGE
         puts("                      /usage");
 #endif
@@ -545,7 +548,7 @@ int main(int argc,char **argv)
                 continue;
             }
             if(n==5 && !memcmp(prompt,"/help",5)) {
-                fputs("/help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes [N] /keep-turns N /keep-preview N /status /context-refresh /models /models-refresh /model N /model-info",stderr);
+                fputs("/help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes [N] /keep-turns N /keep-preview N /status /context-refresh /models /models-refresh /model N /model-info /history-save PATH /history-load PATH",stderr);
 #ifdef AGENT_ENABLE_TOKEN_USAGE
                 fputs(" /usage",stderr);
 #endif
@@ -745,6 +748,31 @@ int main(int argc,char **argv)
             }
             if(n==14 && !memcmp(prompt,"/history-sizes",14)) {
                 history_sizes(&session,AGENT_SESSION_MESSAGES/2);
+                continue;
+            }
+            if(n>=13 && (!memcmp(prompt,"/history-save",13) || !memcmp(prompt,"/history-load",13)) &&
+               (n==13 || prompt[13]==' ' || prompt[13]=='\t')) {
+                int save=prompt[9]=='s';
+                size_t start=13;
+                while(start<n && (prompt[start]==' ' || prompt[start]=='\t')) ++start;
+                if(start==n || n-start>AGENT_ARCHIVE_PATH_MAX) {
+                    fprintf(stderr,"Usage: /history-%s PATH\n",save?"save":"load");continue;
+                }
+                if(c.history_incomplete || (!save && (session.count || session.used))) {
+                    fputs(save?"History incomplete; use /clear to reset\n":
+                        "History load requires empty complete history; use /clear first\n",stderr);continue;
+                }
+                prompt[n]='\0';
+                agent_archive_result r=save?agent_archive_save(prompt+start,&session,argv[1],c.model):
+                    agent_archive_load(prompt+start,&session,argv[1],c.model);
+                if(r==AGENT_ARCHIVE_OK) {
+                    if(!save) client_context_begin(&c,requested_ctx);
+                    fprintf(stderr,"History %s: %zu complete turns, %zu bytes%s\n",save?"saved":"loaded",session.count/2,session.used,
+                        save?" (new local plaintext archive; contains private conversation data)":" (local; included in future chat requests)");
+                } else if(r==AGENT_ARCHIVE_EXISTS) fputs("History save refused: file already exists\n",stderr);
+                else if(r==AGENT_ARCHIVE_IDENTITY) fputs("History load refused: provider or model differs\n",stderr);
+                else if(r==AGENT_ARCHIVE_INVALID) fprintf(stderr,"History %s refused: invalid archive or argument\n",save?"save":"load");
+                else fprintf(stderr,"History %s failed: local file I/O error\n",save?"save":"load");
                 continue;
             }
             if(n==8 && !memcmp(prompt,"/history",8)) {

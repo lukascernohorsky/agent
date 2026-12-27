@@ -131,6 +131,42 @@ The optional Tcl GUI/terminal frontends launch independent one-shot chats,
 so this persistent context command belongs only to the native interactive
 CLI.
 
+### Save and resume native conversation history locally
+
+In the persistent native CLI, `/history-save PATH` writes a new session
+archive and `/history-load PATH` explicitly restores one into empty,
+complete history. The rest of the line after separating whitespace is
+used as the literal path (spaces permitted; no shell expansion or quotes
+required). These are local-only actions, never automatic on startup,
+model change, exit or any other command. Neither action makes a provider
+request. A future ordinary chat request will include the restored turns;
+load only an archive you trust and intend to send to your configured
+provider. Provider type and exact model ID must match, but the archive
+never stores or verifies the endpoint, credentials, configured limits,
+model metadata or token measurements. Loading resets those prior
+measurements/observations and does not reset cumulative chat exit status.
+
+**Privacy:** the archive contains plaintext private conversation data.
+Store it in a trusted directory and protect/delete it as appropriate.
+A new file is created exclusively (POSIX mode 0600, subject to a more
+restrictive umask); an existing file or final-component symlink is never
+overwritten. On Windows normal filesystem ACLs apply. A failed write may
+leave an incomplete new file, but cannot overwrite an existing one.
+A malformed or incomplete archive is rejected without changing history.
+This is a portable data format, not encryption or authentication.
+
+Archive v1 uses bytes `AGSESS1` plus LF, one provider byte (`O` or `L`),
+a big-endian unsigned 32-bit model-ID length and its bytes, a big-endian
+32-bit message count, then for every alternating user/assistant message
+its 32-bit length and exact bytes. No trailing data is permitted. Empty
+archives and empty assistant messages are valid; user messages must be
+nonempty and contain no NUL. The existing session limits (1 MiB message
+bytes, 256 messages), 1024-byte model ID and 4096-byte path bounds apply.
+The reader checks the entire archive in scratch space, accepts only a
+regular file, and publishes only after successful close; no implicit
+eviction or model change occurs. An incomplete in-memory conversation
+cannot be exported or replaced; use `/clear` explicitly if needed.
+
 ### Optional Ollama model context metadata
 
 Configure a full model-information endpoint separately from both the chat

@@ -104,4 +104,16 @@ if {[file executable $agent] && [string first {Ollama model info: AGENT_MODEL_IN
     } finally {close $fd; file delete -- $diagnostic}
     puts "PASS: installed native model info remains local without endpoint"
 }
+if {[file executable $agent]} {
+    foreach key {AGENT_OLLAMA_NUM_CTX AGENT_OLLAMA_NUM_PREDICT AGENT_CONTEXT_TOKENS AGENT_CONTEXT_RESERVE AGENT_LLAMA_MAX_TOKENS AGENT_OLLAMA_PS_URL AGENT_MODELS_URL AGENT_MODEL_INFO_URL} {unset -nocomplain ::env($key)}
+    set fd [file tempfile archive]
+    close $fd;file delete -- $archive
+    set fd [file tempfile diagnostic]
+    try {
+        set reply [exec -keepnewline -- $agent ollama http://127.0.0.1:1/no-chat initial --interactive << "/history-save $archive\n/history-load $archive\n/history\n/quit\n" 2>@ $fd]
+        flush $fd;seek $fd 0;set report [read $fd]
+        if {$reply ne {} || [string first {History saved: 0 complete turns, 0 bytes} $report]<0 || [string first {History loaded: 0 complete turns, 0 bytes} $report]<0} {error "Installed native local archive behavior differs"}
+    } finally {close $fd; file delete -- $diagnostic $archive}
+    puts "PASS: installed native history archive save/load remain local"
+}
 puts "PASS: installed frontend files, headless help, invalid argv and local terminal commands"
