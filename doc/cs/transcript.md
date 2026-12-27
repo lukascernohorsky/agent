@@ -168,3 +168,14 @@ pozice sleduje skutečný kurzor a počet řádků. Přijímá desetinná čísl
 včetně úvodních nul; neplatná čísla či čísla mimo rozsah odmítne bez
 změny kurzoru a výběru. Koncový nový řádek tvoří skutečný prázdný
 řádek, interní koncový znak Tk se nepočítá. Navigace nic neodesílá.
+
+Pole **Replace** používá stávající dotaz Find. Tlačítka Replace match a
+Replace all nahradí zvýrazněný nález nebo všechny nepřekrývající se
+nálezy v rozšířeném konceptu. Hledání je doslovné, bez rozlišení velikosti
+písmen; prázdná náhrada nalezený text smaže. Vložená náhrada se znovu
+neprohledává. Každá úspěšná změna je jedním nativním krokem Undo/Redo.
+Dotaz i náhrada mají limit 4 KiB UTF-8, výsledek musí vyhovět dosavadnímu
+limitu 1 MiB a více než 1024 nálezů se odmítne bez částečného přepsání.
+Neplatný nebo chybějící nález nemění text ani kurzor. Aktuální i
+odložený koncept zůstávají nedotčeny až do samostatného Apply;
+nahrazování nic neodesílá.

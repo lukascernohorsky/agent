@@ -638,6 +638,28 @@ test agent-draft-line-target {Decimal logical lines: no octal, signs, expression
     lappend result [::agent::draftLineTarget "1\n" 20]
     lappend result [::agent::draftLineTarget 1048577 1048577] [::agent::draftLineTarget 1048578 1048577]
 } -result {1.0 10.0 2.0 {} {} {} {} {} {} {} {} {} {} {} {} {} {} 1048577.0 {}}
+test agent-draft-replace-plan {Literal case-insensitive matches, deletion, no-op and invalid match} -body {
+    list [::agent::draftReplacePlan {[č]} {$x [literal]} {[Č] [č]} [list {[Č]} {[č]}]] \
+        [::agent::draftReplacePlan a {} aa {a a}] \
+        [::agent::draftReplacePlan a a aa {a a}] \
+        [::agent::draftReplacePlan a z a b] \
+        [::agent::draftReplacePlan a z a {}] \
+        [::agent::draftReplacePlan {} z a {}]
+} -result {{ready 2} {ready 2} {unchanged 0} {stale 0} {missing 0} {empty 0}}
+test agent-draft-replace-budget {Exact UTF-8 output limit and oversize inputs fail before editing} -body {
+    set draft [string repeat x 1048575]
+    append draft a
+    list [::agent::draftReplacePlan a b $draft a] \
+        [::agent::draftReplacePlan a é $draft a] \
+        [::agent::draftReplacePlan a {} $draft a] \
+        [::agent::draftReplacePlan a [string repeat é 2049] a a] \
+        [::agent::draftReplacePlan [string repeat é 2049] z a a] \
+        [::agent::draftReplacePlan a b "${draft}x" a]
+} -result {{ready 1} {over 0} {ready 1} {replacement 0} {query 0} {draft 0}}
+test agent-draft-replace-count {Exactly 1024 matches accepted; more refused atomically} -body {
+    list [::agent::draftReplacePlan a b [string repeat a 1024] [lrepeat 1024 a]] \
+        [::agent::draftReplacePlan a b [string repeat a 1025] [lrepeat 1025 a]]
+} -result {{ready 1024} {count 0}}
 set failed $::tcltest::numTests(Failed)
 ::tcltest::cleanupTests
 exit [expr {$failed != 0}]

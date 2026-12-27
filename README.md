@@ -656,3 +656,14 @@ The line entry accepts decimal numbers, including leading zeroes, and
 rejects invalid or out-of-range input without moving the caret or
 selection. A trailing newline creates a real blank line, not an extra
 Tk sentinel line. Navigation stays local until Apply; it never sends text.
+
+Use the **Replace** field with the existing Find query to replace the
+currently highlighted match or all non-overlapping matches in the expanded
+draft. Both actions are literal and case-insensitive, and an empty
+replacement deletes the matched text. Replace all uses the current draft
+snapshot only (new replacement text is not searched again). Each successful
+action is one native Undo/Redo step and leaves the current/parked prompt
+unchanged until Apply. The query and replacement are each limited to
+4 KiB UTF-8, the resulting draft must fit the existing 1 MiB budget, and
+Replace all rejects more than 1024 matches instead of partially editing.
+Invalid, missing or excessive matches leave the text and caret unchanged.

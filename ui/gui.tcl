@@ -56,6 +56,7 @@ set composerText {}
 set composerRevision 0
 set draftEditorRevision {}
 set draftEditorQuery {}
+set draftEditorReplacement {}
 set composerBudgetPending {}
 set lastTranscriptQuery ""
 set transcriptQuery ""
@@ -822,6 +823,7 @@ proc resetDraftEditorFind {args} {
     if {![winfo exists .draftEditor.body]} {return}
     .draftEditor.body tag remove draftMatch 1.0 end
     if {[winfo exists .draftEditor.find.status]} {.draftEditor.find.status configure -text ""}
+    resetDraftEditorReplacement
 }
 proc focusDraftEditorFind {} {
     focus .draftEditor.find.query
@@ -851,6 +853,94 @@ proc findDraftEditor {{direction next}} {
     }
     .draftEditor.find.status configure -text "Not found"
     return 0
+}
+proc resetDraftEditorReplacement {args} {
+    if {[winfo exists .draftEditor.replace.status]} {
+        .draftEditor.replace.status configure -text ""
+    }
+}
+proc replaceDraftEditor {scope} {
+    set body .draftEditor.body
+    if {![winfo exists $body]} {return 0}
+    draftEditorModified
+    set query $::draftEditorQuery
+    set replacement $::draftEditorReplacement
+    set draft [$body get 1.0 end-1c]
+    # Check query and draft before asking Tk to search and bound the
+    # replacement field before assembling any output.
+    set state [::agent::draftFindState $query $draft]
+    if {$state eq "ready" && [::agent::utf8Bytes $replacement] > 4096} {
+        set state replacement
+    }
+    set messages [dict create empty "Enter a find query" query "Query too large" \
+        draft "Draft too large" replacement "Replacement too large" missing "No match" \
+        count "More than 1024 matches; narrow the query" stale "Match changed; find again" \
+        over "Replacement exceeds prompt byte limit" unchanged "No changes"]
+    if {$state ne "ready"} {
+        .draftEditor.replace.status configure -text [dict get $messages $state]
+        return 0
+    }
+    if {$scope eq "current"} {
+        set ranges [$body tag ranges draftMatch]
+        if {[llength $ranges] != 2} {
+            .draftEditor.replace.status configure -text "Find a match first"
+            return 0
+        }
+    } elseif {$scope eq "all"} {
+        if {[catch {::agent::transcriptMatchRanges $body $query 0 [::agent::draftReplaceLimit]} result]} {
+            .draftEditor.replace.status configure -text [dict get $messages stale]
+            return 0
+        }
+        lassign $result ranges truncated
+        if {$truncated} {
+            .draftEditor.replace.status configure -text [dict get $messages count]
+            return 0
+        }
+    } else {
+        return 0
+    }
+    set matches {}
+    foreach {first last} $ranges {
+        if {![$body compare $first < $last] || [$body compare $last > end-1c]} {
+            .draftEditor.replace.status configure -text [dict get $messages stale]
+            return 0
+        }
+        lappend matches [$body get $first $last]
+    }
+    lassign [::agent::draftReplacePlan $query $replacement $draft $matches] state count
+    if {$state ne "ready"} {
+        .draftEditor.replace.status configure -text [dict get $messages $state]
+        return 0
+    }
+    # Rebuild only the span between first and last and commit as ONE Tk
+    # replace with explicit undo boundaries. Native ranges are verified
+    # before mutation; no search on newly inserted text, no regex/eval.
+    set start [lindex $ranges 0]
+    set stop [lindex $ranges end]
+    set previous $start
+    set updated {}
+    foreach {first last} $ranges {
+        append updated [$body get $previous $first] $replacement
+        set previous $last
+    }
+    set separators [$body cget -autoseparators]
+    $body edit separator
+    $body configure -autoseparators 0
+    try {
+        $body replace $start $stop $updated
+    } finally {
+        $body configure -autoseparators $separators
+        $body edit separator
+    }
+    $body tag remove sel 1.0 end
+    $body mark set insert $start
+    $body see $start
+    draftEditorModified
+    resetDraftEditorFind
+    updateDraftEditorLine
+    .draftEditor.replace.status configure -text "Replaced $count"
+    focus $body
+    return $count
 }
 # Use widget logical indices, independent of wrapping and Tcl's
 # supplementary Unicode character representation. Never include Tk's
@@ -919,6 +1009,7 @@ proc openDraftEditor {} {
     }
     set ::draftEditorRevision $::composerRevision
     set ::draftEditorQuery {}
+    set ::draftEditorReplacement {}
     toplevel .draftEditor
     wm title .draftEditor "Expanded composer"
     wm transient .draftEditor .
@@ -935,6 +1026,14 @@ proc openDraftEditor {} {
     ttk::label .draftEditor.find.status -text ""
     grid .draftEditor.find.label .draftEditor.find.query .draftEditor.find.previous .draftEditor.find.next .draftEditor.find.status -sticky ew
     grid columnconfigure .draftEditor.find 1 -weight 1
+    ttk::frame .draftEditor.replace
+    ttk::label .draftEditor.replace.label -text Replace
+    ttk::entry .draftEditor.replace.value -textvariable ::draftEditorReplacement
+    ttk::button .draftEditor.replace.current -text "Replace match" -command [list replaceDraftEditor current]
+    ttk::button .draftEditor.replace.all -text "Replace all" -command [list replaceDraftEditor all]
+    ttk::label .draftEditor.replace.status -text "" -wraplength 200
+    grid .draftEditor.replace.label .draftEditor.replace.value .draftEditor.replace.current .draftEditor.replace.all .draftEditor.replace.status -sticky ew
+    grid columnconfigure .draftEditor.replace 1 -weight 1
     ttk::frame .draftEditor.line
     ttk::label .draftEditor.line.label -text "Go to line"
     ttk::entry .draftEditor.line.number -width 9
@@ -952,11 +1051,12 @@ proc openDraftEditor {} {
     grid .draftEditor.body -row 0 -column 0 -columnspan 2 -sticky nsew
     grid .draftEditor.scroll -row 0 -column 2 -sticky ns
     grid .draftEditor.find -row 1 -column 0 -columnspan 3 -sticky ew
-    grid .draftEditor.line -row 2 -column 0 -columnspan 3 -sticky ew
-    grid .draftEditor.budget -row 3 -column 0 -columnspan 3 -sticky w
-    grid .draftEditor.status -row 4 -column 0 -columnspan 3 -sticky ew
-    grid .draftEditor.apply -row 5 -column 0 -sticky ew
-    grid .draftEditor.cancel -row 5 -column 1 -sticky ew
+    grid .draftEditor.replace -row 2 -column 0 -columnspan 3 -sticky ew
+    grid .draftEditor.line -row 3 -column 0 -columnspan 3 -sticky ew
+    grid .draftEditor.budget -row 4 -column 0 -columnspan 3 -sticky w
+    grid .draftEditor.status -row 5 -column 0 -columnspan 3 -sticky ew
+    grid .draftEditor.apply -row 6 -column 0 -sticky ew
+    grid .draftEditor.cancel -row 6 -column 1 -sticky ew
     grid rowconfigure .draftEditor 0 -weight 1
     grid columnconfigure .draftEditor 0 -weight 1
     grid columnconfigure .draftEditor 1 -weight 1
@@ -1132,6 +1232,7 @@ proc quit {} {
 }
 trace add variable transcriptQuery write transcriptQueryChanged
 trace add variable draftEditorQuery write resetDraftEditorFind
+trace add variable draftEditorReplacement write resetDraftEditorReplacement
 trace add variable composerText write scheduleComposerBudget
 trace add variable composerText write noteComposerRevision
 trace add variable parkedPrompt write scheduleComposerBudget

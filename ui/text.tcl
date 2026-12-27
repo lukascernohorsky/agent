@@ -15,6 +15,29 @@ proc ::agent::draftFindState {query draft} {
     if {[::agent::utf8Bytes $draft] > [::agent::promptByteLimit]} {return draft}
     return ready
 }
+# Replace is explicit and local. Preflight every omitted/inserted byte,
+# including the original match spelling, before changing any widget.
+proc ::agent::draftReplaceLimit {} {return 1024}
+proc ::agent::draftReplacePlan {query replacement draft matches} {
+    set state [::agent::draftFindState $query $draft]
+    if {$state ne "ready"} {return [list $state 0]}
+    set replacementBytes [::agent::utf8Bytes $replacement]
+    if {$replacementBytes > 4096} {return [list replacement 0]}
+    set count [llength $matches]
+    if {!$count} {return [list missing 0]}
+    if {$count > [::agent::draftReplaceLimit]} {return [list count 0]}
+    set bytes [::agent::utf8Bytes $draft]
+    set changed 0
+    foreach match $matches {
+        if {![string equal -nocase $query $match]} {return [list stale 0]}
+        incr bytes [expr {$replacementBytes - [::agent::utf8Bytes $match]}]
+        if {$match ne $replacement} {incr changed}
+    }
+    if {$bytes < 0} {return [list stale 0]}
+    if {$bytes > [::agent::promptByteLimit]} {return [list over 0]}
+    if {!$changed} {return [list unchanged 0]}
+    return [list ready $count]
+}
 # Tk logical lines are one-based; accept decimal spellings (including
 # leading zeroes) without interpreting them as Tcl numeric literals.
 # The editor's byte budget implies at most 1,048,577 logical lines.

@@ -2229,5 +2229,72 @@ test agent-gui-101 {Native Down key and edits update logical position; reopen re
     list $moved $edited [.draftEditor.line.position cget -text] [.draftEditor.line.number get] [.prompt get]
 } -cleanup {closeDraftEditor; .prompt delete 0 end} -result {{Line 2 of 2} {Line 2 of 3} {Line 1 of 1} {} old}
 
+test agent-gui-102 {Replace match is explicit, Unicode/literal, local, and a single undo step} -setup {
+    closeDraftEditor; .prompt delete 0 end; .prompt insert 0 old
+    set parkedPrompt [list parked 2 {} {}]; set beforeParked $parkedPrompt
+    set beforeCounts [list $completed $failedRequests $rejected]
+    openDraftEditor; .draftEditor.body delete 1.0 end
+    set before "[format %c 91]Č[format %c 93] middle\n[format %c 91]č[format %c 93]\n"
+    .draftEditor.body insert 1.0 $before
+    .draftEditor.body edit reset; update
+} -body {
+    set draftEditorQuery {[č]}; set draftEditorReplacement {$x [literal]}
+    .draftEditor.replace.current invoke
+    set guarded [list [.draftEditor.body get 1.0 end-1c] [.draftEditor.replace.status cget -text]]
+    findDraftEditor
+    .draftEditor.replace.current invoke; update
+    set replaced [.draftEditor.body get 1.0 end-1c]
+    set status [.draftEditor.replace.status cget -text]
+    .draftEditor.body edit undo; update
+    set undo [expr {[.draftEditor.body get 1.0 end-1c] eq $before}]
+    .draftEditor.body edit redo; update
+    list [expr {[lindex $guarded 0] eq $before}] [lindex $guarded 1] \
+        [expr {$replaced eq "\$x \[literal\] middle\n\[č\]\n"}] $status $undo \
+        [expr {[.draftEditor.body get 1.0 end-1c] eq $replaced}] [.prompt get] \
+        [expr {$parkedPrompt eq $beforeParked}] [expr {[list $completed $failedRequests $rejected] eq $beforeCounts}] $channel
+} -cleanup {closeDraftEditor; .prompt delete 0 end; set parkedPrompt {}} \
+-result {1 {Find a match first} 1 {Replaced 1} 1 1 old 1 1 {}}
+test agent-gui-103 {Replace all is nonoverlapping, preserves trailing newline and is one native undo group} -setup {
+    closeDraftEditor; .prompt delete 0 end; .prompt insert 0 old; openDraftEditor
+    .draftEditor.body delete 1.0 end; .draftEditor.body insert 1.0 "aaa AA\n"
+    .draftEditor.body edit reset; update
+} -body {
+    set draftEditorQuery aa; set draftEditorReplacement AAA
+    .draftEditor.replace.all invoke; update
+    set changed [.draftEditor.body get 1.0 end-1c]
+    set status [.draftEditor.replace.status cget -text]
+    .draftEditor.body edit undo; update
+    set undo [.draftEditor.body get 1.0 end-1c]
+    .draftEditor.body edit redo; update
+    set redo [.draftEditor.body get 1.0 end-1c]
+    set draftEditorQuery AAA; set draftEditorReplacement {}
+    .draftEditor.replace.all invoke; update
+    set removed [.draftEditor.body get 1.0 end-1c]
+    list $changed $status $undo $redo $removed [.prompt get] $channel
+} -cleanup {closeDraftEditor; .prompt delete 0 end} \
+-result [list "AAAa AAA\n" {Replaced 2} "aaa AA\n" "AAAa AAA\n" "a \n" old {}]
+test agent-gui-104 {Oversize and too many matches leave native caret, selection, text and undo intact} -setup {
+    closeDraftEditor; .prompt delete 0 end; .prompt insert 0 old; openDraftEditor
+    .draftEditor.body delete 1.0 end; .draftEditor.body insert 1.0 [string repeat a 1025]
+    .draftEditor.body edit reset; .draftEditor.body mark set insert 1.2
+    .draftEditor.body tag add sel 1.1 1.2; update
+} -body {
+    set draftEditorQuery a; set draftEditorReplacement b
+    .draftEditor.replace.all invoke
+    set countStatus [.draftEditor.replace.status cget -text]
+    set intact [expr {[.draftEditor.body get 1.0 end-1c] eq [string repeat a 1025] && \
+        [.draftEditor.body index insert] eq "1.2" && [.draftEditor.body tag ranges sel] eq {1.1 1.2}}]
+    set undoEmpty [catch {.draftEditor.body edit undo}]
+    .draftEditor.body delete 1.0 end
+    .draftEditor.body insert 1.0 "[string repeat x 1048575]a"; update
+    set draftEditorReplacement é
+    set exceeded [replaceDraftEditor all]
+    set overStatus [.draftEditor.replace.status cget -text]
+    set exact [expr {[.draftEditor.body get 1.0 end-1c] eq "[string repeat x 1048575]a"}]
+    set draftEditorReplacement [string repeat é 2049]
+    set large [replaceDraftEditor all]
+    list $countStatus $intact $undoEmpty $exceeded $overStatus $exact $large [.draftEditor.replace.status cget -text] [.prompt get]
+} -cleanup {closeDraftEditor; .prompt delete 0 end} \
+-result {{More than 1024 matches; narrow the query} 1 1 0 {Replacement exceeds prompt byte limit} 1 0 {Replacement too large} old}
 source [file join $root tests gui-test-finish.tcl]
 finishGuiTests
