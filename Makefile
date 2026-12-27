@@ -46,6 +46,7 @@ integration:
 	$(TCLSH) "$(LIBAI_FIXTURE)" $(TCLSH) tests/loopback.tcl ./build/agent
 	$(TCLSH) "$(LIBAI_FIXTURE)" $(TCLSH) tests/runtime-context-loopback.tcl ./build/agent
 	$(TCLSH) "$(LIBAI_FIXTURE)" $(TCLSH) tests/model-catalog-loopback.tcl ./build/agent
+	$(TCLSH) "$(LIBAI_FIXTURE)" $(TCLSH) tests/model-info-loopback.tcl ./build/agent
 	$(TCLSH) tests/generation-options.tcl ./build/agent "$(LIBAI_FIXTURE)"
 .PHONY: integration
 
@@ -86,3 +87,13 @@ check-model-catalog:
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -I"$(LIBAI_INCLUDE)" -DAGENT_ENABLE_TOKEN_USAGE -Dide_provider_execute=agent_catalog_provider_execute -Dlibai_ollama_runtime_query=agent_catalog_runtime_query src/agent.c src/main.c tests/model_catalog_mock.c $(LIBAI_ARCHIVE) $(LDFLAGS) `$(PKG_CONFIG) --libs libcurl` -o build/model-catalog-on
 	$(TCLSH) tests/model-catalog-mock.tcl ./build/model-catalog-on on
 .PHONY: check-model-catalog
+
+# Test model metadata independently of runtime and chat via exact dispatch.
+check-model-info:
+	$(TCLSH) ci/check-native-host.tcl
+	mkdir -p build
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -I"$(LIBAI_INCLUDE)" -Dide_provider_execute=agent_info_provider_execute -Dlibai_ollama_runtime_query=agent_info_runtime_query -Dlibai_ollama_model_context_query=agent_info_model_query src/agent.c src/main.c tests/model_info_mock.c $(LIBAI_ARCHIVE) $(LDFLAGS) `$(PKG_CONFIG) --libs libcurl` -o build/model-info-off
+	$(TCLSH) tests/model-info-mock.tcl ./build/model-info-off off
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -I"$(LIBAI_INCLUDE)" -DAGENT_ENABLE_TOKEN_USAGE -Dide_provider_execute=agent_info_provider_execute -Dlibai_ollama_runtime_query=agent_info_runtime_query -Dlibai_ollama_model_context_query=agent_info_model_query src/agent.c src/main.c tests/model_info_mock.c $(LIBAI_ARCHIVE) $(LDFLAGS) `$(PKG_CONFIG) --libs libcurl` -o build/model-info-on
+	$(TCLSH) tests/model-info-mock.tcl ./build/model-info-on on
+.PHONY: check-model-info

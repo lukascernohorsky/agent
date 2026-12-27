@@ -24,7 +24,10 @@
 typedef struct {ide_provider provider; const char *model; agent_session *session; int history_incomplete; size_t context_capacity, context_reserve;
     const char *runtime_url; /* explicitly configured full endpoint, never derived */
     const char *models_url;
+    const char *model_info_url;
     ide_provider models_provider;
+    int model_info_observed;
+    size_t model_limit, serving_limit;
     int runtime_observed, runtime_loaded;
     size_t runtime_limit;
 #ifdef LIBAI_HAVE_CONTEXT_SESSION
@@ -60,6 +63,9 @@ static void client_context_begin(client *c,size_t requested)
     c->runtime_observed=0;
     c->runtime_loaded=0;
     c->runtime_limit=0;
+    c->model_info_observed=0;
+    c->model_limit=0;
+    c->serving_limit=0;
 #ifdef LIBAI_HAVE_CONTEXT_SESSION
     c->context=libai_context_session_begin(0,requested);
 #else
@@ -118,6 +124,44 @@ static void refresh_runtime_context(client *c,size_t requested)
 #else
     (void)requested;
     fputs("Runtime context refresh requires a newer libai build\n",stderr);
+#endif
+}
+/* Architecture/serving metadata is diagnostic only. Do not feed it into
+ * the loaded-runtime observation, configured budget or measured usage. */
+static void show_model_info(const client *c)
+{
+    const char *origin=" (last explicit /api/show observation; not current verification)";
+    if(c->model_info_observed && c->model_limit)
+        fprintf(stderr,"Architecture model context maximum: %zu tokens%s\n",c->model_limit,origin);
+    else fputs("Architecture model context maximum: unknown\n",stderr);
+    if(c->model_info_observed && c->serving_limit)
+        fprintf(stderr,"Server-reported serving context: %zu tokens%s\n",c->serving_limit,origin);
+    else fputs("Server-reported serving context: unknown\n",stderr);
+    if(c->model_info_observed)
+        fputs("Model metadata does not establish a loaded runtime allocation or change requested limits.\n",stderr);
+}
+static void refresh_model_info(client *c)
+{
+    if(!c->model_info_url || !*c->model_info_url) {
+        fputs("Model info unavailable; configure AGENT_MODEL_INFO_URL for Ollama\n",stderr);
+        return;
+    }
+#ifdef LIBAI_HAVE_OLLAMA_MODEL_CONTEXT
+    libai_ollama_model_context next={0};
+    ide_provider_error error={0};
+    ide_provider_result r=libai_ollama_model_context_query(c->model_info_url,10000,
+        (ide_provider_text){c->model,strlen(c->model)},NULL,&next,&error);
+    if(r!=IDE_PROVIDER_OK) {
+        fputs(c->model_info_observed?"Model info request failed; previous observation retained\n":
+            "Model info request failed; no observation available\n",stderr);
+        return;
+    }
+    c->model_info_observed=1;
+    c->model_limit=next.model_limit;
+    c->serving_limit=next.serving_limit;
+    show_model_info(c);
+#else
+    fputs("Model info requires a newer libai build\n",stderr);
 #endif
 }
 /* Display opaque server identifiers without allowing control sequences or
@@ -292,6 +336,7 @@ static void help_topic(FILE *stream,const char *topic,size_t length)
         {"status","/status: show cumulative exit status and stored history completeness."},
         {"context","/context: show local diagnostic budget, history and last explicit runtime observation."},
         {"context-refresh","/context-refresh: explicitly query configured Ollama /api/ps for the selected model."},
+        {"model-info","/model-info: explicitly query configured Ollama /api/show for the selected model metadata."},
         {"provider","/provider: show configured provider and model without a request."},
         {"models","/models: show the last explicit model catalog observation locally."},
         {"models-refresh","/models-refresh: explicitly list models using the configured full endpoint."},
@@ -350,7 +395,7 @@ int main(int argc,char **argv)
         puts("Usage: agent ollama|llama FULL_CHAT_URL MODEL [--interactive] < prompt.txt");
         puts("       agent --help | --help-commands | --version");
         puts("Read a single prompt from stdin, or use --interactive for line-oriented conversations.");
-        puts("Interactive commands: /help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes [N] /keep-turns N /keep-preview N /status /context-refresh /models /models-refresh /model N");
+        puts("Interactive commands: /help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes [N] /keep-turns N /keep-preview N /status /context-refresh /models /models-refresh /model N /model-info");
 #ifdef AGENT_ENABLE_TOKEN_USAGE
         puts("                      /usage");
 #endif
@@ -365,6 +410,11 @@ int main(int argc,char **argv)
         puts("Ollama runtime observation: AGENT_OLLAMA_PS_URL (full /api/ps URL; explicit /context-refresh only).");
 #else
         puts("Ollama runtime observation unavailable in this libai build.");
+#endif
+#ifdef LIBAI_HAVE_OLLAMA_MODEL_CONTEXT
+        puts("Ollama model info: AGENT_MODEL_INFO_URL (full /api/show URL; explicit /model-info only).");
+#else
+        puts("Ollama model info unavailable in this libai build.");
 #endif
 #ifdef LIBAI_HAVE_OLLAMA_GENERATION_OPTIONS
         puts("Ollama generation options: AGENT_OLLAMA_NUM_CTX, AGENT_OLLAMA_NUM_PREDICT.");
@@ -449,7 +499,10 @@ int main(int argc,char **argv)
     ide_ollama_config o={NULL,120000,argv[2]};
     ide_llama_config l={NULL,120000,argv[2]};
     client c={.provider=strcmp(argv[1],"ollama")?ide_llama_provider(&l):ide_ollama_provider(&o),.model=argv[3],.context_capacity=context_capacity,.context_reserve=context_reserve};
-    if(!strcmp(argv[1],"ollama")) c.runtime_url=getenv("AGENT_OLLAMA_PS_URL");
+    if(!strcmp(argv[1],"ollama")) {
+        c.runtime_url=getenv("AGENT_OLLAMA_PS_URL");
+        c.model_info_url=getenv("AGENT_MODEL_INFO_URL");
+    }
     c.models_url=getenv("AGENT_MODELS_URL");
     ide_ollama_config list_o={c.models_url,10000,NULL};
     ide_llama_config list_l={c.models_url,10000,NULL};
@@ -492,7 +545,7 @@ int main(int argc,char **argv)
                 continue;
             }
             if(n==5 && !memcmp(prompt,"/help",5)) {
-                fputs("/help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes [N] /keep-turns N /keep-preview N /status /context-refresh /models /models-refresh /model N",stderr);
+                fputs("/help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes [N] /keep-turns N /keep-preview N /status /context-refresh /models /models-refresh /model N /model-info",stderr);
 #ifdef AGENT_ENABLE_TOKEN_USAGE
                 fputs(" /usage",stderr);
 #endif
@@ -595,6 +648,8 @@ int main(int argc,char **argv)
                 fputs("CLI request mode: chat (non-streaming)\n",stderr);
                 fprintf(stderr,"Runtime context endpoint: %s\n",
                     c.runtime_url && *c.runtime_url?"configured (not verified)":"not configured");
+                fprintf(stderr,"Model info endpoint: %s\n",
+                    c.model_info_url && *c.model_info_url?"configured (not verified)":"not configured");
                 if(!strcmp(argv[1],"ollama")) {
                     if(requested_ctx) fprintf(stderr,"Requested Ollama num_ctx: %zu (not verified)\n",requested_ctx);
                     else fputs("Requested Ollama num_ctx: server default\n",stderr);
@@ -644,6 +699,12 @@ int main(int argc,char **argv)
 #endif
                 continue;
             }
+            if(n>=11 && !memcmp(prompt,"/model-info",11) &&
+               (n==11 || prompt[11]==' ' || prompt[11]=='\t')) {
+                if(n!=11) fputs("Usage: /model-info\n",stderr);
+                else refresh_model_info(&c);
+                continue;
+            }
             if(n>=16 && !memcmp(prompt,"/context-refresh",16) &&
                 (n==16 || prompt[16]==' ' || prompt[16]=='\t')) {
                 if(n!=16) fputs("Usage: /context-refresh\n",stderr);
@@ -656,6 +717,7 @@ int main(int argc,char **argv)
                 else fputs("Model context capacity: unknown\n",stderr);
                 if(context_capacity) fprintf(stderr,"Reserved output: %zu tokens; input budget: %zu tokens\n",context_reserve,context_capacity-context_reserve);
                 show_runtime_context(&c,requested_ctx);
+                show_model_info(&c);
 #ifdef AGENT_ENABLE_TOKEN_USAGE
                 libai_token_usage usage=client_usage(&c);
                 if(usage.known & LIBAI_USAGE_INPUT) {

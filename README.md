@@ -131,6 +131,32 @@ The optional Tcl GUI/terminal frontends launch independent one-shot chats,
 so this persistent context command belongs only to the native interactive
 CLI.
 
+### Optional Ollama model context metadata
+
+Configure a full model-information endpoint separately from both the chat
+URL and `/api/ps`, for example:
+
+    AGENT_MODEL_INFO_URL=http://127.0.0.1:11434/api/show ./build/agent ollama http://127.0.0.1:11434/api/chat mistral3:latest --interactive
+
+`/model-info` explicitly makes one synchronous POST (10-second bound) for
+the exact selected model, with `verbose=false`. It does not load a model,
+generate text, derive an endpoint, poll or retry. `/provider` reports only
+whether the endpoint is configured. Without an explicit endpoint, with
+llama, or with a libai build lacking the model metadata API, the action is
+unavailable locally.
+
+The model architecture maximum and server-reported serving context are
+separate historical observations; absent values remain unknown. Neither
+is the loaded runtime allocation from `/context-refresh`, nor the user's
+requested generation limit or configured diagnostic budget. `/context`
+shows all observations locally, without a request. A failed metadata
+refresh retains the previous observation; a successful unknown response
+replaces it. Metadata never changes loaded runtime capacity, configured
+limits, generation settings, measured usage, history or chat exit status.
+`/clear` and an actual model change reset the observation. This optional
+feature uses the additive libai #93 model metadata API and belongs to the
+persistent native interactive CLI only.
+
 The original runtime-observation candidate #102 used libai #91 exact checkout
 `2fe8a528c0f88ff08cce37ff86ea54d1d388597c4464b5c8be61a0598ce65e66`
 (tree `7784bcc371a9ca60236e4080c0a4da257db162ca7b1030a0d80285e15220ae0b`).
@@ -218,11 +244,16 @@ The consolidated Agent source at PR #102 passed Native Make #150 and
 C17 #256 on Ubuntu (88/88 text and 112/112 real Tk cases in each native
 lane). This is historical evidence for that exact libai #91 pin, not a
 result for a newer pin or native FreeBSD. Earlier pending notes below
-refer to their respective development checkpoints. The consolidated candidate
-pins libai #92 at commit
+refer to their respective development checkpoints. The earlier consolidated candidate #103
+pinned libai #92 at commit
 `92c43127ccdfa6c4a468e34a1fc37524a8cba4fa72bf3defdb2f131da0e073fe`
 and tree `5ca6dcdb19a4aef2348945982fa52812befe7b8aa3edafa7d69df97967451cd1`;
-both Linux native jobs and the FreeBSD job verify that pin.
+both Linux native jobs and the FreeBSD job verify that pin. The current model
+metadata candidate pins libai #93 at commit
+`c2aeac662ea333337278c2367439033294525c8e3e2d3c844880570fc206385f`
+and tree `22e026ef1f812d72254154a374a224c9512c7555fafcef1d404ca1cdd8891fab`;
+all native jobs verify that exact pin. Libai native #124 and C17 #230
+completed successfully (3/3 jobs). Agent C17 remains independent of libai.
 
 The [portable CI script](ci/run.tcl) is also runnable locally.
 For an already staged libai installation and its fixture:

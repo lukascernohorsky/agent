@@ -285,7 +285,7 @@ Kandidát PR #102 s knihovnou libai #91 prošel na Ubuntu oběma úlohami
 Native Make #150 (88/88 textových a 112/112 skutečných Tk testů v každé)
 i C17 #256. Jde o výsledek tehdejší přesné revize, nikoliv o důkaz
 novějšího připnutí knihovny nebo nativního FreeBSD.
-Konsolidovaný kandidát používá libai #92, commit
+Předchozí konsolidovaný kandidát #103 používal libai #92, commit
 `92c43127ccdfa6c4a468e34a1fc37524a8cba4fa72bf3defdb2f131da0e073fe`,
 strom `5ca6dcdb19a4aef2348945982fa52812befe7b8aa3edafa7d69df97967451cd1`.
 Obě linuxové nativní úlohy i úloha FreeBSD ověřují toto připnutí.
@@ -313,3 +313,32 @@ nejde o ověřené schopnosti modelu. Limity katalogu: 256 položek, 64 KiB
 úložiště identifikátorů a 1024 bajtů na identifikátor. Chybný nebo příliš
 velký seznam se nezveřejní částečně. Funkce platí pouze pro trvalé
 nativní interaktivní CLI, nikoli jednorázové nebo Tcl frontendy.
+
+
+## Volitelné údaje o kontextu modelu Ollama
+
+Nastavte `AGENT_MODEL_INFO_URL` na celou adresu koncového bodu `/api/show`,
+odděleně od adresy chatu a `/api/ps`. Příkaz `/model-info` provede výslovný
+synchronní POST s limitem 10 sekund pro přesně vybraný model
+(`verbose=false`). Žádná adresa se neodvozuje, model se nenačítá,
+neprobíhá generování, automatické dotazování ani opakování požadavků.
+`/provider` zobrazí pouze stav konfigurace. Bez výslovné adresy, s llama
+nebo se starší knihovnou libai je tato funkce místně nedostupná.
+
+Maximum architektury modelu a velikost kontextu uváděná serverem pro
+obsluhu požadavku jsou dvě samostatná historická pozorování; chybějící
+hodnota zůstává neznámá. Ani jedno není aktuální alokace z `/api/ps`,
+požadovaný limit generování ani konfigurovaný diagnostický rozpočet.
+`/context` zobrazuje poslední pozorování bez dalšího požadavku. Při chybě
+zůstane předchozí výsledek, úspěšný výsledek s neznámými údaji jej nahradí.
+Údaje nemění běhovou kapacitu, nastavené limity, měření tokenů, historii
+ani návratový stav chatu. `/clear` a skutečná změna modelu pozorování
+zruší. Funkce využívá nové rozhraní knihovny libai #93 a je dostupná jen
+v trvalém nativním interaktivním CLI.
+
+Kandidát funkce `/model-info` připíná libai #93, commit
+`c2aeac662ea333337278c2367439033294525c8e3e2d3c844880570fc206385f`,
+strom `22e026ef1f812d72254154a374a224c9512c7555fafcef1d404ca1cdd8891fab`.
+Obě linuxové nativní úlohy i úloha FreeBSD ověřují přesné připnutí.
+Libai prošla Native Make #124 a C17 #230 (3 ze 3 úloh); základní
+C17 test Agenta je na libai nezávislý.
