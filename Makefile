@@ -24,6 +24,8 @@ check:
 	./build/session
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -Isrc tests/session_archive.c src/session_archive.c -o build/session-archive
 	./build/session-archive
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -Isrc tests/history_turn_tools.c -o build/history-turn-tools
+	./build/history-turn-tools
 
 # Installation deliberately consumes an already built executable.
 install:
@@ -52,6 +54,8 @@ integration:
 	$(TCLSH) "$(LIBAI_FIXTURE)" $(TCLSH) tests/model-info-loopback.tcl ./build/agent
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -Isrc -I"$(LIBAI_INCLUDE)" src/agent.c src/session_archive.c tests/session-archive-stream.c $(LIBAI_ARCHIVE) $(LDFLAGS) `$(PKG_CONFIG) --libs libcurl` -o build/session-archive-stream
 	$(TCLSH) tests/session-archive-fixture.tcl $(TCLSH) tests/session-archive-loopback.tcl ./build/agent ./build/session-archive-stream
+	$(TCLSH) tests/history-turn-fixture.tcl $(TCLSH) tests/history-turn-loopback.tcl ./build/agent
+	$(TCLSH) tests/sampling-fixture.tcl $(TCLSH) tests/sampling-loopback.tcl ./build/agent
 	$(TCLSH) tests/generation-options.tcl ./build/agent "$(LIBAI_FIXTURE)"
 .PHONY: integration
 
@@ -111,3 +115,12 @@ check-session-archive:
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -I"$(LIBAI_INCLUDE)" -DAGENT_ENABLE_TOKEN_USAGE -Dide_provider_execute=agent_archive_provider_execute $(AGENT_SOURCES) tests/session_archive_mock.c $(LIBAI_ARCHIVE) $(LDFLAGS) `$(PKG_CONFIG) --libs libcurl` -o build/session-archive-on
 	$(TCLSH) tests/session-archive-mock.tcl ./build/session-archive-on on
 .PHONY: check-session-archive
+
+check-history-turn-tools:
+	$(TCLSH) ci/check-native-host.tcl
+	mkdir -p build
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -I"$(LIBAI_INCLUDE)" -Dide_provider_execute=agent_turn_provider_execute $(AGENT_SOURCES) tests/history_turn_mock.c $(LIBAI_ARCHIVE) $(LDFLAGS) `$(PKG_CONFIG) --libs libcurl` -o build/history-turn-off
+	$(TCLSH) tests/history-turn-mock.tcl ./build/history-turn-off off
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -I"$(LIBAI_INCLUDE)" -DAGENT_ENABLE_TOKEN_USAGE -Dide_provider_execute=agent_turn_provider_execute $(AGENT_SOURCES) tests/history_turn_mock.c $(LIBAI_ARCHIVE) $(LDFLAGS) `$(PKG_CONFIG) --libs libcurl` -o build/history-turn-on
+	$(TCLSH) tests/history-turn-mock.tcl ./build/history-turn-on on
+.PHONY: check-history-turn-tools

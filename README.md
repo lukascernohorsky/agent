@@ -131,6 +131,69 @@ The optional Tcl GUI/terminal frontends launch independent one-shot chats,
 so this persistent context command belongs only to the native interactive
 CLI.
 
+### Optional generation sampling preferences
+
+The additive libai sampling API enables a small opt-in common subset for
+Ollama and llama.cpp. Set only the integer environment variables you
+want to request, before starting Agent (including its one-shot frontends):
+
+| Variable | Accepted integer | Wire meaning |
+| --- | --- | --- |
+| `AGENT_TEMPERATURE_MILLI` | 0–2000 | temperature in thousandths (0.000–2.000) |
+| `AGENT_TOP_P_MILLI` | 0–1000 | top_p in thousandths (0.000–1.000) |
+| `AGENT_TOP_K` | 1–INT_MAX | top_k |
+| `AGENT_SEED` | 0–INT_MAX | requested seed, not a determinism guarantee |
+
+For example, `AGENT_TEMPERATURE_MILLI=700 AGENT_TOP_P_MILLI=900` requests
+0.700 and 0.900. Unset variables are omitted, leaving server defaults;
+explicit zero is transmitted where allowed. Leading zeroes are decimal,
+not octal. Empty values, signs, whitespace, fractions and overflow are
+rejected locally before any provider request. A libai build lacking the
+sampling API rejects explicit sampling settings; defaults still work.
+`/provider` reports the requested values or server defaults without
+contacting the server. No generation settings are automatically enabled
+or changed, and there is no capability discovery, retry, fallback or
+promise that a server accepts these options.
+
+Sampling preferences compose with the existing explicit context/output
+settings for the selected provider. They remain fixed for this process,
+including after `/clear`, history edits, model selection or archive load.
+Session archives contain only the model/provider identity and message
+bytes; loading an archive cannot restore or change sampling preferences.
+The next explicit chat uses the current process configuration and the
+restored history. The tests verify exact wire numbers, unchanged defaults,
+partial options, local invalid settings, server rejection and history
+replay for both adapters using only isolated localhost fixtures.
+
+### Inspect and selectively remove native history turns
+
+In the persistent native CLI, `/history-find LITERAL` searches complete
+stored turns by exact, case-sensitive bytes and lists matching turn
+numbers and roles only; it does not display the matching text. One space
+or tab separates the command from the literal; any remaining leading or
+trailing bytes are part of the query. A query is limited to 4096 bytes
+and never crosses message or turn boundaries. UTF-8 input can be searched
+literally; this is not a regular expression or token estimate.
+
+Use `/history-turn N` to inspect one complete turn explicitly. It prints
+private conversation data to the diagnostic terminal as escaped bytes:
+printable ASCII is displayed directly, while controls, non-ASCII and
+backslash bytes are shown as `\xNN` so terminal control sequences cannot
+be interpreted. This is a safe byte view, not a Unicode-rendered
+transcript. `/history-sizes` displays current turn numbers and sizes.
+
+`/history-remove-preview N` predicts the exact remaining turns and byte
+count without changing the session. `/history-remove N` explicitly removes
+only the selected complete user/assistant pair, preserves the order of
+all others, zeroes freed bytes and renumbers the remaining turns. It
+invalidates the prior measured token usage without changing model
+runtime/metadata observations or configured limits. No automatic request,
+resend, file change or additional deletion occurs. Read-only inspection
+can show stored complete turns in incomplete history, but preview and
+removal require complete history; use `/clear` when necessary. These
+commands do not erase existing archives or data already sent to a server;
+they control the local history included in future ordinary chat requests.
+
 ### Save and resume native conversation history locally
 
 In the persistent native CLI, `/history-save PATH` writes a new session
@@ -169,7 +232,7 @@ cannot be exported or replaced; use `/clear` explicitly if needed.
 
 ### Text-only provider responses and separated metadata
 
-The pinned libai #94 accepts text responses that include a separate
+Libai #94 introduced support for text responses that include a separate
 ordinary `message.thinking` (Ollama) or `reasoning_content` (llama.cpp)
 metadata field. Agent consumes only visible text events; the separate
 metadata is not rendered, included in transcripts or session archives,
@@ -310,10 +373,13 @@ metadata candidate pinned libai #93 at commit
 `c2aeac662ea333337278c2367439033294525c8e3e2d3c844880570fc206385f`
 and tree `22e026ef1f812d72254154a374a224c9512c7555fafcef1d404ca1cdd8891fab`;
 all native jobs verify that exact pin. Libai native #124 and C17 #230
-completed successfully (3/3 jobs). Agent C17 remains independent of libai. The current
-text-metadata qualification candidate pins libai #94 at commit
+completed successfully (3/3 jobs). Agent C17 remains independent of libai. The earlier
+text-metadata qualification candidate pinned libai #94 at commit
 `0d04782e1637b1712bca2c252ec96bfdfd1c8e77ba3e773753533e66546f43b0`
-and tree `a1d4a3e5e86eb853914e8a6ce83baf2f57ac54aa876c847816a2a3b195f5288c`.
+and tree `a1d4a3e5e86eb853914e8a6ce83baf2f57ac54aa876c847816a2a3b195f5288c`. The current
+sampling candidate pins libai #95 at commit
+`3f4244af030407a28aeaaeecf024483486de83424d1a54d34fe62a6f37fcb19d`
+and tree `ac2cf2ec3d587ddc41926ca7def27d278587794e7720a64fdccaf656508ec618`.
 
 The [portable CI script](ci/run.tcl) is also runnable locally.
 For an already staged libai installation and its fixture:

@@ -175,6 +175,62 @@ static inline int agent_session_token_preflight(size_t capacity,size_t used,size
     *reclaim=incoming-remaining;
     return 0;
 }
+/* Remove exactly one complete indexed pair, keeping all other turns in
+ * order. Validate first; zero the freed bytes and entries. */
+static inline int agent_session_remove_turn(agent_session *s,size_t turn)
+{
+    if(agent_session_validate(s) || turn>=s->count/2) return -1;
+    size_t index=2*turn;
+    size_t start=s->entries[index].offset;
+    size_t end=s->entries[index+1].offset+s->entries[index+1].length;
+    size_t removed=end-start;
+    memmove(s->bytes+start,s->bytes+end,s->used-end);
+    memset(s->bytes+s->used-removed,0,removed);
+    for(size_t i=index;i+2<s->count;++i) {
+        s->entries[i]=s->entries[i+2];
+        s->entries[i].offset-=removed;
+    }
+    s->count-=2;
+    s->used-=removed;
+    memset(s->entries+s->count,0,2*sizeof s->entries[0]);
+    return 0;
+}
+#define AGENT_HISTORY_QUERY_MAX 4096u
+#define AGENT_HISTORY_MATCH_USER 1u
+#define AGENT_HISTORY_MATCH_ASSISTANT 2u
+/* Exact byte search in a single role, linear even for repetitive queries.
+ * Do not concatenate messages or depend on NUL-terminated replies. */
+static inline int agent_history_contains(const char *text,size_t n,
+    const char *query,size_t qn,const size_t *prefix)
+{
+    size_t j=0;
+    for(size_t i=0;i<n;++i) {
+        while(j && text[i]!=query[j]) j=prefix[j-1];
+        if(text[i]==query[j] && ++j==qn) return 1;
+    }
+    return 0;
+}
+/* Caller supplies one match bitmask per possible complete turn. Validation
+ * occurs before writing results; only current entries receive match bits. */
+static inline int agent_session_find(const agent_session *s,const char *query,size_t qn,
+    unsigned char matches[AGENT_SESSION_MESSAGES/2])
+{
+    if(!matches || !query || !qn || qn>AGENT_HISTORY_QUERY_MAX || agent_session_validate(s)) return -1;
+    size_t prefix[AGENT_HISTORY_QUERY_MAX];
+    prefix[0]=0;
+    for(size_t i=1,j=0;i<qn;++i) {
+        while(j && query[i]!=query[j]) j=prefix[j-1];
+        if(query[i]==query[j]) ++j;
+        prefix[i]=j;
+    }
+    memset(matches,0,AGENT_SESSION_MESSAGES/2);
+    for(size_t i=0;i<s->count;i++) {
+        agent_session_entry e=s->entries[i];
+        if(agent_history_contains(s->bytes+e.offset,e.length,query,qn,prefix))
+            matches[i/2]|=(i%2)?AGENT_HISTORY_MATCH_ASSISTANT:AGENT_HISTORY_MATCH_USER;
+    }
+    return 0;
+}
 /* Remove the newest complete turn without disturbing earlier messages. */
 static inline int agent_session_drop_latest(agent_session *s)
 {

@@ -6,6 +6,7 @@ if {[llength $argv] != 1} {error "Usage: tclsh install-frontends.tcl PREFIX"}
 set prefix [file normalize [lindex $argv 0]]
 set root [file dirname [file dirname [file normalize [info script]]]]
 set installed [file join $prefix share agent]
+foreach key {AGENT_TEMPERATURE_MILLI AGENT_TOP_P_MILLI AGENT_TOP_K AGENT_SEED} {unset -nocomplain ::env($key)}
 proc bytes {path} {
     set fd [open $path rb]
     try {return [read $fd]} finally {close $fd}
@@ -115,5 +116,30 @@ if {[file executable $agent]} {
         if {$reply ne {} || [string first {History saved: 0 complete turns, 0 bytes} $report]<0 || [string first {History loaded: 0 complete turns, 0 bytes} $report]<0} {error "Installed native local archive behavior differs"}
     } finally {close $fd; file delete -- $diagnostic $archive}
     puts "PASS: installed native history archive save/load remain local"
+}
+if {[file executable $agent]} {
+    foreach key {AGENT_OLLAMA_NUM_CTX AGENT_OLLAMA_NUM_PREDICT AGENT_CONTEXT_TOKENS AGENT_CONTEXT_RESERVE AGENT_LLAMA_MAX_TOKENS AGENT_OLLAMA_PS_URL AGENT_MODELS_URL AGENT_MODEL_INFO_URL} {unset -nocomplain ::env($key)}
+    set fd [file tempfile diagnostic]
+    try {
+        set reply [exec -keepnewline -- $agent ollama http://127.0.0.1:1/no-chat initial --interactive << "/history-find needle\n/history-turn 1\n/history-remove-preview 1\n/history-remove 1\n/status\n/quit\n" 2>@ $fd]
+        flush $fd;seek $fd 0;set report [read $fd]
+        if {$reply ne {} || [string first {History find: 0 matching complete turns} $report]<0 || [regexp -all {History turn unavailable} $report]!=3 || [string first {Session exit status so far: 0 (clean)} $report]<0} {error "Installed native local turn controls differ"}
+    } finally {close $fd;file delete -- $diagnostic}
+    puts "PASS: installed native history turn controls remain local"
+}
+if {[file executable $agent] && [string first {Sampling options (explicit integers;} [exec -- $agent --help]]>=0} {
+    foreach key {AGENT_OLLAMA_NUM_CTX AGENT_OLLAMA_NUM_PREDICT AGENT_CONTEXT_TOKENS AGENT_CONTEXT_RESERVE AGENT_LLAMA_MAX_TOKENS AGENT_OLLAMA_PS_URL AGENT_MODELS_URL AGENT_MODEL_INFO_URL} {unset -nocomplain ::env($key)}
+    set ::env(AGENT_TEMPERATURE_MILLI) 0
+    set ::env(AGENT_TOP_P_MILLI) 875
+    foreach provider {ollama llama} {
+        set fd [file tempfile diagnostic]
+        try {
+            set reply [exec -keepnewline -- $agent $provider http://127.0.0.1:1/no-chat initial --interactive << "/provider\n/quit\n" 2>@ $fd]
+            flush $fd;seek $fd 0;set report [read $fd]
+            if {$reply ne {} || [string first {Requested temperature: 0.000 (not verified)} $report]<0 || [string first {Requested top_p: 0.875 (not verified)} $report]<0 || [string first {Requested top_k: server default} $report]<0} {error "Installed native sampling diagnostics differ"}
+        } finally {close $fd;file delete -- $diagnostic}
+    }
+    unset ::env(AGENT_TEMPERATURE_MILLI) ::env(AGENT_TOP_P_MILLI)
+    puts "PASS: installed native sampling diagnostics are explicitly configured and local"
 }
 puts "PASS: installed frontend files, headless help, invalid argv and local terminal commands"

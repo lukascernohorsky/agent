@@ -273,6 +273,58 @@ static int positive_generation_limit(const char *s,size_t *out)
     return 0;
 }
 #endif
+/* Sampling is opt-in by environment variable presence, including zero
+ * values where permitted. Parse fixed-point integers without locale,
+ * signs, floating-point, whitespace or implicit defaults. */
+static const char *const sampling_env[]={
+    "AGENT_TEMPERATURE_MILLI","AGENT_TOP_P_MILLI","AGENT_TOP_K","AGENT_SEED"};
+#ifdef LIBAI_HAVE_SAMPLING_OPTIONS
+static int bounded_decimal(const char *text,size_t minimum,size_t maximum,size_t *out)
+{
+    if(!text || !*text) return -1;
+    size_t n=0;
+    for(;*text;++text) {
+        if(*text<'0' || *text>'9') return -1;
+        size_t digit=(size_t)(*text-'0');
+        if(digit>maximum || n>(maximum-digit)/10) return -1;
+        n=n*10+digit;
+    }
+    if(n<minimum) return -1;
+    *out=n;return 0;
+}
+static int sampling_read(libai_sampling_options *out)
+{
+    const size_t min[]={0,0,1,0},max[]={2000,1000,INT_MAX,INT_MAX};
+    const unsigned flags[]={LIBAI_SAMPLING_TEMPERATURE,LIBAI_SAMPLING_TOP_P,LIBAI_SAMPLING_TOP_K,LIBAI_SAMPLING_SEED};
+    size_t values[4]={0};unsigned enabled=0;
+    for(size_t i=0;i<4;i++) {
+        const char *value=getenv(sampling_env[i]);
+        if(!value) continue;
+        if(bounded_decimal(value,min[i],max[i],&values[i])) {
+            fprintf(stderr,"Invalid %s (expected integer %zu..%zu)\n",sampling_env[i],min[i],max[i]);return -1;
+        }
+        enabled|=flags[i];
+    }
+    *out=(libai_sampling_options){.enabled=enabled,.temperature_milli=(unsigned)values[0],
+        .top_p_milli=(unsigned)values[1],.top_k=values[2],.seed=values[3]};
+    return libai_sampling_options_valid(*out)?0:-1;
+}
+static void sampling_report(libai_sampling_options s)
+{
+    if(s.enabled & LIBAI_SAMPLING_TEMPERATURE)
+        fprintf(stderr,"Requested temperature: %u.%03u (not verified)\n",s.temperature_milli/1000u,s.temperature_milli%1000u);
+    else fputs("Requested temperature: server default\n",stderr);
+    if(s.enabled & LIBAI_SAMPLING_TOP_P)
+        fprintf(stderr,"Requested top_p: %u.%03u (not verified)\n",s.top_p_milli/1000u,s.top_p_milli%1000u);
+    else fputs("Requested top_p: server default\n",stderr);
+    if(s.enabled & LIBAI_SAMPLING_TOP_K)
+        fprintf(stderr,"Requested top_k: %zu (not verified)\n",s.top_k);
+    else fputs("Requested top_k: server default\n",stderr);
+    if(s.enabled & LIBAI_SAMPLING_SEED)
+        fprintf(stderr,"Requested seed: %zu (not verified; determinism not guaranteed)\n",s.seed);
+    else fputs("Requested seed: server default\n",stderr);
+}
+#endif
 static int receive(ide_provider_event e,ide_provider_text t,void *ctx)
 {
     if(e==IDE_PROVIDER_DONE) return 0;
@@ -334,13 +386,17 @@ static void help_topic(FILE *stream,const char *topic,size_t length)
         {"help","/help [COMMAND|all]: list commands, describe one, or show all descriptions."},
         {"history","/history: show complete turns, stored bytes by role and free local storage."},
         {"history-sizes","/history-sizes [N]: list byte counts for all or the newest N complete turns, without content."},
+        {"history-find","/history-find LITERAL: list complete turns with exact byte matches by role, without displaying content."},
+        {"history-turn","/history-turn N: explicitly inspect one stored complete turn as terminal-safe escaped bytes."},
+        {"history-remove-preview","/history-remove-preview N: preview removal of one complete turn without changing history."},
+        {"history-remove","/history-remove N: explicitly remove one complete turn, preserving order of other turns."},
         {"history-save","/history-save PATH: save complete history in a new local plaintext archive (private conversation data)."},
         {"history-load","/history-load PATH: load a matching local session archive into empty history, without sending."},
         {"status","/status: show cumulative exit status and stored history completeness."},
         {"context","/context: show local diagnostic budget, history and last explicit runtime observation."},
         {"context-refresh","/context-refresh: explicitly query configured Ollama /api/ps for the selected model."},
         {"model-info","/model-info: explicitly query configured Ollama /api/show for the selected model metadata."},
-        {"provider","/provider: show configured provider and model without a request."},
+        {"provider","/provider: show configured provider, model and requested generation settings without a request."},
         {"models","/models: show the last explicit model catalog observation locally."},
         {"models-refresh","/models-refresh: explicitly list models using the configured full endpoint."},
         {"model","/model N: select a numbered catalog entry locally; changing models requires empty history."},
@@ -389,6 +445,36 @@ static void history_sizes(const agent_session *session,size_t limit)
         fprintf(stderr,"Turn %zu: user %zu, assistant %zu, total %zu bytes\n",i+1,u,a,u+a);
     }
 }
+/* Parse a one-based turn number without locale or octal interpretation. */
+static int history_number(const char *text,size_t n,size_t *turn)
+{
+    size_t i=0,value=0,start;
+    while(i<n && (text[i]==' ' || text[i]=='\t')) ++i;
+    start=i;
+    for(;i<n && text[i]>='0' && text[i]<='9';++i) {
+        size_t digit=(size_t)(text[i]-'0');
+        if(value>(AGENT_SESSION_MESSAGES/2-digit)/10) return -1;
+        value=value*10+digit;
+    }
+    if(i==start || !value) return -1;
+    while(i<n && (text[i]==' ' || text[i]=='\t')) ++i;
+    if(i!=n) return -1;
+    *turn=value-1;return 0;
+}
+static void history_find(const agent_session *session,const char *query,size_t n)
+{
+    unsigned char matches[AGENT_SESSION_MESSAGES/2];
+    if(agent_session_find(session,query,n,matches)) {
+        fputs("Usage: /history-find LITERAL (1 to 4096 bytes)\n",stderr);return;
+    }
+    size_t count=0;
+    for(size_t i=0;i<session->count/2;++i) if(matches[i]) {
+        fprintf(stderr,"Turn %zu: %s\n",i+1,matches[i]==(AGENT_HISTORY_MATCH_USER|AGENT_HISTORY_MATCH_ASSISTANT)?
+            "user and assistant":matches[i]==AGENT_HISTORY_MATCH_USER?"user":"assistant");
+        ++count;
+    }
+    fprintf(stderr,"History find: %zu matching complete turns (exact bytes, content not displayed)\n",count);
+}
 int main(int argc,char **argv)
 {
     static char prompt[AGENT_LIMIT+1],response[AGENT_LIMIT];
@@ -398,7 +484,7 @@ int main(int argc,char **argv)
         puts("Usage: agent ollama|llama FULL_CHAT_URL MODEL [--interactive] < prompt.txt");
         puts("       agent --help | --help-commands | --version");
         puts("Read a single prompt from stdin, or use --interactive for line-oriented conversations.");
-        puts("Interactive commands: /help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes [N] /keep-turns N /keep-preview N /status /context-refresh /models /models-refresh /model N /model-info /history-save PATH /history-load PATH");
+        puts("Interactive commands: /help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes [N] /keep-turns N /keep-preview N /status /context-refresh /models /models-refresh /model N /model-info /history-save PATH /history-load PATH /history-find LITERAL /history-turn N /history-remove-preview N /history-remove N");
 #ifdef AGENT_ENABLE_TOKEN_USAGE
         puts("                      /usage");
 #endif
@@ -428,6 +514,11 @@ int main(int argc,char **argv)
         puts("llama generation options: AGENT_LLAMA_MAX_TOKENS.");
 #else
         puts("llama generation options unavailable in this libai build.");
+#endif
+#ifdef LIBAI_HAVE_SAMPLING_OPTIONS
+        puts("Sampling options (explicit integers; unset leaves server defaults): AGENT_TEMPERATURE_MILLI 0..2000, AGENT_TOP_P_MILLI 0..1000, AGENT_TOP_K 1..INT_MAX, AGENT_SEED 0..INT_MAX.");
+#else
+        puts("Sampling options unavailable in this libai build.");
 #endif
         return 0;
     }
@@ -498,6 +589,13 @@ int main(int argc,char **argv)
         return 2;
 #endif
     }
+#ifdef LIBAI_HAVE_SAMPLING_OPTIONS
+    libai_sampling_options sampling={0};
+    if(sampling_read(&sampling)) return 2;
+#else
+    for(size_t i=0;i<sizeof sampling_env/sizeof sampling_env[0];i++)
+        if(getenv(sampling_env[i])) {fputs("Sampling settings require a newer libai build\n",stderr);return 2;}
+#endif
     if(ide_http_init()) return 1;
     ide_ollama_config o={NULL,120000,argv[2]};
     ide_llama_config l={NULL,120000,argv[2]};
@@ -520,6 +618,14 @@ int main(int argc,char **argv)
     libai_llama_generation_config llama_generation={.transport=l,
         .generation={.output_tokens=requested_llama_max}};
     if(requested_llama_max) c.provider=libai_llama_provider_generation(&llama_generation);
+#endif
+#ifdef LIBAI_HAVE_SAMPLING_OPTIONS
+    libai_ollama_sampling_config ollama_sampling={.transport=o,
+        .generation={.context_tokens=requested_ctx,.output_tokens=requested_predict},.sampling=sampling};
+    libai_llama_sampling_config llama_sampling={.transport=l,
+        .generation={.output_tokens=requested_llama_max},.sampling=sampling};
+    if(sampling.enabled) c.provider=strcmp(argv[1],"ollama")?
+        libai_llama_provider_sampling(&llama_sampling):libai_ollama_provider_sampling(&ollama_sampling);
 #endif
     static agent_session session;
     c.session=interactive?&session:NULL;
@@ -548,7 +654,7 @@ int main(int argc,char **argv)
                 continue;
             }
             if(n==5 && !memcmp(prompt,"/help",5)) {
-                fputs("/help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes [N] /keep-turns N /keep-preview N /status /context-refresh /models /models-refresh /model N /model-info /history-save PATH /history-load PATH",stderr);
+                fputs("/help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes [N] /keep-turns N /keep-preview N /status /context-refresh /models /models-refresh /model N /model-info /history-save PATH /history-load PATH /history-find LITERAL /history-turn N /history-remove-preview N /history-remove N",stderr);
 #ifdef AGENT_ENABLE_TOKEN_USAGE
                 fputs(" /usage",stderr);
 #endif
@@ -662,6 +768,11 @@ int main(int argc,char **argv)
                     if(requested_llama_max) fprintf(stderr,"Requested llama max_tokens: %zu (not verified)\n",requested_llama_max);
                     else fputs("Requested llama max_tokens: server default\n",stderr);
                 }
+#ifdef LIBAI_HAVE_SAMPLING_OPTIONS
+                sampling_report(sampling);
+#else
+                fputs("Sampling options unavailable in this libai build.\n",stderr);
+#endif
                 continue;
             }
             if(n==7 && !memcmp(prompt,"/status",7)) {
@@ -748,6 +859,51 @@ int main(int argc,char **argv)
             }
             if(n==14 && !memcmp(prompt,"/history-sizes",14)) {
                 history_sizes(&session,AGENT_SESSION_MESSAGES/2);
+                continue;
+            }
+            if(n>=13 && !memcmp(prompt,"/history-find",13) && (n==13 || prompt[13]==' ' || prompt[13]=='\t')) {
+                /* One separator is syntax; remaining leading/trailing bytes
+                 * are literal search text, including spaces and tabs. */
+                if(n==13 || n-14>AGENT_HISTORY_QUERY_MAX || n==14) fputs("Usage: /history-find LITERAL (1 to 4096 bytes)\n",stderr);
+                else {
+                    if(c.history_incomplete) fputs("History incomplete; searching stored complete turns only\n",stderr);
+                    history_find(&session,prompt+14,n-14);
+                }
+                continue;
+            }
+            size_t history_prefix=0;
+            int history_action=0; /* 1: inspect, 2: preview, 3: remove */
+            if(n>=13 && !memcmp(prompt,"/history-turn",13) && (n==13 || prompt[13]==' ' || prompt[13]=='\t')) {
+                history_prefix=13;history_action=1;
+            } else if(n>=23 && !memcmp(prompt,"/history-remove-preview",23) && (n==23 || prompt[23]==' ' || prompt[23]=='\t')) {
+                history_prefix=23;history_action=2;
+            } else if(n>=15 && !memcmp(prompt,"/history-remove",15) && (n==15 || prompt[15]==' ' || prompt[15]=='\t')) {
+                history_prefix=15;history_action=3;
+            }
+            if(history_action) {
+                size_t turn,un,an;const char *u,*a;
+                if(history_number(prompt+history_prefix,n-history_prefix,&turn)) {
+                    fputs("Specify a complete turn number from /history-sizes\n",stderr);continue;
+                }
+                if(agent_session_turn(&session,turn,&u,&un,&a,&an)) {
+                    fputs("History turn unavailable\n",stderr);continue;
+                }
+                if(history_action==1) {
+                    if(c.history_incomplete) fputs("History incomplete; inspecting stored complete turn only\n",stderr);
+                    fprintf(stderr,"Turn %zu (escaped bytes; private conversation data)\nUser (%zu bytes): ",turn+1,un);
+                    print_model(stderr,u,un);
+                    fprintf(stderr,"\nAssistant (%zu bytes): ",an);print_model(stderr,a,an);fputc('\n',stderr);
+                } else if(c.history_incomplete) {
+                    fputs("History incomplete; use /clear to reset\n",stderr);
+                } else if(history_action==2) {
+                    fprintf(stderr,"History remove preview: turn %zu, %zu bytes; %zu turns and %zu bytes would remain (unchanged)\n",turn+1,un+an,session.count/2-1,session.used-un-an);
+                } else if(agent_session_remove_turn(&session,turn)) fputs("History removal failed\n",stderr);
+                else {
+#ifdef AGENT_ENABLE_TOKEN_USAGE
+                    client_invalidate_usage(&c);
+#endif
+                    fprintf(stderr,"History turn %zu removed; %zu turns, %zu bytes remain (turns renumbered)\n",turn+1,session.count/2,session.used);
+                }
                 continue;
             }
             if(n>=13 && (!memcmp(prompt,"/history-save",13) || !memcmp(prompt,"/history-load",13)) &&

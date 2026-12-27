@@ -380,7 +380,7 @@ nemění; neúplnou historii nelze uložit ani nahradit bez `/clear`.
 
 ## Textová odpověď a oddělené metainformace
 
-Knihovna libai #94 rozlišuje samostatné pole `message.thinking` (Ollama)
+Od libai #94 knihovna rozlišuje samostatné pole `message.thinking` (Ollama)
 a `reasoning_content` (llama.cpp) od viditelného textu. Agent pracuje pouze
 s událostmi viditelného obsahu; samostatná metadata se nezobrazují,
 neukládají do přepisu či archivu relace ani nevracejí poskytovateli jako
@@ -394,6 +394,68 @@ metadaty pro oba poskytovatele. Samostatný C test adaptéru instalované
 libai používá tentýž archiv a ověřuje oddělení metadat v dílčích
 streamových rámcích i selhání streamu bez viditelného obsahu. Jde o
 integrační kontrolu knihovny, nikoli nový streamový režim Agenta.
-Aktuální kandidát připíná libai #94, commit
+Předchozí kandidát připínal libai #94, commit
 `0d04782e1637b1712bca2c252ec96bfdfd1c8e77ba3e773753533e66546f43b0`,
 strom `a1d4a3e5e86eb853914e8a6ce83baf2f57ac54aa876c847816a2a3b195f5288c`.
+
+
+## Vyhledání, prohlížení a odstranění jednotlivých tahů nativního CLI
+
+`/history-find LITERAL` hledá přesnou posloupnost bajtů s rozlišením
+velikosti písmen v úplných uložených tazích. Zobrazuje jen čísla a role
+nalezených tahů, nikoli jejich text. Jedna mezera nebo tabulátor odděluje
+příkaz od hledané posloupnosti; další počáteční i koncové bajty jsou
+součástí dotazu. Limit je 4096 bajtů. Hledání nepřekračuje hranice zpráv
+ani tahů, podporuje přesné bajty UTF-8 a nepoužívá regulární výrazy.
+
+`/history-turn N` výslovně zobrazí obsah jednoho úplného tahu na
+terminálu jako bezpečně escapované bajty, včetně soukromých údajů
+konverzace. Tisknutelné ASCII se zobrazí přímo, řídicí a ne-ASCII bajty
+i zpětné lomítko jako `\xNN`, aby terminál nemohl vyhodnotit řídicí
+sekvence. Nejde o běžně vykreslený přepis Unicode. Aktuální číslování a
+velikosti tahů poskytuje `/history-sizes`.
+
+`/history-remove-preview N` vypočte přesný počet a bajty zbývajících
+tahů beze změny historie. `/history-remove N` výslovně odstraní pouze
+zvolenou dvojici zpráv uživatele/asistenta, zachová pořadí ostatních,
+vynuluje uvolněné bajty a přečísluje zbývající tahy. Zneplatní předchozí
+měření tokenů, nikoli konfigurované limity a pozorování modelu. Nevyvolá
+požadavek ani změnu souboru. V neúplné historii je možné číst uložené úplné
+tahy, nikoli odstraňovat ani provádět náhled odstranění; nejprve je nutné
+použít `/clear`. Tato funkce nemaže existující archivy ani již odeslané
+údaje na serveru, pouze řídí místní historii budoucího chatu.
+
+
+## Volitelná nastavení vzorkování v nativním Agentu
+
+Před spuštěním nastavte pouze požadované celočíselné proměnné prostředí:
+
+| Proměnná | Rozsah | Význam |
+| --- | --- | --- |
+| `AGENT_TEMPERATURE_MILLI` | 0–2000 | teplota v tisícinách (0,000–2,000) |
+| `AGENT_TOP_P_MILLI` | 0–1000 | top_p v tisícinách (0,000–1,000) |
+| `AGENT_TOP_K` | 1–INT_MAX | top_k |
+| `AGENT_SEED` | 0–INT_MAX | požadovaný seed, nikoli záruka determinismu |
+
+Například `AGENT_TEMPERATURE_MILLI=700 AGENT_TOP_P_MILLI=900` předá hodnoty
+0,700 a 0,900. Nenastavené proměnné se neposílají, zůstává výchozí chování
+serveru. Výslovná nula se posílá, pokud je přípustná. Počáteční nuly jsou
+desítkové, nikoli osmičkové. Prázdné hodnoty, znaménka, mezery, desetinná
+čísla a přetečení se odmítnou místně před síťovým požadavkem. Starší libai
+bez tohoto rozhraní explicitní nastavení odmítne, výchozí chování zůstává.
+`/provider` vypíše požadované hodnoty, nikoli ověřené schopnosti serveru.
+Nic se automaticky nezapíná, neodvozuje, neopakuje ani nepřepíná na jiného
+poskytovatele. Odmítnutí serverem zůstává chybou požadavku.
+
+Nastavení je společné pro Ollama a llama.cpp a kombinuje se s dosavadními
+výslovnými limity generování zvoleného poskytovatele. Pro daný proces
+zůstává stejné i po `/clear`, úpravě historie, volbě modelu nebo načtení
+archivu. Archiv relace neukládá nastavení vzorkování; další výslovný chat
+použije aktuální konfiguraci procesu s obnovenou historií. Testy ověřují
+přesnou podobu čísel na drátě, výchozí a částečné hodnoty, neplatná
+místní nastavení, odmítnutí serveru i obnovení historie pro oba adaptéry
+pouze proti izolovanému localhostu.
+
+Kandidát nastavení vzorkování připíná libai #95, commit
+`3f4244af030407a28aeaaeecf024483486de83424d1a54d34fe62a6f37fcb19d`,
+strom `ac2cf2ec3d587ddc41926ca7def27d278587794e7720a64fdccaf656508ec618`.

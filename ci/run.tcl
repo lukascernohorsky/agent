@@ -17,6 +17,8 @@ foreach arg $argv {
 source [file join $root ci freebsd-baseline.tcl]
 ::agent::ci::checkNativeHost
 cd $root
+# Qualification must not inherit a developer's optional sampling preferences.
+foreach key {AGENT_TEMPERATURE_MILLI AGENT_TOP_P_MILLI AGENT_TOP_K AGENT_SEED} {unset -nocomplain ::env($key)}
 proc run {args} {
     puts [list {*}$args]
     if {[catch {exec {*}$args >@stdout 2>@stderr} message options]} {
@@ -46,6 +48,7 @@ if {$libai ne {}} {
     run $make {*}$flags TCLSH=[info nameofexecutable] check-model-catalog
     run $make {*}$flags TCLSH=[info nameofexecutable] check-model-info
     run $make {*}$flags TCLSH=[info nameofexecutable] check-session-archive
+    run $make {*}$flags TCLSH=[info nameofexecutable] check-history-turn-tools
     if {$fixture ne {}} {
         set ::env(AGENT_REQUIRE_OPTIONS) 1
         try {run $make {*}$flags LIBAI_FIXTURE=$fixture TCLSH=[info nameofexecutable] integration} finally {unset ::env(AGENT_REQUIRE_OPTIONS)}
