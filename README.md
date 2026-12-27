@@ -681,3 +681,19 @@ result, so subsequent Restore can recover the exact text. Unchanged Apply
 preserves the original parked caret and selection; Discard edits does not
 change either actual draft. Only one expanded editor can be open at a
 time; requesting the other scope never silently replaces temporary work.
+
+### Explicit draft file interchange
+
+Both expanded editor scopes offer **Insert text file...** and
+**Save draft copy...**. Insertion reads only the selected regular file,
+accepts NUL-free UTF-8 (including supplementary Unicode) and preserves
+line endings and a UTF-8 BOM literally. It replaces the selected range
+or inserts at the caret as one native Undo/Redo step; the Tk sentinel
+newline is not counted. Empty, malformed or oversized files and edits
+exceeding the existing 1 MiB prompt budget are refused without changing
+the buffer. A changed buffer, caret/selection or closed/reopened editor
+during the file chooser also refuses insertion. Save captures the exact
+local buffer before the chooser, writes a new UTF-8 file only, and never
+overwrites an existing file. Cancellation does nothing. Neither action
+automatically opens or saves anything, applies the current/parked draft,
+or sends a request. Imported text is still temporary until separate Apply.

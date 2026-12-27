@@ -193,3 +193,20 @@ obnovil text beze změny. Nezměněný Apply ponechá původní pozici kurzoru
 a výběr odloženého konceptu, Discard edits nemění žádný skutečný koncept.
 Otevřeno může být pouze jedno rozšířené okno; žádost o druhý rozsah
 nikdy nepřepíše rozpracovaný lokální obsah.
+
+### Výslovný import a export konceptu
+
+V obou rozsazích rozšířeného editoru jsou tlačítka **Insert text file...**
+a **Save draft copy...**. Vložení čte pouze vybraný běžný soubor,
+přijímá platné UTF-8 bez nulových znaků včetně doplňkových znaků Unicode
+a zachová konce řádků i případnou UTF-8 BOM doslova. Nahradí výběr nebo
+vloží text na pozici kurzoru jako jeden nativní krok Undo/Redo; interní
+koncový znak Tk se nezapočítává. Prázdný, neplatný či příliš velký soubor
+a výsledek překračující dosavadní limit konceptu 1 MiB se odmítne bez
+změny obsahu. Změna obsahu, kurzoru či výběru nebo zavření a nové
+otevření editoru během výběru souboru také vložení odmítne. Uložení
+zachytí dočasný obsah před výběrem cesty, vytvoří pouze nový soubor
+UTF-8 a nikdy nepřepíše existující soubor. Zrušení výběru nic nemění.
+Žádná akce sama neaplikuje koncept, nenačítá ani neukládá soubory
+automaticky a neodesílá požadavek; vložený obsah zůstane do samostatného
+Apply dočasný.

@@ -671,6 +671,52 @@ test agent-parked-editor-plan {Parked snapshot has independent revision, empty s
         [::agent::parkedDraftEditPlan 4 4 [string repeat é 524289] $saved]
 } -result [list [list unchanged [list {parked č} 1 0 2]] [list apply [list "new\nč\n" end {} {}]] \
     {stale {}} {stale {}} {empty {}} apply {over {}}]
+test agent-draft-file-decode {Strict NUL-free UTF-8 scalar values; preserve BOM and line endings} -body {
+    set good {}; set bad {}
+    foreach h {{} 61 efbbbf c3a9 f09f9880 610d0a620d63 e0a080 ed9fbf ee8080 f0908080 f48fbfbf} {
+        set bytes [binary format H* $h]
+        lappend good [expr {[encoding convertto utf-8 [::agent::decodeDraftFile $bytes]] eq $bytes}]
+    }
+    foreach h {00 c0af c1bf e08080 eda080 edbfbf f0808080 f4908080 f5808080 e282 c241 80 ff} {
+        lappend bad [catch {::agent::decodeDraftFile [binary format H* $h]}]
+    }
+    list $good $bad
+} -result {{1 1 1 1 1 1 1 1 1 1 1} {1 1 1 1 1 1 1 1 1 1 1 1 1}}
+test agent-draft-file-new-exact {Exclusive file creation and lossless UTF-8 binary roundtrip} -setup {
+    close [file tempfile exportPath]; file delete -- $exportPath
+} -body {
+    set content "Příliš $emoji\r\n\ufefflast\r"
+    ::agent::writeNewDraftFile $exportPath $content
+    set refused [catch {::agent::writeNewDraftFile $exportPath other}]
+    set fd [open $exportPath rb]
+    try {set raw [read $fd]} finally {close $fd}
+    list [expr {$raw eq [encoding convertto utf-8 $content]}] \
+        [expr {[::agent::readDraftFile $exportPath] eq $content}] $refused
+} -cleanup {file delete -- $exportPath} -result {1 1 1}
+test agent-draft-file-read-limit {Real one MiB boundary, oversized, invalid and nonregular inputs} -setup {
+    close [file tempfile exportPath]
+} -body {
+    set fd [open $exportPath wb]; puts -nonewline $fd [string repeat x 1048576]; close $fd
+    set exact [string length [::agent::readDraftFile $exportPath]]
+    set fd [open $exportPath ab]; puts -nonewline $fd x; close $fd
+    set over [catch {::agent::readDraftFile $exportPath}]
+    set fd [open $exportPath wb]; puts -nonewline $fd [binary format H* eda080]; close $fd
+    set bad [catch {::agent::readDraftFile $exportPath}]
+    list $exact $over $bad [catch {::agent::readDraftFile [file dirname $exportPath]}]
+} -cleanup {file delete -- $exportPath} -result {1048576 1 1 1}
+test agent-draft-file-invalid-save {Oversized and NUL text refuse before creating destination} -setup {
+    close [file tempfile exportPath]; file delete -- $exportPath
+} -body {
+    set nul [catch {::agent::writeNewDraftFile $exportPath "a\u0000b"}]
+    set over [catch {::agent::writeNewDraftFile $exportPath [string repeat x 1048577]}]
+    set multibyte [catch {::agent::writeNewDraftFile $exportPath [string repeat é 524289]}]
+    list $nul $over $multibyte [file exists $exportPath]
+} -cleanup {file delete -- $exportPath} -result {1 1 1 0}
+test agent-draft-insertion-budget {Selection replacement counts actual UTF-8; empty cannot delete selection} -body {
+    set draft [string repeat é 524288]
+    list [::agent::draftInsertPlan $draft é č] [::agent::draftInsertPlan $draft {} a] \
+        [::agent::draftInsertPlan abc b {}] [::agent::draftInsertPlan abc b $emoji]
+} -result {ready over empty ready}
 set failed $::tcltest::numTests(Failed)
 ::tcltest::cleanupTests
 exit [expr {$failed != 0}]

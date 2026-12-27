@@ -62,6 +62,60 @@ proc ::agent::parkedDraftEditPlan {captured current text snapshot} {
     if {$text eq ""} {return [list empty {}]}
     return [::agent::draftEditPlan $captured $current $text $snapshot]
 }
+# File interchange is explicit user-selected UTF-8 only; preserve line
+# endings and BOM as literal text. Tcl 8.6's conversion is permissive,
+# so additionally reject illegal scalar prefixes and require exact bytes.
+proc ::agent::decodeDraftFile {bytes} {
+    if {[string length $bytes] > [::agent::promptByteLimit]} {
+        error "Draft file exceeds prompt byte limit"
+    }
+    if {[string first "\x00" $bytes] >= 0 ||
+        [regexp {[\xc0\xc1\xf5-\xff]|\xe0[\x80-\x9f]|\xed[\xa0-\xbf]|\xf0[\x80-\x8f]|\xf4[\x90-\xbf]} $bytes] ||
+        [catch {encoding convertfrom utf-8 $bytes} text] ||
+        [encoding convertto utf-8 $text] ne $bytes} {
+        error "Draft file is not valid NUL-free UTF-8"
+    }
+    return $text
+}
+proc ::agent::readDraftFile {path} {
+    if {$path eq ""} {error "Empty draft path"}
+    set path [file normalize $path]
+    if {![file isfile $path]} {error "Select a regular text file"}
+    set fd [open $path rb]
+    try {
+        # Read exactly one extra byte to detect growth or oversized files
+        # without loading the complete file into memory.
+        set bytes [read $fd [expr {[::agent::promptByteLimit]+1}]]
+    } finally {close $fd}
+    return [::agent::decodeDraftFile $bytes]
+}
+proc ::agent::draftInsertPlan {draft replaced content} {
+    if {$content eq ""} {return empty}
+    set bytes [expr {[::agent::utf8Bytes $draft]-[::agent::utf8Bytes $replaced]+[::agent::utf8Bytes $content]}]
+    if {$bytes < 0 || $bytes > [::agent::promptByteLimit]} {return over}
+    return ready
+}
+# New file only. Exclusive creation protects existing text even when the
+# chooser or caller returns an existing path; binary output is exact.
+proc ::agent::draftFileBytes {text} {
+    # Every valid character occupies at least one UTF-8 byte; reject
+    # manifestly excessive temporary drafts before creating another copy.
+    if {[string length $text] > [::agent::promptByteLimit]} {
+        error "Draft file exceeds prompt byte limit"
+    }
+    set bytes [encoding convertto utf-8 $text]
+    if {[::agent::decodeDraftFile $bytes] ne $text} {error "Draft cannot be encoded exactly"}
+    return $bytes
+}
+proc ::agent::writeNewDraftFile {path text} {
+    if {$path eq ""} {error "Empty draft path"}
+    set bytes [::agent::draftFileBytes $text]
+    set fd [open [file normalize $path] {WRONLY CREAT EXCL} 0600]
+    try {
+        fconfigure $fd -translation binary -encoding binary
+        puts -nonewline $fd $bytes
+    } finally {close $fd}
+}
 # This is local input size, not a model's token estimate. The parked
 # draft is independent and does not consume the current prompt's limit.
 proc ::agent::composerByteBudget {current parked} {

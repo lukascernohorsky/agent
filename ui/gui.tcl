@@ -57,6 +57,7 @@ set composerRevision 0
 set parkedRevision 0
 set draftEditorRevision {}
 set draftEditorScope {}
+set draftEditorGeneration 0
 set draftEditorQuery {}
 set draftEditorReplacement {}
 set composerBudgetPending {}
@@ -1036,6 +1037,95 @@ proc applyDraftEditor {} {
         }
     }
 }
+# Snapshot the actual local buffer and selection before a modal chooser.
+# Generation protects a closed/reopened editor even with identical text.
+proc draftEditorFileSnapshot {} {
+    set body .draftEditor.body
+    return [list $::draftEditorGeneration [$body get 1.0 end-1c] \
+        [$body index insert] [$body tag ranges sel]]
+}
+proc draftEditorFileStillOpen {generation} {
+    expr {[winfo exists .draftEditor.body] && $generation == $::draftEditorGeneration}
+}
+proc insertDraftFile {} {
+    set body .draftEditor.body
+    if {![winfo exists $body]} {return 0}
+    set snapshot [draftEditorFileSnapshot]
+    lassign $snapshot generation original caret selected
+    set path [tk_getOpenFile -parent .draftEditor -title "Insert UTF-8 text file" \
+        -filetypes {{{Text files} {.txt .md}} {{All files} {*}}}]
+    if {$path eq "" || ![draftEditorFileStillOpen $generation]} {return 0}
+    if {[draftEditorFileSnapshot] ne $snapshot} {
+        .draftEditor.status configure -text "Draft or selection changed; choose file again"
+        return 0
+    }
+    if {[catch {::agent::readDraftFile $path} content]} {
+        .draftEditor.status configure -text "Unable to insert valid UTF-8 text file within byte limit"
+        return 0
+    }
+    if {[llength $selected] == 2} {
+        lassign $selected first last
+    } elseif {$selected eq {}} {
+        set first $caret
+        set last $caret
+    } else {
+        .draftEditor.status configure -text "Select one contiguous text range"
+        return 0
+    }
+    # The mandatory Tk sentinel newline isn't part of the draft or its
+    # byte budget, even if a native Select All includes it.
+    if {[$body compare $first > end-1c]} {set first [$body index end-1c]}
+    if {[$body compare $last > end-1c]} {set last [$body index end-1c]}
+    set state [::agent::draftInsertPlan $original [$body get $first $last] $content]
+    if {$state ne "ready"} {
+        .draftEditor.status configure -text [dict get {empty "Text file is empty" over "Insertion exceeds prompt byte limit"} $state]
+        return 0
+    }
+    # One native replacement (including insertion with an empty range).
+    # All checks are complete before modifying text or undo history.
+    set separators [$body cget -autoseparators]
+    $body edit separator
+    $body configure -autoseparators 0
+    try {
+        $body mark set draftFileEnd $first
+        $body mark gravity draftFileEnd right
+        $body replace $first $last $content
+        $body mark set insert draftFileEnd
+    } finally {
+        $body mark unset draftFileEnd
+        $body configure -autoseparators $separators
+        $body edit separator
+    }
+    $body tag remove sel 1.0 end
+    # Native mark gravity records the insertion endpoint; do not calculate
+    # a widget offset using Tcl character counts (supplementary Unicode).
+    $body see insert
+    draftEditorModified
+    .draftEditor.status configure -text "Text file inserted"
+    focus $body
+    return 1
+}
+proc saveDraftCopy {} {
+    if {![winfo exists .draftEditor.body]} {return 0}
+    set generation $::draftEditorGeneration
+    set text [.draftEditor.body get 1.0 end-1c]
+    # Do not open a chooser for an invalid/oversized snapshot.
+    if {[catch {::agent::draftFileBytes $text}]} {
+        .draftEditor.status configure -text "Draft is not valid UTF-8 text within byte limit"
+        return 0
+    }
+    set path [tk_getSaveFile -parent .draftEditor -title "Save draft copy to new file" \
+        -defaultextension .txt -filetypes {{{Text files} {.txt}} {{All files} {*}}}]
+    if {$path eq "" || ![draftEditorFileStillOpen $generation]} {return 0}
+    # Explicit snapshot taken before chooser; subsequent local editing
+    # cannot silently change what is saved. Never overwrite.
+    if {[catch {::agent::writeNewDraftFile $path $text}]} {
+        .draftEditor.status configure -text "Unable to save draft to a new file"
+        return 0
+    }
+    .draftEditor.status configure -text "Draft copy saved"
+    return 1
+}
 proc focusDraftEditor {} {
     if {[winfo exists .draftEditor.body]} {focus .draftEditor.body}
 }
@@ -1067,6 +1157,7 @@ proc openDraftEditor {{scope current}} {
         .draftFeedback configure -text $tooLarge
         return 0
     }
+    incr ::draftEditorGeneration
     set ::draftEditorScope $scope
     set ::draftEditorRevision $revision
     set ::draftEditorQuery {}
@@ -1102,6 +1193,10 @@ proc openDraftEditor {{scope current}} {
     ttk::label .draftEditor.line.position -text ""
     ttk::label .draftEditor.line.feedback -text ""
     grid .draftEditor.line.label .draftEditor.line.number .draftEditor.line.go .draftEditor.line.position .draftEditor.line.feedback -sticky w
+    ttk::frame .draftEditor.files
+    ttk::button .draftEditor.files.insert -text "Insert text file..." -command insertDraftFile
+    ttk::button .draftEditor.files.save -text "Save draft copy..." -command saveDraftCopy
+    pack .draftEditor.files.insert .draftEditor.files.save -side left
     ttk::label .draftEditor.budget -text ""
     ttk::label .draftEditor.status -text "" -wraplength 360
     ttk::button .draftEditor.apply -text [expr {$scope eq "parked" ? "Apply to parked draft" : "Apply"}] -command applyDraftEditor
@@ -1114,10 +1209,11 @@ proc openDraftEditor {{scope current}} {
     grid .draftEditor.find -row 1 -column 0 -columnspan 3 -sticky ew
     grid .draftEditor.replace -row 2 -column 0 -columnspan 3 -sticky ew
     grid .draftEditor.line -row 3 -column 0 -columnspan 3 -sticky ew
-    grid .draftEditor.budget -row 4 -column 0 -columnspan 3 -sticky w
-    grid .draftEditor.status -row 5 -column 0 -columnspan 3 -sticky ew
-    grid .draftEditor.apply -row 6 -column 0 -sticky ew
-    grid .draftEditor.cancel -row 6 -column 1 -sticky ew
+    grid .draftEditor.files -row 4 -column 0 -columnspan 3 -sticky ew
+    grid .draftEditor.budget -row 5 -column 0 -columnspan 3 -sticky w
+    grid .draftEditor.status -row 6 -column 0 -columnspan 3 -sticky ew
+    grid .draftEditor.apply -row 7 -column 0 -sticky ew
+    grid .draftEditor.cancel -row 7 -column 1 -sticky ew
     grid rowconfigure .draftEditor 0 -weight 1
     grid columnconfigure .draftEditor 0 -weight 1
     grid columnconfigure .draftEditor 1 -weight 1

@@ -2367,5 +2367,109 @@ test agent-gui-108 {Edited parked text restores exactly and existing Find/Replac
     list $replaced $unchangedBefore $applied $edited $preview [.prompt get] $parkedPrompt $channel
 } -cleanup {closeDraftEditor; closeDraftPreview; .prompt delete 0 end; set parkedPrompt {}} \
 -result {2 {aaa AA} 1 {ča č} {1 current current} {ča č} {} {}}
+test agent-gui-109 {Insert exact local UTF-8 at selection in one native Undo/Redo step} -setup {
+    closeDraftEditor; .prompt delete 0 end; .prompt insert 0 old
+    set parkedPrompt [list parked 2 {} {}]; set oldParked $parkedPrompt
+    openDraftEditor; .draftEditor.body delete 1.0 end; .draftEditor.body insert 1.0 abcdef
+    .draftEditor.body edit reset
+    set nativeEmoji [encoding convertfrom utf-8 [binary format H* f09f9880]]
+    set inserted "č$nativeEmoji\r\n"
+    close [file tempfile draftPath]
+    set fd [open $draftPath wb]; puts -nonewline $fd [encoding convertto utf-8 $inserted]; close $fd
+    .draftEditor.body mark set insert 1.0
+    .draftEditor.body tag add sel 1.1 1.3; update
+    rename tk_getOpenFile realGetDraftFile
+    proc tk_getOpenFile {args} {return $::draftPath}
+} -body {
+    .draftEditor.files.insert invoke; update
+    set text [.draftEditor.body get 1.0 end-1c]
+    set feedback [.draftEditor.status cget -text]
+    set caret [.draftEditor.body get 1.1 insert]
+    .draftEditor.body edit undo; update
+    set undo [.draftEditor.body get 1.0 end-1c]
+    .draftEditor.body edit redo; update
+    list [expr {$text eq "a${inserted}def"}] $feedback [expr {$caret eq $inserted}] \
+        $undo [expr {[.draftEditor.body get 1.0 end-1c] eq $text}] [.prompt get] \
+        [expr {$parkedPrompt eq $oldParked}] $channel
+} -cleanup {
+    rename tk_getOpenFile {}; rename realGetDraftFile tk_getOpenFile
+    file delete -- $draftPath; closeDraftEditor; .prompt delete 0 end; set parkedPrompt {}
+} -result {1 {Text file inserted} 1 abcdef 1 old 1 {}}
+test agent-gui-110 {Chooser stale selection or reopened editor cannot insert; cancellation is inert} -setup {
+    closeDraftEditor; .prompt delete 0 end; .prompt insert 0 old; openDraftEditor
+    close [file tempfile draftPath]; set fd [open $draftPath w]; puts -nonewline $fd data; close $fd
+    set chooserMode changed
+    rename tk_getOpenFile realGetDraftFile
+    proc tk_getOpenFile {args} {
+        switch -- $::chooserMode {
+            changed {.draftEditor.body mark set insert 1.1}
+            reopened {closeDraftEditor; openDraftEditor}
+            cancel {return ""}
+        }
+        return $::draftPath
+    }
+    .draftEditor.body mark set insert 1.0
+} -body {
+    set changed [insertDraftFile]
+    set first [list $changed [.draftEditor.status cget -text] [.draftEditor.body get 1.0 end-1c]]
+    set chooserMode reopened; set reopened [insertDraftFile]
+    set second [list $reopened [.draftEditor.body get 1.0 end-1c] [.draftEditor.status cget -text]]
+    set chooserMode cancel; set canceled [insertDraftFile]
+    list $first $second $canceled [.draftEditor.body get 1.0 end-1c] [.prompt get] $channel
+} -cleanup {
+    rename tk_getOpenFile {}; rename realGetDraftFile tk_getOpenFile
+    file delete -- $draftPath; closeDraftEditor; .prompt delete 0 end
+} -result {{0 {Draft or selection changed; choose file again} old} {0 old {}} 0 old old {}}
+test agent-gui-111 {Save parked draft snapshot before chooser, refuse existing destination, never apply} -setup {
+    closeDraftEditor; .prompt delete 0 end; .prompt insert 0 current
+    set parkedPrompt [list parked 2 {} {}]; openDraftEditor parked
+    .draftEditor.body delete 1.0 end; .draftEditor.body insert 1.0 "č\nnew\n"; update
+    close [file tempfile draftPath]; file delete -- $draftPath
+    set chooserCount 0
+    rename tk_getSaveFile realGetDraftSave
+    proc tk_getSaveFile {args} {
+        incr ::chooserCount
+        if {$::chooserCount == 1} {.draftEditor.body insert end changed}
+        return $::draftPath
+    }
+} -body {
+    .draftEditor.files.save invoke
+    set success [.draftEditor.status cget -text]
+    set first [::agent::readDraftFile $draftPath]
+    set refused [saveDraftCopy]
+    set failure [.draftEditor.status cget -text]
+    set untouched [::agent::readDraftFile $draftPath]
+    list [expr {$first eq "č\nnew\n"}] $success $refused $failure \
+        [expr {$untouched eq $first}] $chooserCount [lindex $parkedPrompt 0] [.prompt get] \
+        [expr {[.draftEditor.body get 1.0 end-1c] eq "č\nnew\nchanged"}] $channel
+} -cleanup {
+    rename tk_getSaveFile {}; rename realGetDraftSave tk_getSaveFile
+    file delete -- $draftPath; closeDraftEditor; .prompt delete 0 end; set parkedPrompt {}
+} -result {1 {Draft copy saved} 0 {Unable to save draft to a new file} 1 2 parked current 1 {}}
+test agent-gui-112 {Malformed, oversized or empty file is atomic; Select All excludes Tk sentinel} -setup {
+    closeDraftEditor; .prompt delete 0 end; .prompt insert 0 old; openDraftEditor
+    close [file tempfile draftPath]
+    rename tk_getOpenFile realGetDraftFile
+    proc tk_getOpenFile {args} {return $::draftPath}
+    .draftEditor.body edit reset; .draftEditor.body tag add sel 1.0 end; update
+    set beforeRange [.draftEditor.body tag ranges sel]
+} -body {
+    set fd [open $draftPath wb]; puts -nonewline $fd [binary format H* eda080]; close $fd
+    set bad [insertDraftFile]
+    set intact [expr {[.draftEditor.body get 1.0 end-1c] eq "old" && [.draftEditor.body tag ranges sel] eq $beforeRange}]
+    set fd [open $draftPath wb]; close $fd
+    set empty [insertDraftFile]
+    set emptyStatus [.draftEditor.status cget -text]
+    set undoEmpty [catch {.draftEditor.body edit undo}]
+    set fd [open $draftPath wb]; puts -nonewline $fd [string repeat x 1048577]; close $fd
+    set over [insertDraftFile]
+    set fd [open $draftPath wb]; puts -nonewline $fd [string repeat x 1048576]; close $fd
+    set exact [insertDraftFile]
+    set length [string length [.draftEditor.body get 1.0 end-1c]]
+    list $bad $intact $empty $emptyStatus $undoEmpty $over $exact $length [.prompt get]
+} -cleanup {
+    rename tk_getOpenFile {}; rename realGetDraftFile tk_getOpenFile
+    file delete -- $draftPath; closeDraftEditor; .prompt delete 0 end
+} -result {0 1 0 {Text file is empty} 1 0 1 1048576 old}
 source [file join $root tests gui-test-finish.tcl]
 finishGuiTests
