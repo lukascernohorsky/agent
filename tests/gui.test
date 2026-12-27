@@ -2075,5 +2075,65 @@ test agent-gui-91 {Reading colors remain accessible with transcript tools collap
     list $showTranscriptTools $readingPaletteMode [expr {[captureReadingWidget .log] eq [dict get [::agent::readingPalette Light] widget]}]
 } -cleanup {set showTranscriptTools 1; updateTranscriptTools; set readingPaletteMode System; applyReadingPalette} -result {0 Light 1}
 
+test agent-gui-92 {Expanded editor transports multiline Unicode exactly into current prompt, never sends} -setup {
+    closeDraftEditor; .prompt delete 0 end; .prompt insert 0 old
+    set parkedPrompt [list parked 2 {} {}]
+    set priorParked $parkedPrompt; set priorCounts [list $completed $failedRequests $rejected]
+    set channel [file tempfile tmp]; set priorChannel $channel
+} -body {
+    .draft.menu invoke "Edit in expanded composer..."
+    update; focus -force .draftEditor.body; update
+    set initial [.draftEditor.body get 1.0 end-1c]
+    .draftEditor.body delete 1.0 end
+    .draftEditor.body insert 1.0 {first [literal]}
+    .draftEditor.body mark set insert end-1c
+    event generate .draftEditor.body <Return>; update
+    .draftEditor.body insert end "č second\n"
+    set edited "first \[literal\]\nč second\n"
+    set exact [expr {[.draftEditor.body get 1.0 end-1c] eq $edited}]
+    set applied [applyDraftEditor]
+    list $initial $exact $applied [expr {[.prompt get] eq $edited}] [winfo exists .draftEditor] \
+        [expr {$parkedPrompt eq $priorParked}] [expr {$channel eq $priorChannel}] \
+        [expr {[list $completed $failedRequests $rejected] eq $priorCounts}]
+} -cleanup {
+    closeDraftEditor; close $channel; set channel {}; file delete -- $tmp
+    .prompt delete 0 end; set parkedPrompt {}
+} -result {old 1 1 1 0 1 1 1}
+test agent-gui-93 {Changed source or parking while editor is open refuses overwrite} -setup {
+    closeDraftEditor; .prompt delete 0 end; .prompt insert 0 old; set parkedPrompt {}
+    openDraftEditor; .draftEditor.body insert end changed
+} -body {
+    .prompt insert end current
+    set stale [applyDraftEditor]
+    set first [list $stale [.prompt get] [.draftEditor.status cget -text]]
+    promptDraft park
+    set parked [lindex $parkedPrompt 0]
+    list $first [applyDraftEditor] [.prompt get] $parked [winfo exists .draftEditor]
+} -cleanup {closeDraftEditor; .prompt delete 0 end; set parkedPrompt {}} \
+-result {{0 oldcurrent {Current prompt changed; discard editor and reopen}} 0 {} oldcurrent 1}
+test agent-gui-94 {Oversized expanded text rejected locally with byte feedback} -setup {
+    closeDraftEditor; .prompt delete 0 end; .prompt insert 0 old; openDraftEditor
+} -body {
+    .draftEditor.body delete 1.0 end
+    .draftEditor.body insert 1.0 [string repeat é 524289]
+    update
+    set over [.draftEditor.budget cget -text]
+    list [applyDraftEditor] [.prompt get] [string match {*2 over*} $over] [.draftEditor.status cget -text] [winfo exists .draftEditor]
+} -cleanup {closeDraftEditor; .prompt delete 0 end} \
+-result {0 old 1 {Draft exceeds prompt byte limit} 1}
+test agent-gui-95 {Unchanged Apply retains cursor/selection; discard and repeated open preserve local work} -setup {
+    closeDraftEditor; .prompt delete 0 end; .prompt insert 0 abcdef
+    .prompt icursor 3; .prompt selection range 1 4; set before [promptSnapshot]
+} -body {
+    openDraftEditor; set unchanged [applyDraftEditor]
+    set same [expr {[promptSnapshot] eq $before}]
+    openDraftEditor; .draftEditor.body insert end edited
+    openDraftEditor
+    set preserved [.draftEditor.body get 1.0 end-1c]
+    .draftEditor.cancel invoke
+    list $unchanged $same $preserved [expr {[promptSnapshot] eq $before}] [winfo exists .draftEditor]
+} -cleanup {closeDraftEditor; .prompt delete 0 end} \
+-result {1 1 abcdefedited 1 0}
+
 source [file join $root tests gui-test-finish.tcl]
 finishGuiTests

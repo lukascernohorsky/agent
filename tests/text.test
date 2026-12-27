@@ -615,6 +615,14 @@ test agent-text-reading-palettes {System, invalid option, and visible contrast o
     }
     set out
 } -result {{} 1 {widget current all} 1 1 1 1 1 {widget current all} 1 1 1 1 1 {widget current all} 1 1 1 1 1}
+test agent-text-expanded-editor-plan {Explicit Apply preserves literal Unicode/newlines and refuses stale/oversize} -body {
+    set snapshot [list {old č} 2 0 2]
+    set text "line1\nč\n"
+    list [::agent::draftEditPlan 1 1 [lindex $snapshot 0] $snapshot] [::agent::draftEditPlan 1 1 $text $snapshot] \
+        [::agent::draftEditPlan 1 2 $text $snapshot] \
+        [lindex [::agent::draftEditPlan 1 1 [string repeat é 524288] $snapshot] 0] \
+        [::agent::draftEditPlan 1 1 [string repeat é 524289] $snapshot]
+} -result [list [list unchanged [list {old č} 2 0 2]] [list apply [list "line1\nč\n" end {} {}]] {stale {}} apply {over {}}]
 set failed $::tcltest::numTests(Failed)
 ::tcltest::cleanupTests
 exit [expr {$failed != 0}]

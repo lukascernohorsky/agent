@@ -627,3 +627,17 @@ Explicit palettes preserve selection, search highlighting, font, wrapping,
 follow mode, transcript and draft contents. This is a local session-only
 choice; no whole-application theme or saved preference is changed.
 The menu remains available with the optional tool panels collapsed.
+
+### Expanded local composer
+
+Draft → Edit in expanded composer opens a separate word-wrapped,
+multiline native Tk editor with Undo and a live UTF-8 byte budget.
+The temporary buffer is not sent or persisted. Apply updates only the
+current composer when its captured revision still matches, the draft
+is within the existing 1 MiB UTF-8 limit, and the native entry preserves
+the exact content. An unchanged Apply retains the original caret and
+selection. If the current composer, its parked/restore workflow or the
+byte limit changes, the editor refuses an unsafe overwrite; discard
+the temporary edit and reopen to start from the new prompt. Escape,
+Discard edits or window close leave both actual drafts untouched.
+The ordinary Send action remains separate.

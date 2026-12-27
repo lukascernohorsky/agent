@@ -5,6 +5,15 @@ proc ::agent::utf8Bytes {text} {
     string length [encoding convertto utf-8 $text]
 }
 proc ::agent::promptByteLimit {} {return 1048576}
+# An expanded editor is a local snapshot, never a request. Explicit
+# Apply is permitted only against the exact captured prompt revision.
+proc ::agent::draftEditPlan {captured current text currentSnapshot} {
+    if {$captured != $current} {return [list stale {}]}
+    if {[::agent::utf8Bytes $text] > [::agent::promptByteLimit]} {return [list over {}]}
+    if {$text eq [lindex $currentSnapshot 0]} {return [list unchanged $currentSnapshot]}
+    return [list apply [list $text end {} {}]]
+}
+
 # This is local input size, not a model's token estimate. The parked
 # draft is independent and does not consume the current prompt's limit.
 proc ::agent::composerByteBudget {current parked} {

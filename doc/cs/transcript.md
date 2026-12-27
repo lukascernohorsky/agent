@@ -142,3 +142,15 @@ původní barvy každého widgetu včetně výběru a zvýraznění hledání.
 Paleta nemění text, výběr, hledání, písmo, zalamování ani sledování
 přepisu. Platí jen pro aktuální relaci, nemění globální motiv a nic
 neukládá. Nabídka je dostupná i při skrytých pomocných panelech.
+
+### Rozšířený lokální editor dotazu
+
+Draft → Edit in expanded composer otevře samostatný víceřádkový
+nativní Tk editor se zalamováním, Undo a živou kontrolou bajtů UTF-8.
+Dočasný obsah se neodesílá ani neukládá. Apply mění pouze aktuální
+dotaz, pokud se od otevření nezměnil, vyhovuje stávajícímu limitu
+1 MiB a nativní vstup zachová přesný obsah. Nezměněný Apply ponechává
+kurzor a výběr. Při změně aktuálního konceptu nebo překročení limitu
+přepis odmítne; je možné editor zavřít a znovu otevřít. Escape,
+Discard edits i zavření okna nemění aktuální ani odložený koncept.
+Běžné odeslání je stále samostatná akce.
