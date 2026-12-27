@@ -54,7 +54,9 @@ set parkedPrompt {}
 set draftPreviewScope {}
 set composerText {}
 set composerRevision 0
+set parkedRevision 0
 set draftEditorRevision {}
+set draftEditorScope {}
 set draftEditorQuery {}
 set draftEditorReplacement {}
 set composerBudgetPending {}
@@ -93,6 +95,7 @@ menu .draft.menu -tearoff 0
 .draft.menu add command -label "Preview current draft..." -command [list openDraftPreview current]
 .draft.menu add command -label "Preview parked draft..." -command [list openDraftPreview parked]
 .draft.menu add command -label "Edit in expanded composer..." -command openDraftEditor
+.draft.menu add command -label "Edit parked draft in expanded composer..." -command [list openDraftEditor parked]
 ttk::label .draftFeedback -text "No parked prompt"
 ttk::label .promptBudget -text ""
 ttk::button .send -text Send -command send
@@ -803,13 +806,17 @@ proc openDraftPreview {scope} {
 }
 
 proc noteComposerRevision {args} {incr ::composerRevision}
+proc noteParkedRevision {args} {incr ::parkedRevision}
 proc closeDraftEditor {} {
     set ::draftEditorRevision {}
+    set ::draftEditorScope {}
     if {[winfo exists .draftEditor]} {destroy .draftEditor}
 }
 proc updateDraftEditorBudget {} {
     if {![winfo exists .draftEditor.body]} {return}
-    .draftEditor.budget configure -text [::agent::composerByteBudget [.draftEditor.body get 1.0 end-1c] {}]
+    set budget [::agent::composerByteBudget [.draftEditor.body get 1.0 end-1c] {}]
+    if {$::draftEditorScope eq "parked"} {set budget [string replace $budget 0 6 "Parked draft:"]}
+    .draftEditor.budget configure -text $budget
 }
 proc draftEditorModified {} {
     if {[winfo exists .draftEditor.body] && [.draftEditor.body edit modified]} {
@@ -974,9 +981,41 @@ proc goDraftEditorLine {} {
     focus $body
     return 1
 }
+# Verify that a parked draft can later be restored into a native entry,
+# without changing the current entry, revision, selection, cursor or focus.
+proc parkedDraftEntryAccepts {text} {
+    set probe .draftEditor.entryProbe
+    ttk::entry $probe -exportselection 0
+    try {
+        $probe insert 0 $text
+        return [expr {[$probe get] eq $text}]
+    } finally {
+        destroy $probe
+    }
+}
+proc applyParkedDraftEditor {text} {
+    lassign [::agent::parkedDraftEditPlan $::draftEditorRevision $::parkedRevision $text $::parkedPrompt] result snapshot
+    switch -- $result {
+        stale {.draftEditor.status configure -text "Parked prompt changed; discard editor and reopen"; return 0}
+        empty {.draftEditor.status configure -text "Use Discard parked prompt to remove the parked draft"; return 0}
+        over {.draftEditor.status configure -text "Draft exceeds prompt byte limit"; return 0}
+        unchanged {closeDraftEditor; return 1}
+        apply {
+            if {[catch {parkedDraftEntryAccepts $text} accepted] || !$accepted} {
+                .draftEditor.status configure -text "Composer cannot preserve this text; draft not applied"
+                return 0
+            }
+            set ::parkedPrompt $snapshot
+            closeDraftEditor
+            .draftFeedback configure -text "Expanded parked draft applied"
+            return 1
+        }
+    }
+}
 proc applyDraftEditor {} {
     if {![winfo exists .draftEditor.body]} {return 0}
     set text [.draftEditor.body get 1.0 end-1c]
+    if {$::draftEditorScope eq "parked"} {return [applyParkedDraftEditor $text]}
     set before [promptSnapshot]
     lassign [::agent::draftEditPlan $::draftEditorRevision $::composerRevision $text $before] result snapshot
     switch -- $result {
@@ -1000,18 +1039,40 @@ proc applyDraftEditor {} {
 proc focusDraftEditor {} {
     if {[winfo exists .draftEditor.body]} {focus .draftEditor.body}
 }
-proc openDraftEditor {} {
-    if {[winfo exists .draftEditor]} {raise .draftEditor; focusDraftEditor; return 1}
-    set original [.prompt get]
+proc openDraftEditor {{scope current}} {
+    if {$scope ni {current parked}} {return 0}
+    if {[winfo exists .draftEditor]} {
+        raise .draftEditor
+        focusDraftEditor
+        if {$::draftEditorScope ne $scope} {
+            .draftEditor.status configure -text "Apply or discard this draft before opening another"
+            return 0
+        }
+        return 1
+    }
+    if {$scope eq "parked"} {
+        if {$::parkedPrompt eq {}} {
+            .draftFeedback configure -text "No parked prompt"
+            return 0
+        }
+        set original [lindex $::parkedPrompt 0]
+        set revision $::parkedRevision
+        set tooLarge "Parked prompt exceeds draft editor byte limit"
+    } else {
+        set original [.prompt get]
+        set revision $::composerRevision
+        set tooLarge "Current prompt exceeds draft editor byte limit"
+    }
     if {[::agent::utf8Bytes $original] > [::agent::promptByteLimit]} {
-        .draftFeedback configure -text "Current prompt exceeds draft editor byte limit"
+        .draftFeedback configure -text $tooLarge
         return 0
     }
-    set ::draftEditorRevision $::composerRevision
+    set ::draftEditorScope $scope
+    set ::draftEditorRevision $revision
     set ::draftEditorQuery {}
     set ::draftEditorReplacement {}
     toplevel .draftEditor
-    wm title .draftEditor "Expanded composer"
+    wm title .draftEditor [expr {$scope eq "parked" ? "Expanded parked draft" : "Expanded composer"}]
     wm transient .draftEditor .
     wm protocol .draftEditor WM_DELETE_WINDOW closeDraftEditor
     text .draftEditor.body -wrap word -width 70 -height 18 -undo 1 -maxundo 40 -autoseparators 1 \
@@ -1043,7 +1104,7 @@ proc openDraftEditor {} {
     grid .draftEditor.line.label .draftEditor.line.number .draftEditor.line.go .draftEditor.line.position .draftEditor.line.feedback -sticky w
     ttk::label .draftEditor.budget -text ""
     ttk::label .draftEditor.status -text "" -wraplength 360
-    ttk::button .draftEditor.apply -text Apply -command applyDraftEditor
+    ttk::button .draftEditor.apply -text [expr {$scope eq "parked" ? "Apply to parked draft" : "Apply"}] -command applyDraftEditor
     ttk::button .draftEditor.cancel -text "Discard edits" -command closeDraftEditor
     .draftEditor.body insert 1.0 $original
     .draftEditor.body edit reset
@@ -1083,7 +1144,7 @@ proc openDraftEditor {} {
         bind $widget <Shift-F3> {findDraftEditor previous; break}
     }
     bind .draftEditor <Escape> {closeDraftEditor; break}
-    bind .draftEditor <Destroy> {if {"%W" eq ".draftEditor"} {set ::draftEditorRevision {}}}
+    bind .draftEditor <Destroy> {if {"%W" eq ".draftEditor"} {set ::draftEditorRevision {}; set ::draftEditorScope {}}}
     updateDraftEditorBudget
     updateDraftEditorLine
     after idle focusDraftEditor
@@ -1236,6 +1297,7 @@ trace add variable draftEditorReplacement write resetDraftEditorReplacement
 trace add variable composerText write scheduleComposerBudget
 trace add variable composerText write noteComposerRevision
 trace add variable parkedPrompt write scheduleComposerBudget
+trace add variable parkedPrompt write noteParkedRevision
 trace add variable composerText write [list invalidateDraftPreview current]
 trace add variable parkedPrompt write [list invalidateDraftPreview parked]
 scheduleComposerBudget

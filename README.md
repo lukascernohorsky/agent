@@ -667,3 +667,17 @@ unchanged until Apply. The query and replacement are each limited to
 4 KiB UTF-8, the resulting draft must fit the existing 1 MiB budget, and
 Replace all rejects more than 1024 matches instead of partially editing.
 Invalid, missing or excessive matches leave the text and caret unchanged.
+
+**Draft → Edit parked draft in expanded composer...** opens an existing
+parked prompt for independent editing with the same local Find/Replace,
+Undo and line-navigation tools. The window title and Apply button name the
+parked target. Apply changes only the parked snapshot, even if the current
+composer has changed since opening it. A changed, discarded, swapped or
+re-created parked slot is refused using its independent revision, including
+a replacement with identical text. Empty text is refused: use the explicit
+Discard parked prompt command to remove the slot. Apply also checks the
+existing byte limit and native entry representation before storing the
+result, so subsequent Restore can recover the exact text. Unchanged Apply
+preserves the original parked caret and selection; Discard edits does not
+change either actual draft. Only one expanded editor can be open at a
+time; requesting the other scope never silently replaces temporary work.

@@ -179,3 +179,17 @@ limitu 1 MiB a více než 1024 nálezů se odmítne bez částečného přepsán
 Neplatný nebo chybějící nález nemění text ani kurzor. Aktuální i
 odložený koncept zůstávají nedotčeny až do samostatného Apply;
 nahrazování nic neodesílá.
+
+**Draft → Edit parked draft in expanded composer...** otevře existující
+odložený koncept pro samostatné úpravy se stejnými nástroji Find/Replace,
+Undo a navigací po řádcích. Nadpis okna a tlačítko Apply označují odložený
+koncept. Apply mění pouze odložený koncept, i pokud se mezitím změnil
+aktuální dotaz. Pokud byl odložený koncept změněn, zrušen, prohozen nebo
+znovu vytvořen, Apply odmítne přepis pomocí samostatné revize, a to i při
+shodném textu. Prázdný koncept se odmítne; k odstranění slouží výslovná
+volba Discard parked prompt. Před uložením se kontroluje stávající limit
+bajtů a přesná reprezentace nativního vstupu, aby následný Restore
+obnovil text beze změny. Nezměněný Apply ponechá původní pozici kurzoru
+a výběr odloženého konceptu, Discard edits nemění žádný skutečný koncept.
+Otevřeno může být pouze jedno rozšířené okno; žádost o druhý rozsah
+nikdy nepřepíše rozpracovaný lokální obsah.

@@ -660,6 +660,17 @@ test agent-draft-replace-count {Exactly 1024 matches accepted; more refused atom
     list [::agent::draftReplacePlan a b [string repeat a 1024] [lrepeat 1024 a]] \
         [::agent::draftReplacePlan a b [string repeat a 1025] [lrepeat 1025 a]]
 } -result {{ready 1024} {count 0}}
+test agent-parked-editor-plan {Parked snapshot has independent revision, empty slot and explicit deletion guards} -body {
+    set saved [list {parked č} 1 0 2]
+    list [::agent::parkedDraftEditPlan 4 4 {parked č} $saved] \
+        [::agent::parkedDraftEditPlan 4 4 "new\nč\n" $saved] \
+        [::agent::parkedDraftEditPlan 4 5 {parked č} $saved] \
+        [::agent::parkedDraftEditPlan 4 4 new {}] \
+        [::agent::parkedDraftEditPlan 4 4 {} $saved] \
+        [lindex [::agent::parkedDraftEditPlan 4 4 [string repeat é 524288] $saved] 0] \
+        [::agent::parkedDraftEditPlan 4 4 [string repeat é 524289] $saved]
+} -result [list [list unchanged [list {parked č} 1 0 2]] [list apply [list "new\nč\n" end {} {}]] \
+    {stale {}} {stale {}} {empty {}} apply {over {}}]
 set failed $::tcltest::numTests(Failed)
 ::tcltest::cleanupTests
 exit [expr {$failed != 0}]

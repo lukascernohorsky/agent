@@ -54,6 +54,14 @@ proc ::agent::draftEditPlan {captured current text currentSnapshot} {
     return [list apply [list $text end {} {}]]
 }
 
+# Parked drafts are independent snapshots. Never recreate a slot which
+# disappeared or overwrite one whose revision changed (including ABA).
+# Emptying that slot is an explicit Discard action, not an edit.
+proc ::agent::parkedDraftEditPlan {captured current text snapshot} {
+    if {$snapshot eq {} || $captured != $current} {return [list stale {}]}
+    if {$text eq ""} {return [list empty {}]}
+    return [::agent::draftEditPlan $captured $current $text $snapshot]
+}
 # This is local input size, not a model's token estimate. The parked
 # draft is independent and does not consume the current prompt's limit.
 proc ::agent::composerByteBudget {current parked} {

@@ -2296,5 +2296,76 @@ test agent-gui-104 {Oversize and too many matches leave native caret, selection,
     list $countStatus $intact $undoEmpty $exceeded $overStatus $exact $large [.draftEditor.replace.status cget -text] [.prompt get]
 } -cleanup {closeDraftEditor; .prompt delete 0 end} \
 -result {{More than 1024 matches; narrow the query} 1 1 0 {Replacement exceeds prompt byte limit} 1 0 {Replacement too large} old}
+test agent-gui-105 {Native parked editor changes only parked snapshot, even after current edit} -setup {
+    closeDraftEditor; closeDraftPreview; .prompt delete 0 end; .prompt insert 0 current
+    set parkedPrompt [list {parked č} 2 0 2]
+    openDraftPreview parked
+    set oldCounts [list $completed $failedRequests $rejected]
+} -body {
+    .draft.menu invoke "Edit parked draft in expanded composer..."; update
+    set scope [list $draftEditorScope [wm title .draftEditor] [.draftEditor.apply cget -text] [.draftEditor.body get 1.0 end-1c]]
+    .prompt insert end changed; .prompt icursor 2; .prompt selection range 1 3
+    set before [promptSnapshot]; set revision $composerRevision
+    .draftEditor.body delete 1.0 end; .draftEditor.body insert 1.0 "new [format %c 91]literal[format %c 93]\nč\n"
+    update
+    # Check target, preserve current draft's revision and native selection;
+    # changed parked preview closes by its existing trace.
+    set applied [applyDraftEditor]
+    set parked [expr {[lindex $parkedPrompt 0] eq "new \[literal\]\nč\n"}]
+    list $scope $applied $parked [expr {[promptSnapshot] eq $before}] \
+        [expr {$composerRevision == $revision}] [winfo exists .draftPreview] [winfo exists .draftEditor] \
+        [expr {[list $completed $failedRequests $rejected] eq $oldCounts}] $channel
+} -cleanup {closeDraftEditor; closeDraftPreview; .prompt delete 0 end; set parkedPrompt {}} \
+-result {{parked {Expanded parked draft} {Apply to parked draft} {parked č}} 1 1 1 1 0 0 1 {}}
+test agent-gui-106 {Parked ABA replacement is stale; scope switching cannot overwrite a live editor} -setup {
+    closeDraftEditor; .prompt delete 0 end; .prompt insert 0 parked
+    set parkedPrompt [promptSnapshot]; openDraftEditor parked
+    .draftEditor.body insert end edited
+} -body {
+    set refused [openDraftEditor]
+    set kept [list $draftEditorScope [.draftEditor.body get 1.0 end-1c] [.draftEditor.status cget -text]]
+    promptDraft discard; promptDraft park
+    set replacement $parkedPrompt
+    set stale [applyDraftEditor]
+    list $refused $kept $stale [.draftEditor.status cget -text] \
+        [expr {$parkedPrompt eq $replacement}] [.prompt get] [winfo exists .draftEditor]
+} -cleanup {closeDraftEditor; .prompt delete 0 end; set parkedPrompt {}} \
+-result {0 {parked parkededited {Apply or discard this draft before opening another}} 0 {Parked prompt changed; discard editor and reopen} 1 {} 1}
+test agent-gui-107 {Missing/empty/oversized parked edits refuse; unchanged Apply preserves snapshot and current preview} -setup {
+    closeDraftEditor; closeDraftPreview; .prompt delete 0 end; .prompt insert 0 current
+    set parkedPrompt {}
+    openDraftPreview current
+} -body {
+    set missing [openDraftEditor parked]
+    set absent [list $missing [.draftFeedback cget -text] [winfo exists .draftEditor]]
+    set parkedPrompt [list [string repeat x 1048577] 2 {} {}]
+    set refused [list [openDraftEditor parked] [.draftFeedback cget -text] [winfo exists .draftEditor]]
+    set parkedPrompt [list parked 2 1 3]; set saved $parkedPrompt
+    openDraftEditor parked
+    .draftEditor.body delete 1.0 end
+    set empty [list [applyDraftEditor] [.draftEditor.status cget -text] [expr {$parkedPrompt eq $saved}]]
+    .draftEditor.body insert end [string repeat é 524289]; update
+    set tooLarge [list [applyDraftEditor] [.draftEditor.status cget -text] [expr {$parkedPrompt eq $saved}]]
+    .draftEditor.body delete 1.0 end; .draftEditor.body insert 1.0 parked
+    set unchanged [applyDraftEditor]
+    list $absent $refused $empty $tooLarge $unchanged [expr {$parkedPrompt eq $saved}] \
+        [winfo exists .draftPreview] [.prompt get]
+} -cleanup {closeDraftEditor; closeDraftPreview; .prompt delete 0 end; set parkedPrompt {}} \
+-result {{0 {No parked prompt} 0} {0 {Parked prompt exceeds draft editor byte limit} 0} {0 {Use Discard parked prompt to remove the parked draft} 1} {0 {Draft exceeds prompt byte limit} 1} 1 1 1 current}
+test agent-gui-108 {Edited parked text restores exactly and existing Find/Replace stays local} -setup {
+    closeDraftEditor; closeDraftPreview; .prompt delete 0 end; .prompt insert 0 current
+    set parkedPrompt [list {aaa AA} 2 {} {}]
+    openDraftPreview current; openDraftEditor parked
+} -body {
+    set draftEditorQuery aa; set draftEditorReplacement č
+    set replaced [replaceDraftEditor all]
+    set unchangedBefore [lindex $parkedPrompt 0]
+    set applied [applyDraftEditor]
+    set edited [lindex $parkedPrompt 0]
+    set preview [list [winfo exists .draftPreview] [.draftPreview.body get 1.0 end-1c] [.prompt get]]
+    .prompt delete 0 end; promptDraft restore
+    list $replaced $unchangedBefore $applied $edited $preview [.prompt get] $parkedPrompt $channel
+} -cleanup {closeDraftEditor; closeDraftPreview; .prompt delete 0 end; set parkedPrompt {}} \
+-result {2 {aaa AA} 1 {ča č} {1 current current} {ča č} {} {}}
 source [file join $root tests gui-test-finish.tcl]
 finishGuiTests
