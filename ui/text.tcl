@@ -7,6 +7,14 @@ proc ::agent::utf8Bytes {text} {
 proc ::agent::promptByteLimit {} {return 1048576}
 # An expanded editor is a local snapshot, never a request. Explicit
 # Apply is permitted only against the exact captured prompt revision.
+# Bound local search to the same draft budget used by Apply and require
+# a small literal query, regardless of the native widget's index units.
+proc ::agent::draftFindState {query draft} {
+    if {$query eq ""} {return empty}
+    if {[::agent::utf8Bytes $query] > 4096} {return query}
+    if {[::agent::utf8Bytes $draft] > [::agent::promptByteLimit]} {return draft}
+    return ready
+}
 proc ::agent::draftEditPlan {captured current text currentSnapshot} {
     if {$captured != $current} {return [list stale {}]}
     if {[::agent::utf8Bytes $text] > [::agent::promptByteLimit]} {return [list over {}]}

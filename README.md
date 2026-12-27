@@ -641,3 +641,10 @@ byte limit changes, the editor refuses an unsafe overwrite; discard
 the temporary edit and reopen to start from the new prompt. Escape,
 Discard edits or window close leave both actual drafts untouched.
 The ordinary Send action remains separate.
+
+The expanded composer includes a local literal, case-insensitive Find field.
+Use Ctrl+F (Command+F on macOS), Enter/Shift+Enter or Previous/Next
+(F3/Shift+F3) to move through matches with wraparound. It highlights only the
+current match without moving the insertion point or modifying the draft.
+Editing text or the query clears the highlight. Searches are bounded to a
+4 KiB UTF-8 query and the existing 1 MiB draft limit; they never send data.

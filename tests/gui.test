@@ -2135,5 +2135,56 @@ test agent-gui-95 {Unchanged Apply retains cursor/selection; discard and repeate
 } -cleanup {closeDraftEditor; .prompt delete 0 end} \
 -result {1 1 abcdefedited 1 0}
 
+test agent-gui-96 {Expanded editor literal search wraps, backward works, native shortcuts do not edit or send} -setup {
+    closeDraftEditor; .prompt delete 0 end; .prompt insert 0 old; openDraftEditor
+    .draftEditor.body delete 1.0 end
+    .draftEditor.body insert 1.0 "[format %c 91]Č[format %c 93] middle\n[format %c 91]č[format %c 93]"
+    update; focus -force .draftEditor.body; update
+    .draftEditor.body mark set insert 1.2
+    .draftEditor.body tag add sel 1.0 1.1
+    set original [.draftEditor.body get 1.0 end-1c]
+} -body {
+    event generate .draftEditor.body <Control-f>; update
+    set focused [expr {[focus] eq ".draftEditor.find.query"}]
+    set draftEditorQuery {[č]}
+    event generate .draftEditor.find.query <Return>; update
+    set first [.draftEditor.body tag ranges draftMatch]
+    .draftEditor.find.next invoke
+    set second [.draftEditor.body tag ranges draftMatch]
+    .draftEditor.find.next invoke
+    set wrapped [.draftEditor.body tag ranges draftMatch]
+    event generate .draftEditor.find.query <Shift-Return>; update
+    set prev [.draftEditor.body tag ranges draftMatch]
+    list $focused $first $second $wrapped $prev [.draftEditor.body index insert] \
+        [expr {[.draftEditor.body get 1.0 end-1c] eq $original}] [.prompt get] $channel
+} -cleanup {closeDraftEditor; .prompt delete 0 end} \
+-result {1 {1.0 1.3} {2.0 2.3} {1.0 1.3} {2.0 2.3} 1.2 1 old {}}
+test agent-gui-97 {Find resets on edit/query changes, not found and reopen are local} -setup {
+    closeDraftEditor; .prompt delete 0 end; .prompt insert 0 abc; openDraftEditor; update
+} -body {
+    set draftEditorQuery a
+    set found [findDraftEditor]
+    .draftEditor.body insert end d; update
+    set cleared [.draftEditor.body tag ranges draftMatch]
+    findDraftEditor
+    set draftEditorQuery x
+    set queryCleared [.draftEditor.body tag ranges draftMatch]
+    set missing [findDraftEditor]
+    set missingStatus [.draftEditor.find.status cget -text]
+    closeDraftEditor; openDraftEditor
+    list $found $cleared $queryCleared $missing $missingStatus $draftEditorQuery [.prompt get]
+} -cleanup {closeDraftEditor; .prompt delete 0 end} -result {1 {} {} 0 {Not found} {} abc}
+test agent-gui-98 {Search budget blocks oversized input and query without changing the source} -setup {
+    closeDraftEditor; .prompt delete 0 end; .prompt insert 0 old; openDraftEditor
+} -body {
+    set draftEditorQuery [string repeat é 2049]
+    set query [findDraftEditor]
+    set queryStatus [.draftEditor.find.status cget -text]
+    .draftEditor.body delete 1.0 end
+    .draftEditor.body insert 1.0 [string repeat é 524289]
+    update; set draftEditorQuery é
+    list $query $queryStatus [findDraftEditor] [.draftEditor.find.status cget -text] [.prompt get] $channel
+} -cleanup {closeDraftEditor; .prompt delete 0 end} -result {0 {Query too large} 0 {Draft too large} old {}}
+
 source [file join $root tests gui-test-finish.tcl]
 finishGuiTests

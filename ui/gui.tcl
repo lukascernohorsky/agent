@@ -55,6 +55,7 @@ set draftPreviewScope {}
 set composerText {}
 set composerRevision 0
 set draftEditorRevision {}
+set draftEditorQuery {}
 set composerBudgetPending {}
 set lastTranscriptQuery ""
 set transcriptQuery ""
@@ -813,7 +814,42 @@ proc draftEditorModified {} {
     if {[winfo exists .draftEditor.body] && [.draftEditor.body edit modified]} {
         .draftEditor.body edit modified 0
         updateDraftEditorBudget
+        resetDraftEditorFind
     }
+}
+proc resetDraftEditorFind {args} {
+    if {![winfo exists .draftEditor.body]} {return}
+    .draftEditor.body tag remove draftMatch 1.0 end
+    if {[winfo exists .draftEditor.find.status]} {.draftEditor.find.status configure -text ""}
+}
+proc focusDraftEditorFind {} {
+    focus .draftEditor.find.query
+    .draftEditor.find.query selection range 0 end
+}
+proc findDraftEditor {{direction next}} {
+    if {![winfo exists .draftEditor.body]} {return 0}
+    draftEditorModified
+    set query $::draftEditorQuery
+    set ranges [.draftEditor.body tag ranges draftMatch]
+    resetDraftEditorFind
+    set state [::agent::draftFindState $query [.draftEditor.body get 1.0 end-1c]]
+    if {$state ne "ready"} {
+        .draftEditor.find.status configure -text [dict get {empty "" query "Query too large" draft "Draft too large"} $state]
+        return 0
+    }
+    lassign [::agent::transcriptSearchPlan $direction $query $query $ranges 0] options start
+    set match [.draftEditor.body search {*}$options -count count -- $query $start]
+    if {$match ne ""} {
+        set end [::agent::transcriptMatchEnd .draftEditor.body $match $count $query 0]
+        if {$end ne "" && [.draftEditor.body compare $end <= end-1c]} {
+            .draftEditor.body tag add draftMatch $match $end
+            .draftEditor.body see $match
+            .draftEditor.find.status configure -text Found
+            return 1
+        }
+    }
+    .draftEditor.find.status configure -text "Not found"
+    return 0
 }
 proc applyDraftEditor {} {
     if {![winfo exists .draftEditor.body]} {return 0}
@@ -849,6 +885,7 @@ proc openDraftEditor {} {
         return 0
     }
     set ::draftEditorRevision $::composerRevision
+    set ::draftEditorQuery {}
     toplevel .draftEditor
     wm title .draftEditor "Expanded composer"
     wm transient .draftEditor .
@@ -856,6 +893,15 @@ proc openDraftEditor {} {
     text .draftEditor.body -wrap word -width 70 -height 18 -undo 1 -maxundo 40 -autoseparators 1 \
         -yscrollcommand [list .draftEditor.scroll set]
     ttk::scrollbar .draftEditor.scroll -orient vertical -command [list .draftEditor.body yview]
+    .draftEditor.body tag configure draftMatch -background #f6db75 -foreground black
+    ttk::frame .draftEditor.find
+    ttk::label .draftEditor.find.label -text Find
+    ttk::entry .draftEditor.find.query -textvariable ::draftEditorQuery
+    ttk::button .draftEditor.find.previous -text Previous -command [list findDraftEditor previous]
+    ttk::button .draftEditor.find.next -text Next -command findDraftEditor
+    ttk::label .draftEditor.find.status -text ""
+    grid .draftEditor.find.label .draftEditor.find.query .draftEditor.find.previous .draftEditor.find.next .draftEditor.find.status -sticky ew
+    grid columnconfigure .draftEditor.find 1 -weight 1
     ttk::label .draftEditor.budget -text ""
     ttk::label .draftEditor.status -text "" -wraplength 360
     ttk::button .draftEditor.apply -text Apply -command applyDraftEditor
@@ -865,14 +911,25 @@ proc openDraftEditor {} {
     .draftEditor.body edit modified 0
     grid .draftEditor.body -row 0 -column 0 -columnspan 2 -sticky nsew
     grid .draftEditor.scroll -row 0 -column 2 -sticky ns
-    grid .draftEditor.budget -row 1 -column 0 -columnspan 3 -sticky w
-    grid .draftEditor.status -row 2 -column 0 -columnspan 3 -sticky ew
-    grid .draftEditor.apply -row 3 -column 0 -sticky ew
-    grid .draftEditor.cancel -row 3 -column 1 -sticky ew
+    grid .draftEditor.find -row 1 -column 0 -columnspan 3 -sticky ew
+    grid .draftEditor.budget -row 2 -column 0 -columnspan 3 -sticky w
+    grid .draftEditor.status -row 3 -column 0 -columnspan 3 -sticky ew
+    grid .draftEditor.apply -row 4 -column 0 -sticky ew
+    grid .draftEditor.cancel -row 4 -column 1 -sticky ew
     grid rowconfigure .draftEditor 0 -weight 1
     grid columnconfigure .draftEditor 0 -weight 1
     grid columnconfigure .draftEditor 1 -weight 1
     bind .draftEditor.body <<Modified>> {draftEditorModified}
+    bind .draftEditor.find.query <Return> {findDraftEditor; break}
+    bind .draftEditor.find.query <Shift-Return> {findDraftEditor previous; break}
+    foreach widget {.draftEditor.body .draftEditor.find.query} {
+        bind $widget <Control-f> {focusDraftEditorFind; break}
+        if {[tk windowingsystem] eq "aqua"} {
+            bind $widget <Command-f> {focusDraftEditorFind; break}
+        }
+        bind $widget <F3> {findDraftEditor; break}
+        bind $widget <Shift-F3> {findDraftEditor previous; break}
+    }
     bind .draftEditor <Escape> {closeDraftEditor; break}
     bind .draftEditor <Destroy> {if {"%W" eq ".draftEditor"} {set ::draftEditorRevision {}}}
     updateDraftEditorBudget
@@ -1021,6 +1078,7 @@ proc quit {} {
     destroy .
 }
 trace add variable transcriptQuery write transcriptQueryChanged
+trace add variable draftEditorQuery write resetDraftEditorFind
 trace add variable composerText write scheduleComposerBudget
 trace add variable composerText write noteComposerRevision
 trace add variable parkedPrompt write scheduleComposerBudget

@@ -154,3 +154,10 @@ kurzor a výběr. Při změně aktuálního konceptu nebo překročení limitu
 přepis odmítne; je možné editor zavřít a znovu otevřít. Escape,
 Discard edits i zavření okna nemění aktuální ani odložený koncept.
 Běžné odeslání je stále samostatná akce.
+
+Rozšířený editor má lokální doslovné hledání bez rozlišení velikosti
+písmen. Ctrl+F (na macOS Command+F), Enter/Shift+Enter, F3/Shift+F3
+nebo tlačítka Previous/Next přecházejí mezi nálezy cyklicky. Zvýrazní se
+jen aktuální nález, bez změny kurzoru či textu. Změna dotazu nebo textu
+zvýraznění zruší. Platí limit 4 KiB pro dotaz a 1 MiB pro koncept
+v UTF-8. Hledání neodesílá žádná data.
