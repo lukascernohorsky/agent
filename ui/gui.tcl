@@ -60,6 +60,7 @@ set composerRevision 0
 set parkedRevision 0
 set draftEditorRevision {}
 set draftEditorScope {}
+set draftEditorOriginal {}
 set draftEditorGeneration 0
 set draftEditorQuery {}
 set draftEditorReplacement {}
@@ -818,7 +819,33 @@ proc noteParkedRevision {args} {incr ::parkedRevision}
 proc closeDraftEditor {} {
     set ::draftEditorRevision {}
     set ::draftEditorScope {}
+    set ::draftEditorOriginal {}
     if {[winfo exists .draftEditor]} {destroy .draftEditor}
+}
+proc draftEditorDirty {} {
+    return [expr {[winfo exists .draftEditor.body] &&
+        [.draftEditor.body get 1.0 end-1c] ne $::draftEditorOriginal}]
+}
+proc updateDraftEditorDirty {} {
+    if {![winfo exists .draftEditor.files.dirty]} {return}
+    if {[draftEditorDirty]} {
+        .draftEditor.files.dirty configure -text "Unapplied edits"
+    } else {
+        .draftEditor.files.dirty configure -text "No unapplied edits"
+        if {[.draftEditor.status cget -text] eq "Unapplied edits; use Apply or Discard edits"} {
+            .draftEditor.status configure -text ""
+        }
+    }
+}
+proc requestDraftEditorClose {} {
+    if {[draftEditorDirty]} {
+        .draftEditor.status configure -text "Unapplied edits; use Apply or Discard edits"
+        raise .draftEditor
+        focusDraftEditor
+        return 0
+    }
+    closeDraftEditor
+    return 1
 }
 proc updateDraftEditorBudget {} {
     if {![winfo exists .draftEditor.body]} {return}
@@ -832,6 +859,7 @@ proc draftEditorModified {} {
         updateDraftEditorBudget
         resetDraftEditorFind
         updateDraftEditorLine
+        updateDraftEditorDirty
     }
 }
 proc resetDraftEditorFind {args} {
@@ -1167,12 +1195,13 @@ proc openDraftEditor {{scope current}} {
     incr ::draftEditorGeneration
     set ::draftEditorScope $scope
     set ::draftEditorRevision $revision
+    set ::draftEditorOriginal $original
     set ::draftEditorQuery {}
     set ::draftEditorReplacement {}
     toplevel .draftEditor
     wm title .draftEditor [expr {$scope eq "parked" ? "Expanded parked draft" : "Expanded composer"}]
     wm transient .draftEditor .
-    wm protocol .draftEditor WM_DELETE_WINDOW closeDraftEditor
+    wm protocol .draftEditor WM_DELETE_WINDOW requestDraftEditorClose
     text .draftEditor.body -wrap word -width 70 -height 18 -undo 1 -maxundo 40 -autoseparators 1 \
         -yscrollcommand [list .draftEditor.scroll set]
     ttk::scrollbar .draftEditor.scroll -orient vertical -command [list .draftEditor.body yview]
@@ -1204,6 +1233,8 @@ proc openDraftEditor {{scope current}} {
     ttk::button .draftEditor.files.insert -text "Insert text file..." -command insertDraftFile
     ttk::button .draftEditor.files.save -text "Save draft copy..." -command saveDraftCopy
     pack .draftEditor.files.insert .draftEditor.files.save -side left
+    ttk::label .draftEditor.files.dirty -text ""
+    pack .draftEditor.files.dirty -side right -padx 4
     ttk::label .draftEditor.budget -text ""
     ttk::label .draftEditor.status -text "" -wraplength 360
     ttk::button .draftEditor.apply -text [expr {$scope eq "parked" ? "Apply to parked draft" : "Apply"}] -command applyDraftEditor
@@ -1246,9 +1277,10 @@ proc openDraftEditor {{scope current}} {
         bind $widget <F3> {findDraftEditor; break}
         bind $widget <Shift-F3> {findDraftEditor previous; break}
     }
-    bind .draftEditor <Escape> {closeDraftEditor; break}
-    bind .draftEditor <Destroy> {if {"%W" eq ".draftEditor"} {set ::draftEditorRevision {}; set ::draftEditorScope {}}}
+    bind .draftEditor <Escape> {requestDraftEditorClose; break}
+    bind .draftEditor <Destroy> {if {"%W" eq ".draftEditor"} {set ::draftEditorRevision {}; set ::draftEditorScope {}; set ::draftEditorOriginal {}}}
     updateDraftEditorBudget
+    updateDraftEditorDirty
     updateDraftEditorLine
     after idle focusDraftEditor
     return 1
@@ -1440,6 +1472,11 @@ proc quit {} {
     global channel
     if {$channel ne ""} {
         .status configure -text "Wait for active request"
+        return
+    }
+    if {[draftEditorDirty]} {
+        requestDraftEditorClose
+        .status configure -text "Apply or discard expanded draft before quitting"
         return
     }
     destroy .

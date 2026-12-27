@@ -162,8 +162,10 @@ Dočasný obsah se neodesílá ani neukládá. Apply mění pouze aktuální
 dotaz, pokud se od otevření nezměnil, vyhovuje stávajícímu limitu
 1 MiB a nativní vstup zachová přesný obsah. Nezměněný Apply ponechává
 kurzor a výběr. Při změně aktuálního konceptu nebo překročení limitu
-přepis odmítne; je možné editor zavřít a znovu otevřít. Escape,
-Discard edits i zavření okna nemění aktuální ani odložený koncept.
+přepis odmítne; je možné změny výslovně zahodit a editor znovu otevřít.
+Oba režimy zobrazují, zda obsahují nepoužité úpravy. Escape, zavření okna
+ani ukončení aplikace upravený text tiše nezahodí: použijte Apply nebo
+výslovné Discard edits. Nezměněný editor se zavře běžně.
 Běžné odeslání je stále samostatná akce.
 
 Rozšířený editor má lokální doslovné hledání bez rozlišení velikosti

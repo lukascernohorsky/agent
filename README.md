@@ -911,9 +911,11 @@ is within the existing 1 MiB UTF-8 limit, and the native entry preserves
 the exact content. An unchanged Apply retains the original caret and
 selection. If the current composer, its parked/restore workflow or the
 byte limit changes, the editor refuses an unsafe overwrite; discard
-the temporary edit and reopen to start from the new prompt. Escape,
-Discard edits or window close leave both actual drafts untouched.
-The ordinary Send action remains separate.
+the temporary edit and reopen to start from the new prompt. Both scopes
+show whether there are unapplied edits. Escape, closing the window, or
+quitting the application cannot silently discard changed text: use Apply
+or the explicit Discard edits button. An unchanged editor closes normally.
+Neither action sends a request; the ordinary Send action remains separate.
 
 The expanded composer includes a local literal, case-insensitive Find field.
 Use Ctrl+F (Command+F on macOS), Enter/Shift+Enter or Previous/Next
