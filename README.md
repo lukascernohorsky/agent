@@ -101,6 +101,39 @@ not verified runtime capacity or the size of the next request.
 limits. Older libai builds or other providers reject these Ollama-specific
 options instead of silently ignoring them.
 
+### Explicit Ollama runtime context observation
+
+For the native line-oriented `--interactive` CLI, configure the complete
+Ollama runtime endpoint separately from the chat URL, for example:
+
+    AGENT_OLLAMA_PS_URL=http://127.0.0.1:11434/api/ps ./build/agent ollama http://127.0.0.1:11434/api/chat mistral3:latest --interactive
+
+Only the explicit `/context-refresh` command performs a synchronous GET
+(with a 10-second bound) for the exact configured model. No endpoint is
+derived from the chat URL, no model is loaded, and there is no startup
+request, background polling, or retry. Without an explicit endpoint, for
+llama, or with older libai, the action is unavailable locally. `/provider`
+reports endpoint configuration without printing the URL. `/context`
+reports the last observation without performing a request.
+
+A loaded model with reported `context_length` gives a historical runtime
+window observation, not the model maximum or a guarantee of the next
+request's capacity. The configured diagnostic budget and requested Ollama
+`num_ctx` remain separate, even when they match the last observation.
+Unloaded/unreported observations show unknown and invalidate prior token
+usage; a changed positive window also invalidates it. Repeated observation
+of the same positive window preserves usage. Failed refreshes preserve the
+previous observation and do not change chat exit status or history.
+`/clear` resets the observation and usage; provider/model/endpoint are
+fixed for the life of this CLI process, so a new session inherits nothing.
+The optional Tcl GUI/terminal frontends launch independent one-shot chats,
+so this persistent context command belongs only to the native interactive
+CLI.
+
+This candidate uses libai #91 exact checkout
+`2fe8a528c0f88ff08cce37ff86ea54d1d388597c4464b5c8be61a0598ce65e66`
+(tree `7784bcc371a9ca60236e4080c0a4da257db162ca7b1030a0d80285e15220ae0b`).
+
 For llama.cpp/OpenAI-compatible generation use `AGENT_LLAMA_MAX_TOKENS=4096`
 with a supporting libai build. It requests an output cap, not a context
 window size or a verified server limit. Unset retains server defaults;

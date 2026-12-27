@@ -44,6 +44,7 @@ integration:
 	$(MAKE) all check
 	$(TCLSH) tests/interactive-status.tcl ./build/agent
 	$(TCLSH) "$(LIBAI_FIXTURE)" $(TCLSH) tests/loopback.tcl ./build/agent
+	$(TCLSH) "$(LIBAI_FIXTURE)" $(TCLSH) tests/runtime-context-loopback.tcl ./build/agent
 	$(TCLSH) tests/generation-options.tcl ./build/agent "$(LIBAI_FIXTURE)"
 .PHONY: integration
 
@@ -62,3 +63,14 @@ check-token-toggle:
 	$(MAKE) all TOKEN_USAGE_CPPFLAGS=
 	$(TCLSH) tests/token-toggle.tcl ./build/agent off
 .PHONY: check-token-toggle
+
+# Compile the production CLI against an isolated dispatch fixture. No sockets
+# are used and any unplanned request causes the fixture to fail.
+check-runtime-context:
+	$(TCLSH) ci/check-native-host.tcl
+	mkdir -p build
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -I"$(LIBAI_INCLUDE)" -Dlibai_ollama_runtime_query=agent_test_runtime_query -Dide_provider_execute=agent_test_provider_execute src/agent.c src/main.c tests/runtime_context_mock.c $(LIBAI_ARCHIVE) $(LDFLAGS) `$(PKG_CONFIG) --libs libcurl` -o build/runtime-context-off
+	$(TCLSH) tests/runtime-context-mock.tcl ./build/runtime-context-off off
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -I"$(LIBAI_INCLUDE)" -DAGENT_ENABLE_TOKEN_USAGE -Dlibai_ollama_runtime_query=agent_test_runtime_query -Dide_provider_execute=agent_test_provider_execute src/agent.c src/main.c tests/runtime_context_mock.c $(LIBAI_ARCHIVE) $(LDFLAGS) `$(PKG_CONFIG) --libs libcurl` -o build/runtime-context-on
+	$(TCLSH) tests/runtime-context-mock.tcl ./build/runtime-context-on on
+.PHONY: check-runtime-context

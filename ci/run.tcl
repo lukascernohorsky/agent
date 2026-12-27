@@ -42,6 +42,7 @@ if {$libai ne {}} {
     # An omitted fixture must remain omitted, rather than accidentally
     # inheriting the Makefile's sibling-checkout default.
     run $make {*}$flags LIBAI_FIXTURE=$fixture TCLSH=[info nameofexecutable] check-token-toggle
+    run $make {*}$flags TCLSH=[info nameofexecutable] check-runtime-context
     if {$fixture ne {}} {
         set ::env(AGENT_REQUIRE_OPTIONS) 1
         try {run $make {*}$flags LIBAI_FIXTURE=$fixture TCLSH=[info nameofexecutable] integration} finally {unset ::env(AGENT_REQUIRE_OPTIONS)}

@@ -4,6 +4,11 @@
 #include "http.h"
 #include "llama_provider.h"
 #include "ollama_tags.h"
+#if defined(__has_include)
+# if __has_include("context_session.h")
+#  include "context_session.h"
+# endif
+#endif
 #ifdef AGENT_ENABLE_TOKEN_USAGE
 #include "token_usage.h"
 #include "context_display.h"
@@ -14,10 +19,103 @@
 #include <limits.h>
 #include <string.h>
 typedef struct {ide_provider provider; const char *model; agent_session *session; int history_incomplete; size_t context_capacity, context_reserve;
-#ifdef AGENT_ENABLE_TOKEN_USAGE
+    const char *runtime_url; /* explicitly configured full endpoint, never derived */
+    int runtime_observed, runtime_loaded;
+    size_t runtime_limit;
+#ifdef LIBAI_HAVE_CONTEXT_SESSION
+    libai_context_session context;
+#elif defined(AGENT_ENABLE_TOKEN_USAGE)
     libai_token_usage last_usage;
 #endif
 } client;
+#ifdef AGENT_ENABLE_TOKEN_USAGE
+static libai_token_usage client_usage(const client *c)
+{
+#ifdef LIBAI_HAVE_CONTEXT_SESSION
+    return c->context.usage;
+#else
+    return c->last_usage;
+#endif
+}
+static void client_observe_usage(client *c,libai_token_usage usage)
+{
+#ifdef LIBAI_HAVE_CONTEXT_SESSION
+    libai_context_session_observe_usage(&c->context,usage);
+#else
+    c->last_usage=usage;
+#endif
+}
+static void client_invalidate_usage(client *c)
+{
+    client_observe_usage(c,(libai_token_usage){0});
+}
+#endif
+static void client_context_begin(client *c,size_t requested)
+{
+    c->runtime_observed=0;
+    c->runtime_loaded=0;
+    c->runtime_limit=0;
+#ifdef LIBAI_HAVE_CONTEXT_SESSION
+    c->context=libai_context_session_begin(0,requested);
+#else
+    (void)requested;
+# ifdef AGENT_ENABLE_TOKEN_USAGE
+    client_invalidate_usage(c);
+# endif
+#endif
+}
+static void show_runtime_context(const client *c,size_t requested)
+{
+    if(c->runtime_observed && c->runtime_limit) {
+        fprintf(stderr,"Runtime context capacity: %zu tokens (last explicit /api/ps observation; not current verification)\n",c->runtime_limit);
+        if(requested)
+            fprintf(stderr,"Requested runtime limit %zu: %s last observation\n",
+                requested,requested==c->runtime_limit?"matches":"differs from");
+    } else {
+        fprintf(stderr,"Runtime context capacity: unknown%s\n",
+            requested?" (requested limit not verified)":"");
+        if(c->runtime_observed)
+            fprintf(stderr,"Last runtime observation: %s\n",
+                c->runtime_loaded?"model loaded; context length not reported":"selected model not loaded");
+    }
+}
+static void refresh_runtime_context(client *c,size_t requested)
+{
+    if(!c->runtime_url || !*c->runtime_url) {
+        fputs("Runtime context refresh unavailable; configure AGENT_OLLAMA_PS_URL for Ollama\n",stderr);
+        return;
+    }
+#ifdef LIBAI_HAVE_OLLAMA_RUNTIME_CONTEXT
+    libai_ollama_runtime_context next={0};
+    ide_provider_error error={0};
+    /* CLI configuration/model is fixed for this process and the query is
+     * synchronous: no stale async result can survive a session change. */
+    ide_provider_result r=libai_ollama_runtime_query(c->runtime_url,10000,
+        (ide_provider_text){c->model,strlen(c->model)},NULL,&next,&error);
+    if(r!=IDE_PROVIDER_OK) {
+        fputs(c->runtime_observed?
+            "Runtime context refresh failed; previous observation retained\n":
+            "Runtime context refresh failed; no observation available\n",stderr);
+        return;
+    }
+    size_t limit=next.loaded?next.runtime_limit:0;
+#ifdef LIBAI_HAVE_CONTEXT_SESSION
+    libai_context_session_observe_runtime(&c->context,limit);
+    /* Older shared-session versions did not invalidate 0 -> 0. An
+     * explicit unknown/unloaded observation always invalidates usage. */
+    if(!limit) libai_context_session_observe_usage(&c->context,(libai_token_usage){0});
+#elif defined(AGENT_ENABLE_TOKEN_USAGE)
+    if(!limit || c->runtime_limit!=limit) client_invalidate_usage(c);
+#endif
+    c->runtime_observed=1;
+    c->runtime_loaded=next.loaded;
+    c->runtime_limit=limit;
+    show_runtime_context(c,requested);
+#else
+    (void)requested;
+    fputs("Runtime context refresh requires a newer libai build\n",stderr);
+#endif
+}
 #if defined(LIBAI_HAVE_OLLAMA_GENERATION_OPTIONS) || defined(LIBAI_HAVE_LLAMA_GENERATION_OPTIONS)
 static int positive_generation_limit(const char *s,size_t *out)
 {
@@ -66,7 +164,7 @@ static int ask(void *ctx,const char *text,size_t n,answer *out)
     ide_provider_result r=ide_provider_execute(&c->provider,&req,receive,out);
 #ifdef AGENT_ENABLE_TOKEN_USAGE
     if(r==IDE_PROVIDER_OK && c->session) {
-        c->last_usage=usage;
+        client_observe_usage(c,usage);
         if(usage.known & LIBAI_USAGE_INPUT) fprintf(stderr,"Input tokens: %zu\n",usage.input);
         if(usage.known & LIBAI_USAGE_OUTPUT) fprintf(stderr,"Output tokens: %zu\n",usage.output);
         if(c->context_capacity && (usage.known & LIBAI_USAGE_INPUT)) {
@@ -94,7 +192,8 @@ static void help_topic(FILE *stream,const char *topic,size_t length)
         {"history","/history: show complete turns, stored bytes by role and free local storage."},
         {"history-sizes","/history-sizes [N]: list byte counts for all or the newest N complete turns, without content."},
         {"status","/status: show cumulative exit status and stored history completeness."},
-        {"context","/context: show diagnostic token budget and stored history; not verified runtime capacity."},
+        {"context","/context: show local diagnostic budget, history and last explicit runtime observation."},
+        {"context-refresh","/context-refresh: explicitly query configured Ollama /api/ps for the selected model."},
         {"provider","/provider: show configured provider and model without a request."},
         {"trim","/trim BYTES: discard oldest complete turns until the local byte limit is met."},
         {"trim-preview","/trim-preview BYTES: predict byte-limit trimming without changing history."},
@@ -150,12 +249,17 @@ int main(int argc,char **argv)
         puts("Usage: agent ollama|llama FULL_CHAT_URL MODEL [--interactive] < prompt.txt");
         puts("       agent --help | --help-commands | --version");
         puts("Read a single prompt from stdin, or use --interactive for line-oriented conversations.");
-        puts("Interactive commands: /help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes [N] /keep-turns N /keep-preview N /status");
+        puts("Interactive commands: /help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes [N] /keep-turns N /keep-preview N /status /context-refresh");
 #ifdef AGENT_ENABLE_TOKEN_USAGE
         puts("                      /usage");
 #endif
         puts("Use /help COMMAND for a local description, or /help all for every description.");
         puts("Optional settings: AGENT_CONTEXT_TOKENS, AGENT_CONTEXT_RESERVE.");
+#ifdef LIBAI_HAVE_OLLAMA_RUNTIME_CONTEXT
+        puts("Ollama runtime observation: AGENT_OLLAMA_PS_URL (full /api/ps URL; explicit /context-refresh only).");
+#else
+        puts("Ollama runtime observation unavailable in this libai build.");
+#endif
 #ifdef LIBAI_HAVE_OLLAMA_GENERATION_OPTIONS
         puts("Ollama generation options: AGENT_OLLAMA_NUM_CTX, AGENT_OLLAMA_NUM_PREDICT.");
 #else
@@ -239,6 +343,8 @@ int main(int argc,char **argv)
     ide_ollama_config o={NULL,120000,argv[2]};
     ide_llama_config l={NULL,120000,argv[2]};
     client c={.provider=strcmp(argv[1],"ollama")?ide_llama_provider(&l):ide_ollama_provider(&o),.model=argv[3],.context_capacity=context_capacity,.context_reserve=context_reserve};
+    if(!strcmp(argv[1],"ollama")) c.runtime_url=getenv("AGENT_OLLAMA_PS_URL");
+    client_context_begin(&c,requested_ctx);
 #ifdef LIBAI_HAVE_OLLAMA_GENERATION_OPTIONS
     libai_ollama_generation_config generation={.transport=o,
         .generation={.context_tokens=requested_ctx,.output_tokens=requested_predict}};
@@ -272,7 +378,7 @@ int main(int argc,char **argv)
                 continue;
             }
             if(n==5 && !memcmp(prompt,"/help",5)) {
-                fputs("/help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes [N] /keep-turns N /keep-preview N /status",stderr);
+                fputs("/help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes [N] /keep-turns N /keep-preview N /status /context-refresh",stderr);
 #ifdef AGENT_ENABLE_TOKEN_USAGE
                 fputs(" /usage",stderr);
 #endif
@@ -285,16 +391,17 @@ int main(int argc,char **argv)
                 continue;
             }
 #endif
-            if(n==6 && !memcmp(prompt,"/clear",6)) {agent_session_clear(&session);c.history_incomplete=0;
-#ifdef AGENT_ENABLE_TOKEN_USAGE
-                c.last_usage=(libai_token_usage){0};
-#endif
-                continue;}
+            if(n==6 && !memcmp(prompt,"/clear",6)) {
+                agent_session_clear(&session);c.history_incomplete=0;
+                client_context_begin(&c,requested_ctx);
+                continue;
+            }
 #ifdef AGENT_ENABLE_TOKEN_USAGE
             if(n==6 && !memcmp(prompt,"/usage",6)) {
-                if(c.last_usage.known & LIBAI_USAGE_INPUT) fprintf(stderr,"Last input tokens: %zu\n",c.last_usage.input);
-                if(c.last_usage.known & LIBAI_USAGE_OUTPUT) fprintf(stderr,"Last output tokens: %zu\n",c.last_usage.output);
-                if(!c.last_usage.known) fputs("Token usage unavailable\n",stderr);
+                libai_token_usage usage=client_usage(&c);
+                if(usage.known & LIBAI_USAGE_INPUT) fprintf(stderr,"Last input tokens: %zu\n",usage.input);
+                if(usage.known & LIBAI_USAGE_OUTPUT) fprintf(stderr,"Last output tokens: %zu\n",usage.output);
+                if(!usage.known) fputs("Token usage unavailable\n",stderr);
                 continue;
             }
 #endif
@@ -346,7 +453,7 @@ int main(int argc,char **argv)
                         fputs("History keep-turns failed\n",stderr);
                     else {
 #ifdef AGENT_ENABLE_TOKEN_USAGE
-                        if(before!=session.count) c.last_usage=(libai_token_usage){0};
+                        if(before!=session.count) client_invalidate_usage(&c);
 #endif
                         fprintf(stderr,"History retained: %zu bytes, %zu turns\n",session.used,session.count/2);
                     }
@@ -360,7 +467,7 @@ int main(int argc,char **argv)
                 else if(agent_session_trim(&session,limit)) fputs("History trim failed\n",stderr);
                 else {
 #ifdef AGENT_ENABLE_TOKEN_USAGE
-                    c.last_usage=(libai_token_usage){0};
+                    client_invalidate_usage(&c);
 #endif
                     fprintf(stderr,"History retained: %zu bytes, %zu turns\n",session.used,session.count/2);
                 }
@@ -371,6 +478,8 @@ int main(int argc,char **argv)
                 fputs("Chat endpoint: configured (not verified)\n"
                     "Model listing endpoint: not configured\n"
                     "CLI request mode: chat (non-streaming)\n",stderr);
+                fprintf(stderr,"Runtime context endpoint: %s\n",
+                    c.runtime_url && *c.runtime_url?"configured (not verified)":"not configured");
                 if(!strcmp(argv[1],"ollama")) {
                     if(requested_ctx) fprintf(stderr,"Requested Ollama num_ctx: %zu (not verified)\n",requested_ctx);
                     else fputs("Requested Ollama num_ctx: server default\n",stderr);
@@ -393,35 +502,35 @@ int main(int argc,char **argv)
                     session.count/2,session.used);
                 continue;
             }
+            if(n>=16 && !memcmp(prompt,"/context-refresh",16) &&
+                (n==16 || prompt[16]==' ' || prompt[16]=='\t')) {
+                if(n!=16) fputs("Usage: /context-refresh\n",stderr);
+                else refresh_runtime_context(&c,requested_ctx);
+                continue;
+            }
             if(n==8 && !memcmp(prompt,"/context",8)) {
                 fprintf(stderr,"History storage: %zu/%zu bytes\n",session.used,(size_t)AGENT_SESSION_BYTES);
                 if(context_capacity) fprintf(stderr,"Configured context capacity: %zu tokens (not verified)\n",context_capacity);
                 else fputs("Model context capacity: unknown\n",stderr);
                 if(context_capacity) fprintf(stderr,"Reserved output: %zu tokens; input budget: %zu tokens\n",context_reserve,context_capacity-context_reserve);
-                int request_unverified=requested_ctx!=0;
-#if defined(AGENT_ENABLE_TOKEN_USAGE) && defined(LIBAI_HAVE_CONTEXT_REPORT)
-                libai_context_report runtime_report;
-                if (!agent_runtime_context_report(requested_ctx,0,c.last_usage,context_reserve,&runtime_report))
-                    request_unverified=runtime_report.runtime_status==LIBAI_RUNTIME_REQUESTED;
-#endif
-                fprintf(stderr,"Runtime context capacity: unknown%s\n",
-                    request_unverified?" (requested limit not verified)":"");
+                show_runtime_context(&c,requested_ctx);
 #ifdef AGENT_ENABLE_TOKEN_USAGE
-                if(c.last_usage.known & LIBAI_USAGE_INPUT) {
-                    fprintf(stderr,"Last measured input: %zu tokens\n",c.last_usage.input);
-                    if(context_capacity && c.last_usage.input>=context_capacity-context_reserve)
+                libai_token_usage usage=client_usage(&c);
+                if(usage.known & LIBAI_USAGE_INPUT) {
+                    fprintf(stderr,"Last measured input: %zu tokens\n",usage.input);
+                    if(context_capacity && usage.input>=context_capacity-context_reserve)
                         fputs("Last input reached configured budget; consider /drop or /clear\n",stderr);
                 }
-                if((c.last_usage.known & (LIBAI_USAGE_INPUT|LIBAI_USAGE_OUTPUT)) ==
+                if((usage.known & (LIBAI_USAGE_INPUT|LIBAI_USAGE_OUTPUT)) ==
                    (LIBAI_USAGE_INPUT|LIBAI_USAGE_OUTPUT) &&
-                   c.last_usage.output<=SIZE_MAX-c.last_usage.input)
-                    fprintf(stderr,"Last measured total: %zu tokens (not next request size)\n",c.last_usage.input+c.last_usage.output);
+                   usage.output<=SIZE_MAX-usage.input)
+                    fprintf(stderr,"Last measured total: %zu tokens (not next request size)\n",usage.input+usage.output);
                 unsigned percent;
-                if (!agent_context_occupancy(c.last_usage,context_capacity,context_reserve,&percent))
+                if (!agent_context_occupancy(usage,context_capacity,context_reserve,&percent))
                     fprintf(stderr,"Last measured input budget used: %u%% (configured diagnostic budget; not next request size)\n",percent);
                 else fputs("Last measured input budget used: unknown\n",stderr);
                 size_t remaining;
-                if (!agent_context_remaining(c.last_usage,context_capacity,context_reserve,&remaining))
+                if (!agent_context_remaining(usage,context_capacity,context_reserve,&remaining))
                     fprintf(stderr,"Last measured input budget remaining: %zu tokens (configured diagnostic budget; not verified)\n",remaining);
                 else fputs("Last measured input budget remaining: unknown\n",stderr);
 #else
@@ -449,7 +558,7 @@ int main(int argc,char **argv)
                 else if(agent_session_drop_latest(&session)) fputs("No complete turn to remove\n",stderr);
                 else {
 #ifdef AGENT_ENABLE_TOKEN_USAGE
-                    c.last_usage=(libai_token_usage){0};
+                    client_invalidate_usage(&c);
 #endif
                     fputs("Latest turn removed\n",stderr);
                 }
@@ -458,7 +567,7 @@ int main(int argc,char **argv)
             if(n==5 && !memcmp(prompt,"/drop",5)) {
                 if(agent_session_drop_oldest(&session)) fputs("No complete turn to remove\n",stderr);
 #ifdef AGENT_ENABLE_TOKEN_USAGE
-                else c.last_usage=(libai_token_usage){0};
+                else client_invalidate_usage(&c);
 #endif
                 continue;
             }

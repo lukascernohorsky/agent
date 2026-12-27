@@ -240,3 +240,31 @@ vytvoří pouze nový soubor UTF-8, odmítne existující cíl a koncept
 nevymaže. Cesty s mezerami se berou doslovně za oddělovačem příkazu.
 Jde o výslovné lokální souborové operace, ne automatické ukládání;
 neodeslaný koncept při ukončení relace zanikne.
+
+### Výslovné ověření běhového okna Ollama (nativní CLI)
+
+Pro nativní příkazový režim `--interactive` lze nastavit úplnou adresu
+Ollama runtime odděleně od adresy chatu:
+
+    AGENT_OLLAMA_PS_URL=http://127.0.0.1:11434/api/ps ./build/agent ollama http://127.0.0.1:11434/api/chat mistral3:latest --interactive
+
+Pouze výslovný příkaz `/context-refresh` provede synchronní GET
+s omezením 10 sekund pro přesně zadaný model. Adresa se neodvozuje z
+chatu, model se nenačítá, při startu se nic neodesílá a neprobíhá
+automatické dotazování ani opakování požadavků. Bez výslovné adresy,
+pro llama nebo při starší libai je funkce místně nedostupná.
+`/provider` oznámí konfiguraci bez zveřejnění adresy a `/context`
+zobrazí poslední zjištěný stav bez dalšího požadavku.
+
+Uvedená `context_length` načteného modelu je poslední zjištěná velikost
+běhového okna, nikoli maximum modelu ani záruka kapacity dalšího
+požadavku. Konfigurovaný diagnostický rozpočet i požadovaný `num_ctx`
+zůstávají odděleny, i pokud odpovídají pozorované hodnotě. Pokud model
+není načten nebo hodnotu nehlásí, výsledek je neznámý a předchozí
+měření tokenů se zneplatní; totéž při změně kladné velikosti okna.
+Opakované pozorování stejné kladné velikosti měření zachová. Při chybě
+dotazu se předchozí pozorování ponechá, bez změny historie či návratového
+stavu chatových požadavků. `/clear` vymaže pozorování i měření tokenů;
+poskytovatel, model a adresa se za běhu procesu nemění. Tcl GUI a
+terminál spouštějí nezávislé jednorázové chaty, proto tento trvalý
+kontextový příkaz náleží pouze nativnímu interaktivnímu CLI.
