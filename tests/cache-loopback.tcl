@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: Apache-2.0
+source [file join [file dirname [file dirname [file normalize [info script]]]] ci freebsd-baseline.tcl]
+::agent::ci::checkNativeHost
+if {$argc!=1} {error "usage: cache-loopback.tcl PATH_TO_AGENT"}
+set exe [file normalize [lindex $argv 0]]
+set base $::env(IDE_TEST_ENDPOINT)
+if {![regexp {^http://127\.0\.0\.1:[0-9]+$} $base]} {error "Invalid isolated fixture endpoint"}
+if {[string first {Cache details: AGENT_CACHE_DETAILS=} [exec -- $exe --help]]<0} {error "Qualified cache API missing"}
+foreach key {AGENT_CACHE_DETAILS AGENT_CONTEXT_TOKENS AGENT_CONTEXT_RESERVE AGENT_OLLAMA_NUM_CTX AGENT_OLLAMA_NUM_PREDICT AGENT_LLAMA_MAX_TOKENS AGENT_OLLAMA_PS_URL AGENT_MODELS_URL AGENT_MODEL_INFO_URL AGENT_TEMPERATURE_MILLI AGENT_TOP_P_MILLI AGENT_TOP_K AGENT_SEED AGENT_RESPONSE_FORMAT AGENT_STOP_1 AGENT_STOP_2 AGENT_STOP_3 AGENT_STOP_4} {unset -nocomplain ::env($key)}
+proc invoke {provider scenario input} {
+    global exe base
+    set ofd [file tempfile output];set dfd [file tempfile diagnostic]
+    try {
+        set rc [catch {exec -- $exe $provider $base/cache/$provider/$scenario abc --interactive << $input >@ $ofd 2>@ $dfd} msg options]
+        set status 0
+        if {$rc} {if {[lindex [dict get $options -errorcode] 0] ne "CHILDSTATUS"} {error $msg};set status [lindex [dict get $options -errorcode] 2]}
+        flush $ofd;seek $ofd 0;flush $dfd;seek $dfd 0
+        return [list $status [read $ofd] [read $dfd]]
+    } finally {close $ofd;close $dfd;file delete -- $output $diagnostic}
+}
+proc require {condition description} {if {![uplevel 1 [list expr $condition]]} {error $description}}
+foreach provider {ollama llama} {
+    set ::env(AGENT_CACHE_DETAILS) 1
+    set ::env(AGENT_CONTEXT_TOKENS) 100
+    set fd [file tempfile archive];close $fd;file delete -- $archive
+    try {
+        lassign [invoke $provider cycle "one\n/usage\ntwo\n/usage\nthree\n/usage\nfour\n/usage\nfive\n/usage\n/history-save $archive\n/undo\n/usage\n/history-load $archive\n/usage\n/quit\n"] rc output report
+        set fd [open $archive rb];try {set archived [read $fd]} finally {close $fd}
+        require {[string first {AGENT_CACHE_DETAILS} $archived]<0 && [string first {cached_input} $archived]<0 && [string first {Last cached input tokens} $archived]<0} {Archive stored cache settings or diagnostics}
+    } finally {file delete -- $archive}
+    require {$rc==1 && $output eq "ok\nok\nok\nok\n"} {Failure was not isolated from successful transcript}
+    set lines [regexp -all -inline {Last cached input tokens: [0-9]+ \(subset of input\)|Cached input tokens unavailable|Last uncached input tokens: [0-9]+|Uncached input tokens unavailable} $report]
+    require {$lines eq [list {Last cached input tokens: 40 (subset of input)} {Last uncached input tokens: 60} {Last cached input tokens: 40 (subset of input)} {Last uncached input tokens: 60} {Last cached input tokens: 0 (subset of input)} {Last uncached input tokens: 100} {Cached input tokens unavailable} {Uncached input tokens unavailable} {Last cached input tokens: 30 (subset of input)} {Uncached input tokens unavailable} {Cached input tokens unavailable} {Uncached input tokens unavailable} {Cached input tokens unavailable} {Uncached input tokens unavailable}]} "Cache known/unknown/failure/history invalidation mismatch: $lines"
+    require {[regexp -all {Context budget reached} $report]==3} {Cache incorrectly subtracted from total input budget}
+    foreach opt {0 unset} {
+        if {$opt eq "unset"} {unset ::env(AGENT_CACHE_DETAILS)} else {set ::env(AGENT_CACHE_DETAILS) $opt}
+        lassign [invoke $provider legacy "legacy\n/usage\n/quit\n"] rc output report
+        require {$rc==0 && $output eq "ok\n" && [string first {Last input tokens: 100} $report]>=0 && [string first {Last cached input tokens} $report]<0} {Legacy opt-out changed default request or usage}
+    }
+    unset ::env(AGENT_CONTEXT_TOKENS)
+}
+puts "PASS: opt-in cache known/zero/unknown/cache-only, failed chat retention, history invalidation, total budget and exact legacy request"

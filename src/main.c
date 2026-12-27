@@ -22,6 +22,9 @@
 #include <stdint.h>
 #include <limits.h>
 #include <string.h>
+#if defined(AGENT_ENABLE_TOKEN_USAGE) && defined(LIBAI_HAVE_COMPLETION_CACHE_DETAILS) && defined(LIBAI_HAVE_STOP_SEQUENCES)
+#define AGENT_HAVE_CACHE_DETAILS 1
+#endif
 typedef struct {ide_provider provider; const char *model; agent_session *session; int history_incomplete; size_t context_capacity, context_reserve;
     const char *runtime_url; /* explicitly configured full endpoint, never derived */
     const char *models_url;
@@ -35,6 +38,11 @@ typedef struct {ide_provider provider; const char *model; agent_session *session
     libai_context_session context;
 #elif defined(AGENT_ENABLE_TOKEN_USAGE)
     libai_token_usage last_usage;
+#endif
+#ifdef AGENT_HAVE_CACHE_DETAILS
+    const libai_ollama_stop_config *detailed_ollama;
+    const libai_llama_stop_config *detailed_llama;
+    libai_completion_details last_details;
 #endif
 } client;
 #ifdef AGENT_ENABLE_TOKEN_USAGE
@@ -57,6 +65,9 @@ static void client_observe_usage(client *c,libai_token_usage usage)
 static void client_invalidate_usage(client *c)
 {
     client_observe_usage(c,(libai_token_usage){0});
+#ifdef AGENT_HAVE_CACHE_DETAILS
+    c->last_details=(libai_completion_details){0};
+#endif
 }
 #endif
 static void client_context_begin(client *c,size_t requested)
@@ -67,6 +78,9 @@ static void client_context_begin(client *c,size_t requested)
     c->model_info_observed=0;
     c->model_limit=0;
     c->serving_limit=0;
+#ifdef AGENT_HAVE_CACHE_DETAILS
+    c->last_details=(libai_completion_details){0};
+#endif
 #ifdef LIBAI_HAVE_CONTEXT_SESSION
     c->context=libai_context_session_begin(0,requested);
 #else
@@ -110,6 +124,9 @@ static void refresh_runtime_context(client *c,size_t requested)
         return;
     }
     size_t limit=next.loaded?next.runtime_limit:0;
+#ifdef AGENT_HAVE_CACHE_DETAILS
+    if(!limit || c->runtime_limit!=limit) c->last_details=(libai_completion_details){0};
+#endif
 #ifdef LIBAI_HAVE_CONTEXT_SESSION
     libai_context_session_observe_runtime(&c->context,limit);
     /* Older shared-session versions did not invalidate 0 -> 0. An
@@ -420,10 +437,27 @@ static int ask(void *ctx,const char *text,size_t n,answer *out)
     libai_token_usage usage={0};
     req.usage=&usage;
 #endif
-    ide_provider_result r=ide_provider_execute(&c->provider,&req,receive,out);
+    ide_provider_result r;
+#ifdef AGENT_HAVE_CACHE_DETAILS
+    libai_completion_details details={0};
+    if(c->detailed_ollama || c->detailed_llama) {
+        /* Only the detailed result is requested; never alias legacy usage
+         * into its storage. Commit all counts after successful completion. */
+        req.usage=NULL;
+        if(c->detailed_ollama)
+            r=libai_ollama_execute_detailed(c->detailed_ollama,&req,&details,receive,out);
+        else
+            r=libai_llama_execute_detailed(c->detailed_llama,&req,&details,receive,out);
+        if(r==IDE_PROVIDER_OK) usage=details.usage;
+    } else
+#endif
+        r=ide_provider_execute(&c->provider,&req,receive,out);
 #ifdef AGENT_ENABLE_TOKEN_USAGE
     if(r==IDE_PROVIDER_OK && c->session) {
         client_observe_usage(c,usage);
+#ifdef AGENT_HAVE_CACHE_DETAILS
+        if(c->detailed_ollama || c->detailed_llama) c->last_details=details;
+#endif
         if(usage.known & LIBAI_USAGE_INPUT) fprintf(stderr,"Input tokens: %zu\n",usage.input);
         if(usage.known & LIBAI_USAGE_OUTPUT) fprintf(stderr,"Output tokens: %zu\n",usage.output);
         if(c->context_capacity && (usage.known & LIBAI_USAGE_INPUT)) {
@@ -601,6 +635,11 @@ int main(int argc,char **argv)
 #else
         puts("Stop sequence settings unavailable in this libai build.");
 #endif
+#ifdef AGENT_HAVE_CACHE_DETAILS
+        puts("Cache details: AGENT_CACHE_DETAILS=0|1 (default 0, interactive token usage diagnostics only).");
+#else
+        puts("Cache details unavailable without token usage support and newer libai build.");
+#endif
         return 0;
     }
     int interactive=argc==5 && !strcmp(argv[4],"--interactive");
@@ -609,6 +648,19 @@ int main(int argc,char **argv)
         fputs("Usage: agent ollama|llama FULL_CHAT_URL MODEL [--interactive] < prompt.txt\n",stderr);
         return 2;
     }
+    const char *cache_option=getenv("AGENT_CACHE_DETAILS");
+    int cache_details=cache_option && !strcmp(cache_option,"1");
+    if(cache_option && strcmp(cache_option,"0") && !cache_details) {
+        fputs("Invalid AGENT_CACHE_DETAILS (expected 0 or 1)\n",stderr);return 2;
+    }
+    if(cache_details && !interactive) {
+        fputs("AGENT_CACHE_DETAILS requires --interactive\n",stderr);return 2;
+    }
+#ifndef AGENT_HAVE_CACHE_DETAILS
+    if(cache_details) {
+        fputs("Cache details require token usage support and newer libai build\n",stderr);return 2;
+    }
+#endif
     size_t context_capacity=0;
     const char *configured=getenv("AGENT_CONTEXT_TOKENS");
     if(configured) {
@@ -759,6 +811,12 @@ int main(int argc,char **argv)
     if(stop_count) c.provider=strcmp(argv[1],"ollama")?
         libai_llama_provider_stop(&llama_stop):libai_ollama_provider_stop(&ollama_stop);
 #endif
+#ifdef AGENT_HAVE_CACHE_DETAILS
+    if(cache_details) {
+        if(!strcmp(argv[1],"ollama")) c.detailed_ollama=&ollama_stop;
+        else c.detailed_llama=&llama_stop;
+    }
+#endif
     static agent_session session;
     c.session=interactive?&session:NULL;
     answer result={response,0};
@@ -823,6 +881,17 @@ int main(int argc,char **argv)
                 if(usage.known & LIBAI_USAGE_INPUT) fprintf(stderr,"Last input tokens: %zu\n",usage.input);
                 if(usage.known & LIBAI_USAGE_OUTPUT) fprintf(stderr,"Last output tokens: %zu\n",usage.output);
                 if(!usage.known) fputs("Token usage unavailable\n",stderr);
+#ifdef AGENT_HAVE_CACHE_DETAILS
+                if(c.detailed_ollama || c.detailed_llama) {
+                    size_t uncached;
+                    if(c.last_details.cached_input_known==1u)
+                        fprintf(stderr,"Last cached input tokens: %zu (subset of input)\n",c.last_details.cached_input);
+                    else fputs("Cached input tokens unavailable\n",stderr);
+                    if(!libai_completion_uncached_input(&c.last_details,&uncached))
+                        fprintf(stderr,"Last uncached input tokens: %zu\n",uncached);
+                    else fputs("Uncached input tokens unavailable\n",stderr);
+                }
+#endif
                 continue;
             }
 #endif
@@ -904,6 +973,7 @@ int main(int argc,char **argv)
                     "json-object (validated complete object; not schema or remote capability verification)":"text (default)");
                 fprintf(stderr,"Requested stop sequences: %zu%s\n",stop_count,stop_count?
                     " (server preference; not verified; values hidden)":" (omitted; server default)");
+                if(cache_details) fputs("Cache details: enabled for successful chat observations\n",stderr);
                 fprintf(stderr,"Runtime context endpoint: %s\n",
                     c.runtime_url && *c.runtime_url?"configured (not verified)":"not configured");
                 fprintf(stderr,"Model info endpoint: %s\n",

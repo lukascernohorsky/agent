@@ -18,7 +18,7 @@ source [file join $root ci freebsd-baseline.tcl]
 ::agent::ci::checkNativeHost
 cd $root
 # Qualification must not inherit a developer's optional sampling preferences.
-foreach key {AGENT_TEMPERATURE_MILLI AGENT_TOP_P_MILLI AGENT_TOP_K AGENT_SEED AGENT_RESPONSE_FORMAT AGENT_STOP_1 AGENT_STOP_2 AGENT_STOP_3 AGENT_STOP_4} {unset -nocomplain ::env($key)}
+foreach key {AGENT_TEMPERATURE_MILLI AGENT_TOP_P_MILLI AGENT_TOP_K AGENT_SEED AGENT_RESPONSE_FORMAT AGENT_CACHE_DETAILS AGENT_STOP_1 AGENT_STOP_2 AGENT_STOP_3 AGENT_STOP_4} {unset -nocomplain ::env($key)}
 proc run {args} {
     puts [list {*}$args]
     if {[catch {exec {*}$args >@stdout 2>@stderr} message options]} {
@@ -44,6 +44,7 @@ if {$libai ne {}} {
     # An omitted fixture must remain omitted, rather than accidentally
     # inheriting the Makefile's sibling-checkout default.
     run $make {*}$flags LIBAI_FIXTURE=$fixture TCLSH=[info nameofexecutable] check-token-toggle
+    run $make {*}$flags TCLSH=[info nameofexecutable] check-cache-details
     run $make {*}$flags TCLSH=[info nameofexecutable] check-runtime-context
     run $make {*}$flags TCLSH=[info nameofexecutable] check-model-catalog
     run $make {*}$flags TCLSH=[info nameofexecutable] check-model-info

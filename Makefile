@@ -145,3 +145,16 @@ check-native-draft:
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -I"$(LIBAI_INCLUDE)" -DAGENT_ENABLE_TOKEN_USAGE -Dide_provider_execute=agent_draft_no_request $(AGENT_SOURCES) tests/draft_no_request.c $(LIBAI_ARCHIVE) $(LDFLAGS) `$(PKG_CONFIG) --libs libcurl` -o build/draft-on
 	$(TCLSH) tests/draft-native.tcl ./build/draft-on
 .PHONY: check-native-draft
+
+# Exercise both compile-time modes and legacy opt-out through an isolated fixture.
+check-cache-details:
+	$(TCLSH) ci/check-native-host.tcl
+	$(MAKE) all TOKEN_USAGE_CPPFLAGS=
+	$(TCLSH) tests/cache-local.tcl ./build/agent
+	$(MAKE) all TOKEN_USAGE_CPPFLAGS=-DAGENT_ENABLE_TOKEN_USAGE
+	$(TCLSH) tests/cache-local.tcl ./build/agent
+	if ./build/agent --help | grep -q '^Cache details: AGENT_CACHE_DETAILS='; then \
+	    $(TCLSH) tests/cache-fixture.tcl $(TCLSH) tests/cache-loopback.tcl ./build/agent; \
+	fi
+	$(MAKE) all TOKEN_USAGE_CPPFLAGS=
+.PHONY: check-cache-details

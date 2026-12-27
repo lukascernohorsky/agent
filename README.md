@@ -1020,3 +1020,19 @@ new GUI recovery scenarios passed with a headless widget model using
 the real Tcl callbacks, including a real local child exit failure. Actual
 Tk widget qualification remains pending hosted CI. This feature does not
 consume the new libai cache-detail interface.
+
+For token-usage-enabled native interactive builds with the detailed
+libai API, set `AGENT_CACHE_DETAILS=1` to include provider-reported cache
+measurements in `/usage`. Omit it or use `0` for exactly the legacy request
+and diagnostics path. An unsupported build or a noninteractive invocation
+rejects this explicit option locally, before a request. Cached input is a
+subset of total input, not additional usage; uncached is shown only when
+both measured counts are consistent. A reported zero is shown as zero,
+unknown stays unavailable, and configured context budgets still use total
+input. No extra HTTP request or fallback is made. A failed completion
+retains the preceding successful measurement; a successful completion
+with absent metrics replaces it. Existing history mutations, archive load,
+model selection and changed/unreported runtime observations invalidate the
+last measurement. Cache metrics and this option are not stored in archives.
+The dependency pin is libai #100, with atomic detailed results after
+successful completion and the original ABI preserved.

@@ -505,3 +505,18 @@ pouze proti izolovanému localhostu.
 Kandidát nastavení vzorkování připíná libai #95, commit
 `3f4244af030407a28aeaaeecf024483486de83424d1a54d34fe62a6f37fcb19d`,
 strom `ac2cf2ec3d587ddc41926ca7def27d278587794e7720a64fdccaf656508ec618`.
+
+### Měřené tokeny z cache v nativním terminálu
+
+U nativního sestavení s podporou tokenů a novým libai lze v interaktivním
+režimu nastavit `AGENT_CACHE_DETAILS=1`. Příkaz `/usage` pak vedle
+dosavadních vstupních a výstupních tokenů zobrazí cachované a necachované
+vstupní tokeny, pokud je server skutečně poskytl. Cachované tokeny tvoří
+podmnožinu celkového vstupu; limit kontextu se stále vyhodnocuje z celého
+vstupu. Změřená nula se zobrazí jako nula, neznámý údaj se neodhaduje.
+Chybná odpověď zachová poslední úspěšné měření, úspěch bez metrik jej
+nahradí neznámým. Změny historie nebo modelu a načtení archivu měření
+zneplatní. Nastavení `0` či jeho vynechání zachovává dosavadní chování.
+Nepodporované sestavení nebo neinteraktivní režim výslovný požadavek
+odmítne před odesláním. Žádné další HTTP požadavky ani ukládání metrik
+do archivů se neprovádí.

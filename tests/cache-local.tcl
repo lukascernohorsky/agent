@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: Apache-2.0
+source [file join [file dirname [file dirname [file normalize [info script]]]] ci freebsd-baseline.tcl]
+::agent::ci::checkNativeHost
+if {$argc!=1} {error "usage: cache-local.tcl PATH_TO_AGENT"}
+set exe [file normalize [lindex $argv 0]]
+set enabled [expr {[string first {Cache details: AGENT_CACHE_DETAILS=} [exec -- $exe --help]]>=0}]
+foreach key {AGENT_CACHE_DETAILS AGENT_CONTEXT_TOKENS AGENT_CONTEXT_RESERVE AGENT_OLLAMA_NUM_CTX AGENT_OLLAMA_NUM_PREDICT AGENT_LLAMA_MAX_TOKENS AGENT_OLLAMA_PS_URL AGENT_MODELS_URL AGENT_MODEL_INFO_URL AGENT_TEMPERATURE_MILLI AGENT_TOP_P_MILLI AGENT_TOP_K AGENT_SEED AGENT_RESPONSE_FORMAT AGENT_STOP_1 AGENT_STOP_2 AGENT_STOP_3 AGENT_STOP_4} {unset -nocomplain ::env($key)}
+set ::env(no_proxy) 127.0.0.1
+proc invoke {provider interactive} {
+    global exe
+    set fd [file tempfile diagnostic]
+    set out [file tempfile output]
+    try {
+        set args [list $exe $provider http://127.0.0.1:1/no-chat abc]
+        if {$interactive} {lappend args --interactive}
+        set code [catch {exec -- {*}$args << "/provider\n/usage\n/quit\n" >@ $out 2>@ $fd} reply opts]
+        flush $fd; seek $fd 0; set report [read $fd]
+        if {$code} {
+            if {[lindex [dict get $opts -errorcode] 0] ne "CHILDSTATUS"} {error $reply}
+            set rc [lindex [dict get $opts -errorcode] 2]
+        } else {set rc 0}
+        flush $out;seek $out 0
+        if {[read $out] ne {}} {error "Unexpected output"}
+        return [list $rc $report]
+    } finally {close $fd;close $out;file delete -- $diagnostic $output}
+}
+foreach provider {ollama llama} {
+    foreach v {{} true 01 2 { 1} -1} {
+        set ::env(AGENT_CACHE_DETAILS) $v
+        lassign [invoke $provider 1] rc report
+        if {$rc!=2 || [string first {Invalid AGENT_CACHE_DETAILS} $report]<0} {error "Invalid cache option: $v"}
+    }
+    set ::env(AGENT_CACHE_DETAILS) 1
+    lassign [invoke $provider 0] rc report
+    if {$rc!=2 || [string first {requires --interactive} $report]<0} {error "Noninteractive cache option not refused"}
+    lassign [invoke $provider 1] rc report
+    if {$enabled} {
+        if {$rc || [string first {Cache details: enabled} $report]<0 || [string first {Cached input tokens unavailable} $report]<0} {error "Explicit cache unavailable diagnostics"}
+    } elseif {$rc!=2 || [string first {Cache details require token usage support and newer libai build} $report]<0} {error "Unsupported cache option not refused"}
+    set ::env(AGENT_CACHE_DETAILS) 0
+    lassign [invoke $provider 1] rc report
+    if {$rc || [string first {Cached input tokens} $report]>=0} {error "Disabled cache altered legacy diagnostics"}
+    unset ::env(AGENT_CACHE_DETAILS)
+}
+puts "PASS: local cache diagnostics opt-in, invalid values and older SDK/token-off refusal (API available=$enabled)"
