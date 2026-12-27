@@ -51,6 +51,9 @@ set wrapTranscript 1
 set followTranscript 1
 set pendingTranscriptUpdates 0
 set parkedPrompt {}
+set failedPrompt {}
+set inFlightPrompt {}
+set requestSerial 0
 set draftPreviewScope {}
 set composerText {}
 set composerRevision 0
@@ -97,6 +100,10 @@ menu .draft.menu -tearoff 0
 .draft.menu add command -label "Preview parked draft..." -command [list openDraftPreview parked]
 .draft.menu add command -label "Edit in expanded composer..." -command openDraftEditor
 .draft.menu add command -label "Edit parked draft in expanded composer..." -command [list openDraftEditor parked]
+.draft.menu add separator
+.draft.menu add command -label "Restore last failed prompt" -command [list failedPromptAction restore]
+.draft.menu add command -label "Park last failed prompt" -command [list failedPromptAction park]
+.draft.menu add command -label "Discard last failed prompt" -command [list failedPromptAction discard]
 ttk::label .draftFeedback -text "No parked prompt"
 ttk::label .promptBudget -text ""
 ttk::button .send -text Send -command send
@@ -1264,6 +1271,41 @@ proc showPromptSnapshot {snapshot} {
     .prompt icursor $cursor
     focus .prompt
 }
+# Failed requests have an independent, bounded session-only recovery slot.
+# Recovery never starts a request or overwrites either existing composer.
+proc failedPromptAction {action} {
+    global failedPrompt parkedPrompt
+    if {$failedPrompt eq {}} {
+        .draftFeedback configure -text "No failed prompt to recover"
+        return 0
+    }
+    switch -- $action {
+        restore {
+            if {[.prompt get] ne {}} {
+                .draftFeedback configure -text "Current prompt not empty; park failed prompt instead"
+                return 0
+            }
+            showPromptSnapshot $failedPrompt
+            set failedPrompt {}
+            .draftFeedback configure -text "Failed prompt restored; Send is separate"
+        }
+        park {
+            if {$parkedPrompt ne {}} {
+                .draftFeedback configure -text "Parked prompt occupied; failed prompt retained"
+                return 0
+            }
+            set parkedPrompt $failedPrompt
+            set failedPrompt {}
+            .draftFeedback configure -text "Failed prompt parked; Send is separate"
+        }
+        discard {
+            set failedPrompt {}
+            .draftFeedback configure -text "Failed prompt discarded"
+        }
+        default {return 0}
+    }
+    return 1
+}
 proc promptDraft {action} {
     global parkedPrompt
     set current [promptSnapshot]
@@ -1312,7 +1354,7 @@ proc promptDraft {action} {
     }
 }
 proc send {} {
-    global exe provider url model channel output completed failedRequests rejected
+    global exe provider url model channel output completed failedRequests rejected inFlightPrompt requestSerial
     if {$channel ne ""} return
     set prompt [.prompt get]
     if {$prompt eq ""} return
@@ -1332,12 +1374,15 @@ proc send {} {
         .status configure -text "Prompt too large"
         return
     }
+    set snapshot [promptSnapshot]
     if {[catch {open [list | $exe $provider $url $model << $prompt] r} ch]} {
         incr failedRequests
         .status configure -text "Unable to start agent"
         return
     }
     set channel $ch
+    set inFlightPrompt $snapshot
+    incr requestSerial
     set output ""
     fconfigure $ch -blocking 0 -encoding utf-8 -translation lf
     .prompt delete 0 end
@@ -1345,23 +1390,30 @@ proc send {} {
     .clear configure -state disabled
     .status configure -text Working
     logText "You: $prompt\n" Prompt
-    fileevent $ch readable receive
+    fileevent $ch readable [list receive $requestSerial $ch]
 }
-proc receive {} {
-    global channel output outputLimit
+proc receive {serial expected} {
+    global channel output outputLimit requestSerial
+    if {$channel eq {} || $serial != $requestSerial || $expected ne $channel} return
     if {[catch {read $channel 4096} chunk]} {
-        finish 1
+        finish 1 $serial $expected
         return
     }
     if {[::agent::utf8Bytes "$output$chunk"] > $outputLimit} {
-        finish 1
+        finish 1 $serial $expected
         return
     }
     append output $chunk
-    if {[eof $channel]} {finish 0}
+    if {[eof $channel]} {finish 0 $serial $expected}
 }
-proc finish {failed} {
-    global channel output completed failedRequests
+proc finish {failed {serial {}} {expected {}}} {
+    global channel output completed failedRequests inFlightPrompt failedPrompt requestSerial
+    # Captured serial and channel distinguish queued callbacks even if Tcl
+    # subsequently reuses a channel's name. Argument-free completion is
+    # retained only for the existing deterministic test entry point.
+    if {$channel eq {} || ($serial ne {} && ($serial != $requestSerial || $expected ne $channel))} return
+    set snapshot $inFlightPrompt
+    set inFlightPrompt {}
     fileevent $channel readable {}
     # On a read failure do not wait synchronously for the child.
     if {!$failed} {fconfigure $channel -blocking 1}
@@ -1370,6 +1422,11 @@ proc finish {failed} {
     if {$failed} {
         incr failedRequests
         .status configure -text "Request failed"
+        if {$snapshot ne {}} {
+            set replaced [expr {$failedPrompt ne {}}]
+            set failedPrompt $snapshot
+            .draftFeedback configure -text [expr {$replaced ? "Latest failed prompt saved (replaced older); use Draft menu" : "Failed prompt saved; use Draft menu"}]
+        }
     } else {
         incr completed
         logText [::agent::withFinalNewline "Agent: $output"] Response

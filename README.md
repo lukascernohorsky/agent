@@ -709,6 +709,17 @@ only the parked prompt. The 1 MiB UTF-8 limit applies to parking/swapping.
 No draft is saved on disk, submitted, added to request history or exported
 with the transcript. It lasts only for this GUI session.
 
+If an already-launched GUI request fails, its original prompt, cursor and
+selection are held in a separate session-only recovery slot (at most
+1 MiB UTF-8). The Draft menu can **Restore last failed prompt** to an empty
+composer, **Park last failed prompt** when the parked slot is empty, or
+**Discard last failed prompt**. An occupied current or parked draft is never
+overwritten. Only the most recent failed launch replaces an older failed
+snapshot; a successful request, local commands and clearing the transcript
+do not discard it. Launch rejection leaves the current draft unchanged.
+Recovery never retries, sends, persists or exports the failed draft; Send
+remains explicit. Closing the frontend discards the recovery slot.
+
 In **Transcript actions**, **Bookmark reading position** records the top
 visible logical line (not a wrapped display line). **Go to bookmark** lists
 up to 32 retained positions, ordered by their current line numbers; an
@@ -999,3 +1010,13 @@ writes a new UTF-8 file only; it refuses an existing path and does not
 clear the draft. Paths containing spaces are taken literally after the
 command separator. These are explicit local file operations, not automatic
 persistence: unsent draft text is discarded on exit.
+
+The failed-prompt recovery candidate is locally qualified against the
+relocated libai #99 SDK (commit
+`13c9603881bc8a38f4ff8dec6aec9caa6b44363acc05dc2d244f08b784eff4d3`,
+tree `7796f4ec70cfcdc3a0c3bf42d41f0c6c23b4cde29f85b0897964ce19e1a42025`).
+GNU/BSD native headless integration and staged install passed; the five
+new GUI recovery scenarios passed with a headless widget model using
+the real Tcl callbacks, including a real local child exit failure. Actual
+Tk widget qualification remains pending hosted CI. This feature does not
+consume the new libai cache-detail interface.

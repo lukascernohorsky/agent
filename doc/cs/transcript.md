@@ -44,6 +44,17 @@ Zachovává pozici kurzoru a výběr. Odložený vstup se nikdy automaticky
 neodesílá, neukládá na disk ani nepřepisuje rozpracovaný text. Discard zahodí
 jen odloženou zprávu. Limit je 1 MiB v UTF-8; zavřením okna koncept zaniká.
 
+Při selhání již spuštěného grafického požadavku se původní zpráva, kurzor
+a výběr uchovají v samostatném paměťovém slotu (nejvýše 1 MiB UTF-8).
+V nabídce Draft lze použít **Restore last failed prompt** do prázdného
+vstupu, **Park last failed prompt** do volného odloženého slotu nebo
+**Discard last failed prompt**. Obsazený aktuální ani odložený koncept
+se nepřepíše. Teprve další neúspěšný spuštěný požadavek nahradí starší
+neúspěšnou zprávu; úspěch, lokální příkazy ani vymazání přepisu ji neruší.
+Pokud se proces vůbec nepodaří spustit, aktuální vstup zůstane nedotčen.
+Obnovení nic neposílá a nic neukládá na disk; Send zůstává samostatnou
+volbou. Zavřením okna neúspěšná zpráva zaniká.
+
 ### Záložky v grafickém přepisu
 
 V nabídce **Transcript actions** uloží **Bookmark reading position** horní

@@ -2471,5 +2471,140 @@ test agent-gui-112 {Malformed, oversized or empty file is atomic; Select All exc
     rename tk_getOpenFile {}; rename realGetDraftFile tk_getOpenFile
     file delete -- $draftPath; closeDraftEditor; .prompt delete 0 end
 } -result {0 1 0 {Text file is empty} 1 0 1 1048576 old}
+# Use real Tk actions and actual temporary Tcl channels; intercept only the
+# pipeline launch. No network request or provider process is created.
+proc recoveryFixtureSetup {} {
+    global failedPrompt inFlightPrompt parkedPrompt channel output recoveryFiles recoveryChannels recoveryCounts recoveryMode completed failedRequests rejected
+    set failedPrompt {}; set inFlightPrompt {}; set parkedPrompt {}; set channel {}; set output {}
+    set recoveryFiles {}; set recoveryChannels {}; set recoveryMode accept
+    set recoveryCounts [list $completed $failedRequests $rejected]
+    .prompt delete 0 end
+    rename open recoveryRealOpen
+    proc open {args} {
+        if {![string match {|*} [lindex $args 0]]} {tailcall recoveryRealOpen {*}$args}
+        if {$::recoveryMode eq "reject"} {error "fixture launch failure"}
+        if {$::recoveryMode eq "child-failure"} {
+            set script [file tempfile tmp]
+            lappend ::recoveryFiles $tmp
+            puts $script {puts "UNIQUE_CHILD_PARTIAL"; flush stdout; exit 7}
+            close $script
+            set fd [recoveryRealOpen [list | [info nameofexecutable] $tmp] r]
+        } else {
+            set fd [file tempfile tmp]
+            lappend ::recoveryFiles $tmp
+        }
+        lappend ::recoveryChannels $fd
+        return $fd
+    }
+}
+proc recoveryFixtureCleanup {} {
+    global failedPrompt inFlightPrompt parkedPrompt channel output recoveryFiles recoveryChannels recoveryCounts completed failedRequests rejected
+    if {[llength [info commands recoveryRealOpen]]} {
+        rename open {}; rename recoveryRealOpen open
+    }
+    foreach fd $recoveryChannels {
+        if {$fd in [chan names]} {catch {fileevent $fd readable {}}; catch {close $fd}}
+    }
+    foreach path $recoveryFiles {file delete -- $path}
+    set channel {}; set output {}; set failedPrompt {}; set inFlightPrompt {}; set parkedPrompt {}
+    lassign $recoveryCounts completed failedRequests rejected
+    .send configure -state normal; .clear configure -state normal
+    .status configure -text Ready
+    .prompt delete 0 end
+}
+test agent-gui-113 {Failed request recovers exact Unicode snapshot without replacing new draft} -setup {
+    recoveryFixtureSetup
+} -body {
+    .prompt insert 0 "Příliš\nžluťoučký kůň"
+    .prompt selection range 2 7; .prompt icursor 5
+    set original [promptSnapshot]
+    .send invoke
+    set captured [expr {$inFlightPrompt eq $original && [.prompt get] eq {}}]
+    .prompt insert 0 "nový rozepsaný"; .prompt icursor 3; .prompt selection range 1 4
+    set newer [promptSnapshot]
+    set output "UNIQUE_FAILED_PARTIAL"
+    finish 1 $requestSerial $channel
+    set saved [expr {$failedPrompt eq $original && $inFlightPrompt eq {} && [promptSnapshot] eq $newer && $channel eq {} && $output eq {}}]
+    set failedLog [expr {[string first UNIQUE_FAILED_PARTIAL [.log get 1.0 end-1c]] < 0}]
+    set counts [list $completed $failedRequests $rejected]
+    .draft.menu invoke [.draft.menu index "Restore last failed prompt"]
+    set refused [expr {$failedPrompt eq $original && [promptSnapshot] eq $newer}]
+    .draft.menu invoke [.draft.menu index "Park last failed prompt"]
+    set parked [expr {$failedPrompt eq {} && $parkedPrompt eq $original && [promptSnapshot] eq $newer}]
+    .prompt delete 0 end
+    promptDraft restore
+    list $captured $saved $failedLog $refused $parked [expr {[promptSnapshot] eq $original}] \
+        [expr {[list $completed $failedRequests $rejected] eq $counts}] $channel $parkedPrompt
+} -cleanup {recoveryFixtureCleanup} -result {1 1 1 1 1 1 1 {} {}}
+test agent-gui-114 {Recovery refuses occupied current and parked slots; discard affects failed only} -setup {
+    recoveryFixtureSetup
+} -body {
+    .prompt insert 0 failed
+    set original [promptSnapshot]; .send invoke
+    set parkedPrompt [list prior 2 0 2]
+    .prompt insert 0 newer; .prompt icursor 2; .prompt selection range 1 3
+    set newer [promptSnapshot]; set prior $parkedPrompt
+    finish 1 $requestSerial $channel
+    set one [failedPromptAction restore]; set two [failedPromptAction park]
+    set unchanged [expr {$failedPrompt eq $original && [promptSnapshot] eq $newer && $parkedPrompt eq $prior}]
+    set counts [list $completed $failedRequests $rejected]
+    .draft.menu invoke [.draft.menu index "Discard last failed prompt"]
+    list $one $two $unchanged [expr {$failedPrompt eq {} && [promptSnapshot] eq $newer && $parkedPrompt eq $prior}] \
+        [expr {[list $completed $failedRequests $rejected] eq $counts}] $channel
+} -cleanup {recoveryFixtureCleanup} -result {0 0 1 1 1 {}}
+test agent-gui-115 {Only later failed launched request replaces slot; success/launch rejection/clear/local command do not} -setup {
+    recoveryFixtureSetup
+} -body {
+    .prompt insert 0 first; set first [promptSnapshot]; .send invoke; finish 1 $requestSerial $channel
+    .prompt insert 0 second; .send invoke; set output "valid"; finish 0 $requestSerial $channel
+    set kept [expr {$failedPrompt eq $first}]
+    .prompt insert 0 /status; .send invoke
+    clearTranscript
+    set local [expr {$failedPrompt eq $first && $channel eq {}}]
+    set recoveryMode reject; .prompt insert 0 "launch did not start"; set current [promptSnapshot]; .send invoke
+    set rejectedLaunch [expr {$failedPrompt eq $first && [promptSnapshot] eq $current && $channel eq {} && $inFlightPrompt eq {}}]
+    set recoveryMode accept; .prompt delete 0 end; .prompt insert 0 "poslední\nč"; .prompt icursor 2
+    set last [promptSnapshot]; .send invoke; finish 1 $requestSerial $channel
+    set replaced [expr {$failedPrompt eq $last && [string match "Latest failed prompt saved*" [.draftFeedback cget -text]]}]
+    set counts [list $completed $failedRequests $rejected]
+    .draft.menu invoke [.draft.menu index "Restore last failed prompt"]
+    list $kept $local $rejectedLaunch $replaced [expr {[promptSnapshot] eq $last && $failedPrompt eq {}}] \
+        [expr {[list $completed $failedRequests $rejected] eq $counts}] $channel
+} -cleanup {recoveryFixtureCleanup} -result {1 1 1 1 1 1 {}}
+test agent-gui-116 {Queued stale callbacks cannot consume newer channel or snapshot even with reused name} -setup {
+    recoveryFixtureSetup
+} -body {
+    .prompt insert 0 prior; .send invoke
+    set oldSerial $requestSerial; set oldChannel $channel
+    finish 1 $oldSerial $oldChannel
+    set prior $failedPrompt
+    .prompt insert 0 new; set new [promptSnapshot]; .send invoke
+    set newer $channel; set currentSerial $requestSerial; set output "second output"
+    .prompt insert 0 current; set current [promptSnapshot]
+    set counts [list $completed $failedRequests $rejected]
+    receive $oldSerial $oldChannel
+    finish 1 $oldSerial $newer
+    receive $currentSerial "not-the-current-channel"
+    finish 0 $currentSerial "not-the-current-channel"
+    set intact [expr {$channel eq $newer && $output eq "second output" && $inFlightPrompt eq $new &&
+        $failedPrompt eq $prior && [promptSnapshot] eq $current && [list $completed $failedRequests $rejected] eq $counts}]
+    finish 1 $currentSerial $newer
+    list $intact [expr {$failedPrompt eq $new && [promptSnapshot] eq $current && $channel eq {} && $inFlightPrompt eq {}}]
+} -cleanup {recoveryFixtureCleanup} -result {1 1}
+test agent-gui-117 {Real local child exit failure triggers recovery through captured fileevent} -setup {
+    recoveryFixtureSetup
+} -body {
+    set recoveryMode child-failure
+    .prompt insert 0 "český
+požadavek"
+    .prompt icursor 4; .prompt selection range 2 6
+    set original [promptSnapshot]; .send invoke
+    .prompt insert 0 "already typing"; set current [promptSnapshot]
+    set deadline [expr {[clock milliseconds] + 5000}]
+    while {$channel ne {} && [clock milliseconds] < $deadline} {update; after 10}
+    list [expr {$channel eq {}}] [expr {$failedPrompt eq $original && [promptSnapshot] eq $current}] \
+        [expr {[string first UNIQUE_CHILD_PARTIAL [.log get 1.0 end-1c]] < 0}] [.status cget -text] \
+        [expr {$failedRequests == [lindex $recoveryCounts 1] + 1}]
+} -cleanup {recoveryFixtureCleanup} -result {1 1 1 {Request failed} 1}
 source [file join $root tests gui-test-finish.tcl]
 finishGuiTests
