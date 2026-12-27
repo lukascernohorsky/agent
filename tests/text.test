@@ -543,6 +543,88 @@ test transcript-snapshot-line {Retained snapshot line rebase, eviction and clear
         [catch {::agent::transcriptSnapshotLine 1 {1 0 0} {1 0 1}}] \
         [catch {::agent::transcriptSnapshotLine 100 $snapshot {1 10 99}}] $verdicts
 } -result {3 11 1 1 1 1 {1 1 1 1 1 1 1 1}}
+test terminal-draft-line-plan {Literal delimiters, escaping, blank lines, Unicode and exact limit} -body {
+    list [::agent::terminalDraftLinePlan 0 0 {}] [::agent::terminalDraftLinePlan 0 1 {}] \
+        [::agent::terminalDraftLinePlan 1 1 //draft-end] \
+        [::agent::terminalDraftLinePlan 1 1 ///draft-abort] \
+        [::agent::terminalDraftLinePlan 0 0 /quit] \
+        [::agent::terminalDraftLinePlan 1048573 1 č] \
+        [::agent::terminalDraftLinePlan 1048574 1 č] \
+        [::agent::terminalDraftLinePlan 0 0 "a\u0000b"]
+} -result {{ready 0 {}} {ready 1 {}} {ready 12 /draft-end} {ready 15 //draft-abort} {ready 5 /quit} {ready 1048576 č} {invalid 1048574 {}} {invalid 0 {}}}
+test terminal-draft-summary {Logical trailing blank line is real draft content} -body {
+    lmap text [list {} a "a\n" "a\n\n" $emoji] {::agent::terminalDraftSummary $text}
+} -result {{Lines: 0; UTF-8 bytes: 0} {Lines: 1; UTF-8 bytes: 1} {Lines: 2; UTF-8 bytes: 2} {Lines: 3; UTF-8 bytes: 3} {Lines: 1; UTF-8 bytes: 4}}
+test terminal-draft-send-encoding {A staged send cannot silently transcode non-UTF-8 data} -body {
+    list [::agent::terminalDraftSendable abc cp1252] \
+        [::agent::terminalDraftSendable "č$emoji" utf-8] \
+        [::agent::terminalDraftSendable é cp1252] \
+        [::agent::terminalDraftSendable {} utf-8] \
+        [::agent::terminalDraftSendable "a\u0000b" utf-8]
+} -result {1 1 0 0 0}
+test terminal-draft-capture {Actual multiline capture treats commands literally, sends only explicitly, preserves trailing blank} -body {
+    set text "/help\n/quit\n/draft-send\n/draft-end\n"
+    set input "/draft-begin\n/help\n/quit\n/draft-send\n//draft-end\n\n/draft-end\n/status\n/draft-info\n/draft-send\n/draft-info\n/status\n/quit\n"
+    lassign [terminal_run $input] status out
+    list $status [regexp -all {reply:} $out] \
+        [expr {[string first "reply:$text" $out] >= 0}] \
+        [expr {[string first {Session: 0 completed, 0 failed, 0 rejected; exit status so far: 0} $out] >= 0}] \
+        [expr {[string first "Draft staged: [::agent::utf8Bytes $text] UTF-8 bytes" $out] >= 0}] \
+        [expr {[string first {No staged draft} $out] >= 0}] \
+        [expr {[string first {Session: 1 completed, 0 failed, 0 rejected; exit status so far: 0} $out] >= 0}]
+} -result {0 1 1 1 1 1 1}
+test terminal-draft-exact-command {A draft equal to a local command is sent literally exactly once} -body {
+    lassign [terminal_run "/draft-begin\n/help\n/draft-end\n/draft-send\n/draft-send\n/status\n/quit\n"] status out
+    list $status [regexp -all {reply:} $out] [expr {[string first {reply:/help} $out] >= 0}] \
+        [expr {[string first {Local commands: /help, /status, /quit} $out] < 0}]
+} -result {0 1 1 1}
+test terminal-draft-capture-reject {Oversize capture drains without accidentally sending remaining lines; abort and EOF are local} -body {
+    lassign [terminal_run "/draft-begin\n[string repeat x 1048577]\nnot sent\n/draft-send\n/draft-end\n/draft-send\n/draft-begin\nother\n/draft-abort\nhi\n/status\n/quit\n"] status out
+    lassign [terminal_run "/draft-begin\nunsent\n"] eofStatus eofOut
+    list $status [regexp -all {reply:} $out] [expr {[string first {reply:hi} $out] >= 0}] \
+        [expr {[string first {Invalid or oversized draft capture} $out] >= 0}] \
+        [expr {[string first {Draft capture rejected; no draft staged} $out] >= 0}] \
+        [expr {[string first {Session: 1 completed, 0 failed, 0 rejected; exit status so far: 0} $out] >= 0}] \
+        $eofStatus [regexp -all {reply:} $eofOut] [expr {[string first {Unfinished draft capture discarded} $eofOut] >= 0}]
+} -result {0 1 1 1 1 1 0 0 1}
+test terminal-draft-retains-failed {Failed send retains draft; begin/load cannot silently overwrite it} -body {
+    lassign [terminal_run "/draft-begin\nfail\n/draft-end\n/draft-send\n/draft-show\n/draft-begin\n/draft-load not-read\n/draft-discard\n/draft-send\nhi\n/status\n/quit\n"] status out
+    list $status [regexp -all {reply:} $out] [expr {[string first {Staged draft retained} $out] >= 0}] \
+        [regexp -all {Draft already staged; send or discard it first} $out] \
+        [expr {[string first {Session: 1 completed, 1 failed, 0 rejected; exit status so far: 1} $out] >= 0}]
+} -result {1 1 1 2 1}
+test terminal-draft-files {Actual staged file load/save is exact, exclusive and independent of send} -constraints utf8locale -setup {
+    close [file tempfile sourcePath]; file delete -- $sourcePath
+    close [file tempfile copyPath]; file delete -- $copyPath
+    set content "Příliš $emoji\n/help\n"
+    ::agent::writeNewDraftFile $sourcePath $content
+} -body {
+    lassign [terminal_run "/draft-load $sourcePath\n/draft-info\n/draft-save $copyPath\n/draft-save $copyPath\n/draft-load $sourcePath\n/status\n/draft-send\n/status\n/quit\n"] status out
+    list $status [expr {[::agent::readDraftFile $copyPath] eq $content}] [regexp -all {reply:} $out] \
+        [expr {[string first "reply:$content" $out] >= 0}] \
+        [expr {[string first {Unable to save draft to a new file} $out] >= 0}] \
+        [expr {[string first {Session: 0 completed, 0 failed, 0 rejected; exit status so far: 0} $out] >= 0}] \
+        [expr {[string first {Session: 1 completed, 0 failed, 0 rejected; exit status so far: 0} $out] >= 0}]
+} -cleanup {file delete -- $sourcePath $copyPath} -result {0 1 1 1 1 1 1}
+test terminal-draft-file-wire {Actual subprocess receives exact external UTF-8 bytes including CRLF/BOM} -constraints utf8locale -setup {
+    close [file tempfile wirePath]; file delete -- $wirePath
+    set wireContent "\ufeffč$emoji\r\nsecond\r"
+    ::agent::writeNewDraftFile $wirePath $wireContent
+    set binaryMock [::tcltest::makeFile {
+        fconfigure stdin -translation binary -encoding binary
+        puts -nonewline "wire:[binary encode hex [read stdin]]"
+    } terminal-draft-binary-mock.tcl]
+} -body {
+    set terminal [file join $root ui terminal.tcl]
+    set out [exec -keepnewline -- [info nameofexecutable] $terminal [info nameofexecutable] $binaryMock unused unused << "/draft-load $wirePath\n/draft-send\n/quit\n"]
+    expr {[string first "wire:[binary encode hex [encoding convertto utf-8 $wireContent]]" $out] >= 0}
+} -cleanup {file delete -- $wirePath; ::tcltest::removeFile terminal-draft-binary-mock.tcl} -result 1
+test terminal-draft-malformed-commands {Recognized malformed local commands do not call the child} -body {
+    lassign [terminal_run "/draft-begin extra\n/draft-send extra\n/draft-load\n/draft-save\n/draft-end\n/draft-abort\n/status\n/quit\n"] status out
+    list $status [regexp -all {reply:} $out] [regexp -all {Usage: /draft-} $out] \
+        [regexp -all {No active draft capture} $out] \
+        [expr {[string first {Session: 0 completed, 0 failed, 0 rejected; exit status so far: 0} $out] >= 0}]
+} -result {0 0 4 2 1}
 ::tcltest::removeFile terminal-mock.tcl
 # Use tclsh deliberately: --help and malformed arguments need no Tk display.
 foreach {name launch} {gui wish terminal tclsh} {

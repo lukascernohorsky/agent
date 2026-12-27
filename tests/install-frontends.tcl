@@ -61,4 +61,23 @@ try {
     if {$fd ne ""} {close $fd}
     file delete -- $mock
 }
+# Installed terminal's staged multiline workflow must reach the native
+# request path only at explicit Send, and clear the draft after success.
+set fd [file tempfile mock]
+try {
+    puts $fd {puts -nonewline "reply:[read stdin]"}
+    close $fd
+    set fd ""
+    set output [exec -- [info nameofexecutable] $terminal [info nameofexecutable] $mock unused unused << "/draft-begin\none\n/help\n/draft-end\n/status\n/draft-send\n/draft-show\n/status\n/quit\n"]
+    if {[regexp -all -- {reply:} $output] != 1 ||
+        [string first "reply:one\n/help" $output] < 0 ||
+        [string first {No staged draft} $output] < 0 ||
+        [string first {Session: 0 completed, 0 failed, 0 rejected; exit status so far: 0} $output] < 0 ||
+        [string first {Session: 1 completed, 0 failed, 0 rejected; exit status so far: 0} $output] < 0} {
+        error "Installed terminal multiline draft differs"
+    }
+} finally {
+    if {$fd ne ""} {close $fd}
+    file delete -- $mock
+}
 puts "PASS: installed frontend files, headless help, invalid argv and local terminal commands"

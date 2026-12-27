@@ -210,3 +210,33 @@ UTF-8 a nikdy nepřepíše existující soubor. Zrušení výběru nic nemění.
 Žádná akce sama neaplikuje koncept, nenačítá ani neukládá soubory
 automaticky a neodesílá požadavek; vložený obsah zůstane do samostatného
 Apply dočasný.
+
+### Víceřádkový koncept v terminálu
+
+Tcl terminál podporuje lokální koncept uchovaný pouze po dobu relace.
+Příkaz `/draft-begin` zahájí zadávání doslovných řádků a `/draft-end`
+uloží dočasný koncept bez odeslání. Řádky se spojují LF; koncový prázdný
+řádek zachová koncové LF. Pouze `/draft-end` a `/draft-abort` ukončují
+zadávání. Ostatní příkazy, například `/help` či `/quit`, jsou v této
+fázi doslovným obsahem. Před ukončovací příkaz přidejte další lomítko,
+pokud jej chcete vložit jako text, například `//draft-end`.
+Abort nebo EOF rozpracovaný vstup zahodí. Neplatný nebo nadměrný vstup
+se nepovažuje za běžné dotazy: terminál jej pouze dočte do výslovného
+ukončení zadávání.
+
+`/draft-show` zobrazí bezpečně upravený lokální text, `/draft-info`
+počet logických řádků a bajtů UTF-8, `/draft-discard` koncept odstraní.
+Pouze `/draft-send` jej odešle jako samostatný požadavek, i kdyby celý
+text odpovídal lokálnímu příkazu. Úspěšné odeslání koncept vymaže,
+neúspěšné jej ponechá pro výslovný nový pokus. Běžné dotazy jsou na
+konceptu nezávislé. Platí dosavadní limit 1 MiB UTF-8, nulový znak se
+odmítne a odeslání se zastaví, pokud by kódování terminálu změnilo
+bajty (používejte prostředí UTF-8). Lokální příkazy nemění statistiky
+požadavků. Nové zadávání nebo načtení existující koncept nepřepíše.
+
+`/draft-load PATH` načte vybraný běžný platný soubor UTF-8 bez nulových
+znaků, zachová BOM a konce řádků a nic neodešle. `/draft-save PATH`
+vytvoří pouze nový soubor UTF-8, odmítne existující cíl a koncept
+nevymaže. Cesty s mezerami se berou doslovně za oddělovačem příkazu.
+Jde o výslovné lokální souborové operace, ne automatické ukládání;
+neodeslaný koncept při ukončení relace zanikne.

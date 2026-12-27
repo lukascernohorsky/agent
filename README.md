@@ -697,3 +697,33 @@ local buffer before the chooser, writes a new UTF-8 file only, and never
 overwrites an existing file. Cancellation does nothing. Neither action
 automatically opens or saves anything, applies the current/parked draft,
 or sends a request. Imported text is still temporary until separate Apply.
+
+### Terminal multiline draft
+
+The Tcl terminal also supports a session-only staged prompt. Enter
+`/draft-begin`, type literal lines, then `/draft-end` to stage the
+buffer without sending it. Lines are joined with LF; an ending blank line
+preserves a trailing LF. Only `/draft-end` and `/draft-abort` are capture
+delimiters, so commands such as `/help` or `/quit` are literal input inside
+the capture. Prefix either delimiter with another slash to include it
+literally (for example `//draft-end`). Abort or EOF discards an unfinished
+capture. Invalid or oversized captures are drained through an explicit
+delimiter and never interpreted as ordinary requests.
+
+Use `/draft-show` to see the sanitized local text, `/draft-info` to see
+logical lines and UTF-8 bytes, and `/draft-discard` to remove it. Only
+`/draft-send` sends the staged prompt as an ordinary independent request,
+even when the entire prompt happens to match a local command. Successful
+Send clears the staged text; a failed request retains it for explicit retry.
+Ordinary prompts remain independent of staged text. The existing 1 MiB
+UTF-8 budget applies, NUL is rejected, and a staged send refuses a terminal
+encoding that would transcode the requested bytes (use a UTF-8 locale);
+local staging commands do not change request counters. A new capture or
+load cannot overwrite an existing staged prompt.
+
+`/draft-load PATH` stages a selected regular NUL-free UTF-8 text file
+without sending, preserving BOM and line endings exactly. `/draft-save PATH`
+writes a new UTF-8 file only; it refuses an existing path and does not
+clear the draft. Paths containing spaces are taken literally after the
+command separator. These are explicit local file operations, not automatic
+persistence: unsent draft text is discarded on exit.

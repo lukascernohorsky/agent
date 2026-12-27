@@ -116,6 +116,35 @@ proc ::agent::writeNewDraftFile {path text} {
         puts -nonewline $fd $bytes
     } finally {close $fd}
 }
+# A terminal capture is literal except the two explicit delimiters.
+# Prefix either delimiter with an extra slash to include it as text.
+# Count external bytes incrementally, avoiding repeated whole-draft scans.
+proc ::agent::terminalDraftLinePlan {bytes lines line} {
+    if {[regexp {^//+draft-(end|abort)$} $line]} {
+        set line [string range $line 1 end]
+    }
+    if {[string first "\u0000" $line] >= 0 ||
+        [string length $line] > [::agent::promptByteLimit]} {
+        return [list invalid $bytes {}]
+    }
+    set next [expr {$bytes + ($lines > 0) + [::agent::utf8Bytes $line]}]
+    if {$next > [::agent::promptByteLimit]} {return [list invalid $bytes {}]}
+    return [list ready $next $line]
+}
+proc ::agent::terminalDraftSummary {text} {
+    set lines [expr {$text eq "" ? 0 : 1 + [regexp -all {\n} $text]}]
+    return "Lines: $lines; UTF-8 bytes: [::agent::utf8Bytes $text]"
+}
+# Tcl's exec here-string uses the system encoding. Refuse a staged
+# explicit send rather than silently transcode non-UTF-8 terminal bytes.
+proc ::agent::terminalDraftSendable {text {systemEncoding {}}} {
+    if {$systemEncoding eq ""} {set systemEncoding [encoding system]}
+    if {[catch {::agent::draftFileBytes $text} bytes] ||
+        [catch {encoding convertto $systemEncoding $text} native]} {
+        return 0
+    }
+    return [expr {$text ne "" && $bytes eq $native}]
+}
 # This is local input size, not a model's token estimate. The parked
 # draft is independent and does not consume the current prompt's limit.
 proc ::agent::composerByteBudget {current parked} {

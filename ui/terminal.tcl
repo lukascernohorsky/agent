@@ -37,15 +37,63 @@ set discarded 0
 set transcriptPageAnchor 0
 set transcriptBookmarks {}
 set bookmarkBase 0
+set draft {}
+set draftCapture idle
+set draftBytes 0
+set draftLines 0
 while {1} {
-    puts -nonewline "> "
+    if {$draftCapture eq "idle"} {
+        puts -nonewline "> "
+    } else {
+        puts -nonewline "draft> "
+    }
     flush stdout
-    if {[gets stdin prompt] < 0 || $prompt eq "/quit"} break
+    if {[gets stdin prompt] < 0} {
+        if {$draftCapture ne "idle"} {puts "Unfinished draft capture discarded"} elseif {$draft ne ""} {puts "Unsent draft discarded"}
+        break
+    }
+    if {$draftCapture ne "idle"} {
+        # Even after a rejected line, consume capture input until an
+        # explicit delimiter; never reinterpret remaining lines as sends.
+        if {$prompt eq "/draft-abort"} {
+            set draft {}
+            set draftCapture idle
+            puts "Draft capture discarded"
+        } elseif {$prompt eq "/draft-end"} {
+            if {$draftCapture eq "invalid"} {
+                puts "Draft capture rejected; no draft staged"
+            } elseif {$draft eq ""} {
+                puts "No draft staged"
+            } else {
+                puts "Draft staged: $draftBytes UTF-8 bytes"
+            }
+            set draftCapture idle
+        } elseif {$draftCapture eq "collecting"} {
+            lassign [::agent::terminalDraftLinePlan $draftBytes $draftLines $prompt] state next content
+            if {$state ne "ready"} {
+                set draft {}
+                set draftCapture invalid
+                puts "Invalid or oversized draft capture; use /draft-end or /draft-abort"
+            } else {
+                if {$draftLines > 0} {append draft "\n"}
+                append draft $content
+                incr draftLines
+                set draftBytes $next
+            }
+        }
+        continue
+    }
+    if {$prompt eq "/quit"} {
+        if {$draft ne ""} {puts "Unsent draft discarded"}
+        break
+    }
     if {$prompt eq ""} continue
     if {$prompt eq "/help"} {
         puts "Local commands: /help, /status, /quit, /transcript, /transcript-info, /transcript-clear, /transcript-find LITERAL, /transcript-find-context LITERAL, /transcript-save PATH"
         puts "Read a numbered transcript page (up to 40 lines): /transcript-page ?LINE?, /transcript-prev, /transcript-next, /transcript-tail"
         puts "Transcript bookmarks: /transcript-bookmark ?LINE?, /transcript-bookmarks, /transcript-bookmark-go ID, /transcript-unbookmark ID, /transcript-bookmarks-clear"
+        puts "Local multiline draft: /draft-begin, /draft-end, /draft-abort, /draft-show, /draft-info, /draft-send, /draft-discard"
+        puts "Draft files: /draft-load PATH, /draft-save PATH (new file only). Draft commands never send except /draft-send."
         puts "Each ordinary prompt starts an independent request; this frontend does not keep conversation history."
         puts "The local transcript retains only successful displayed exchanges for this session; it is never sent with a request."
         continue
@@ -196,6 +244,78 @@ while {1} {
         }
         continue
     }
+    # Resolve local draft commands only after the existing commands. A
+    # staged draft may itself be "/help" or another command-looking text:
+    # send it as ordinary request data, without interpreting it again.
+    set sendStaged 0
+    if {[regexp {^/draft-(begin|end|abort|show|info|send|discard|load|save)([ \t]|$)} $prompt -> action separator]} {
+        set arg [string range $prompt [string length "/draft-$action$separator"] end]
+        if {$action in {load save}} {
+            if {$arg eq ""} {puts "Usage: /draft-$action PATH"; continue}
+        } elseif {$separator ne ""} {
+            puts "Usage: /draft-$action"
+            continue
+        }
+        switch -- $action {
+            begin {
+                if {$draft ne ""} {
+                    puts "Draft already staged; send or discard it first"
+                } else {
+                    set draftCapture collecting
+                    set draftBytes 0
+                    set draftLines 0
+                    puts "Enter literal lines; /draft-end stages, /draft-abort discards. Escape either delimiter with an extra slash."
+                }
+            }
+            end - abort {
+                puts "No active draft capture"
+            }
+            show {
+                if {$draft eq ""} {puts "No staged draft"} else {puts -nonewline [::agent::withFinalNewline [safeText $draft]]}
+            }
+            info {
+                if {$draft eq ""} {puts "No staged draft"} else {puts [::agent::terminalDraftSummary $draft]}
+            }
+            discard {
+                set draft {}
+                puts "Staged draft discarded"
+            }
+            load {
+                if {$draft ne ""} {
+                    puts "Draft already staged; send or discard it first"
+                } elseif {[catch {::agent::readDraftFile $arg} loaded]} {
+                    puts "Unable to load valid UTF-8 draft within byte limit"
+                } elseif {$loaded eq ""} {
+                    puts "Draft file is empty"
+                } else {
+                    set draft $loaded
+                    puts "Draft staged: [::agent::utf8Bytes $draft] UTF-8 bytes"
+                }
+            }
+            save {
+                if {$draft eq ""} {
+                    puts "No staged draft"
+                } elseif {[catch {::agent::writeNewDraftFile $arg $draft}]} {
+                    puts "Unable to save draft to a new file"
+                } else {
+                    puts "Draft copy saved"
+                }
+            }
+            send {
+                if {$draft eq ""} {
+                    puts "No staged draft"
+                } elseif {![::agent::terminalDraftSendable $draft]} {
+                    puts "Staged draft requires valid UTF-8 terminal encoding; draft retained"
+                    incr rejected
+                    set status 2
+                } else {
+                    set sendStaged 1
+                    set prompt $draft
+                }
+            }
+        }
+        if {!$sendStaged} continue
+    }
     if {[::agent::utf8Bytes $prompt] > [::agent::promptByteLimit] || [string first "\u0000" $prompt] >= 0} {
         puts stderr "Invalid or oversized prompt"
         incr rejected
@@ -205,9 +325,11 @@ while {1} {
     if {[catch {exec -keepnewline -- $exe $provider $url $model << $prompt} reply]} {
         incr failed
         puts stderr "Request failed"
+        if {$sendStaged} {puts "Staged draft retained"}
         if {$status == 0} {set status 1}
     } else {
         incr completed
+        if {$sendStaged} {set draft {}}
         set displayReply [::agent::withFinalNewline [safeText $reply]]
         puts -nonewline $displayReply
         append transcript "You: [safeText $prompt]\nAgent: $displayReply"
