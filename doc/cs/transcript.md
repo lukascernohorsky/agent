@@ -268,3 +268,23 @@ stavu chatových požadavků. `/clear` vymaže pozorování i měření tokenů;
 poskytovatel, model a adresa se za běhu procesu nemění. Tcl GUI a
 terminál spouštějí nezávislé jednorázové chaty, proto tento trvalý
 kontextový příkaz náleží pouze nativnímu interaktivnímu CLI.
+
+## Nativní ověření FreeBSD
+
+Workflow Native make doplňuje samostatný virtuální stroj FreeBSD 15.2.
+Před testy se ověřuje verze běžícího jádra i uživatelského prostředí;
+starší verze, STABLE a CURRENT nejsou přípustné. Ověření používá nativní
+systémový make, kompletní nativní testy a instalaci přesně připnuté knihovny
+libai, běžné lokální testovací přípravky i skutečné Tk testy s povinným
+funkčním Xvfb. Testy modelu verze FreeBSD pod Linuxem ani samotný BSD make
+pod Linuxem nejsou nativním
+důkazem. Výsledek dokládá až úspěšný běh této úlohy.
+
+Kandidát PR #102 s knihovnou libai #91 prošel na Ubuntu oběma úlohami
+Native Make #150 (88/88 textových a 112/112 skutečných Tk testů v každé)
+i C17 #256. Jde o výsledek tehdejší přesné revize, nikoliv o důkaz
+novějšího připnutí knihovny nebo nativního FreeBSD.
+Konsolidovaný kandidát používá libai #92, commit
+`92c43127ccdfa6c4a468e34a1fc37524a8cba4fa72bf3defdb2f131da0e073fe`,
+strom `5ca6dcdb19a4aef2348945982fa52812befe7b8aa3edafa7d69df97967451cd1`.
+Obě linuxové nativní úlohy i úloha FreeBSD ověřují toto připnutí.

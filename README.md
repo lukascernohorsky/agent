@@ -175,10 +175,24 @@ The portable CI script and supported direct Make/Tcl test entry points
 check and record the running kernel
 (`freebsd-version -r`) and userland (`freebsd-version -u`) before any tests on
 a FreeBSD host. Both must meet the release baseline; older, STABLE,
-CURRENT and prerelease builds are rejected, with no older-release fallback. Agent's current hosted
-workflows run on Ubuntu only (including the BSD make matrix job); that
-job tests build-tool portability, not a FreeBSD guest. Native FreeBSD
-qualification remains to be run on an eligible host.
+CURRENT and prerelease builds are rejected, with no older-release fallback.
+The Ubuntu BSD make matrix job tests build-tool portability, not a
+FreeBSD guest. The Native make workflow additionally defines a dedicated
+FreeBSD 15.2 VM job with full libai native tests and staged installation
+followed by Agent qualification, using native system make, strict compiler
+warnings, required Xvfb/Tk tests and ordinary loopback fixtures. Native
+qualification requires a successful run of that job;
+the Linux release-model checks alone are not evidence of it.
+
+The consolidated Agent source at PR #102 passed Native Make #150 and
+C17 #256 on Ubuntu (88/88 text and 112/112 real Tk cases in each native
+lane). This is historical evidence for that exact libai #91 pin, not a
+result for a newer pin or native FreeBSD. Earlier pending notes below
+refer to their respective development checkpoints. The consolidated candidate
+pins libai #92 at commit
+`92c43127ccdfa6c4a468e34a1fc37524a8cba4fa72bf3defdb2f131da0e073fe`
+and tree `5ca6dcdb19a4aef2348945982fa52812befe7b8aa3edafa7d69df97967451cd1`;
+both Linux native jobs and the FreeBSD job verify that pin.
 
 The [portable CI script](ci/run.tcl) is also runnable locally.
 For an already staged libai installation and its fixture:
