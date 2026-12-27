@@ -630,6 +630,14 @@ test agent-draft-find-boundary {Literal local search allows byte boundary and re
         [::agent::draftFindState a [string repeat é 524288]] \
         [::agent::draftFindState a [string repeat é 524289]]
 } -result {empty ready ready query ready draft}
+test agent-draft-line-target {Decimal logical lines: no octal, signs, expressions, whitespace or out-of-range values} -body {
+    set result {}
+    foreach spelling {1 0010 0000002 0 000 -1 +1 0x10 1e2 {1+2} { 1} {1 } 100 00000001 1.0 {1;puts nope}} {
+        lappend result [::agent::draftLineTarget $spelling 20]
+    }
+    lappend result [::agent::draftLineTarget "1\n" 20]
+    lappend result [::agent::draftLineTarget 1048577 1048577] [::agent::draftLineTarget 1048578 1048577]
+} -result {1.0 10.0 2.0 {} {} {} {} {} {} {} {} {} {} {} {} {} {} 1048577.0 {}}
 set failed $::tcltest::numTests(Failed)
 ::tcltest::cleanupTests
 exit [expr {$failed != 0}]

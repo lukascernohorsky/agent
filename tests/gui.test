@@ -2186,5 +2186,48 @@ test agent-gui-98 {Search budget blocks oversized input and query without changi
     list $query $queryStatus [findDraftEditor] [.draftEditor.find.status cget -text] [.prompt get] $channel
 } -cleanup {closeDraftEditor; .prompt delete 0 end} -result {0 {Query too large} 0 {Draft too large} old {}}
 
+test agent-gui-99 {Go to logical line uses native shortcut and Return, trailing blank line is real} -setup {
+    closeDraftEditor; .prompt delete 0 end; .prompt insert 0 old; openDraftEditor
+    .draftEditor.body delete 1.0 end
+    .draftEditor.body insert 1.0 "wide [string repeat x 160]\nč\n"
+    update; .draftEditor.body mark set insert 1.2
+    focus -force .draftEditor.body; update
+    set original [.draftEditor.body get 1.0 end-1c]
+} -body {
+    event generate .draftEditor.body <Control-g>; update
+    set focused [expr {[focus] eq ".draftEditor.line.number"}]
+    set shown [.draftEditor.line.number get]
+    .draftEditor.line.number delete 0 end; .draftEditor.line.number insert 0 0003
+    event generate .draftEditor.line.number <Return>; update
+    list $focused $shown [.draftEditor.body index insert] [.draftEditor.line.position cget -text] \
+        [expr {[focus] eq ".draftEditor.body"}] [expr {[.draftEditor.body get 1.0 end-1c] eq $original}] [.prompt get] $channel
+} -cleanup {closeDraftEditor; .prompt delete 0 end} -result {1 1 3.0 {Line 3 of 3} 1 1 old {}}
+test agent-gui-100 {Invalid line preserves cursor and selection, valid button navigation moves only local caret} -setup {
+    closeDraftEditor; .prompt delete 0 end; .prompt insert 0 old; openDraftEditor
+    .draftEditor.body delete 1.0 end; .draftEditor.body insert 1.0 "a\nb\nc"
+    .draftEditor.body mark set insert 2.1
+    .draftEditor.body tag add sel 2.0 2.1
+    update
+} -body {
+    .draftEditor.line.number insert 0 4; .draftEditor.line.go invoke
+    set invalid [list [.draftEditor.body index insert] [.draftEditor.body tag ranges sel] [.draftEditor.line.feedback cget -text]]
+    .draftEditor.line.number delete 0 end; .draftEditor.line.number insert 0 1
+    .draftEditor.line.go invoke
+    list $invalid [.draftEditor.body index insert] [.draftEditor.body tag ranges sel] [.draftEditor.line.feedback cget -text] [.prompt get]
+} -cleanup {closeDraftEditor; .prompt delete 0 end} -result {{2.1 {2.0 2.1} {Enter a line from 1 to 3}} 1.0 {} {} old}
+test agent-gui-101 {Native Down key and edits update logical position; reopen resets} -setup {
+    closeDraftEditor; .prompt delete 0 end; .prompt insert 0 old; openDraftEditor
+    .draftEditor.body delete 1.0 end; .draftEditor.body insert 1.0 "a\nb"
+    .draftEditor.body mark set insert 1.0
+    update; focus -force .draftEditor.body; update
+} -body {
+    event generate .draftEditor.body <KeyPress-Down>; event generate .draftEditor.body <KeyRelease-Down>; update
+    set moved [.draftEditor.line.position cget -text]
+    .draftEditor.body insert end "\nc"; update
+    set edited [.draftEditor.line.position cget -text]
+    closeDraftEditor; openDraftEditor; update
+    list $moved $edited [.draftEditor.line.position cget -text] [.draftEditor.line.number get] [.prompt get]
+} -cleanup {closeDraftEditor; .prompt delete 0 end} -result {{Line 2 of 2} {Line 2 of 3} {Line 1 of 1} {} old}
+
 source [file join $root tests gui-test-finish.tcl]
 finishGuiTests

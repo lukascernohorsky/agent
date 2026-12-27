@@ -161,3 +161,10 @@ nebo tlačítka Previous/Next přecházejí mezi nálezy cyklicky. Zvýrazní se
 jen aktuální nález, bez změny kurzoru či textu. Změna dotazu nebo textu
 zvýraznění zruší. Platí limit 4 KiB pro dotaz a 1 MiB pro koncept
 v UTF-8. Hledání neodesílá žádná data.
+
+V rozšířeném editoru lze použít Go to line (Ctrl+G, na macOS Command+G)
+pro přechod na začátek logického řádku nezávisle na zalamování. Ukazatel
+pozice sleduje skutečný kurzor a počet řádků. Přijímá desetinná čísla
+včetně úvodních nul; neplatná čísla či čísla mimo rozsah odmítne bez
+změny kurzoru a výběru. Koncový nový řádek tvoří skutečný prázdný
+řádek, interní koncový znak Tk se nepočítá. Navigace nic neodesílá.

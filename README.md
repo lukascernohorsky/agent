@@ -648,3 +648,11 @@ Use Ctrl+F (Command+F on macOS), Enter/Shift+Enter or Previous/Next
 current match without moving the insertion point or modifying the draft.
 Editing text or the query clears the highlight. Searches are bounded to a
 4 KiB UTF-8 query and the existing 1 MiB draft limit; they never send data.
+
+Use Go to line (Ctrl+G, or Command+G on macOS) in the expanded editor
+to jump to the beginning of a logical line, independent of wrapping.
+The position indicator follows the native caret and actual line count.
+The line entry accepts decimal numbers, including leading zeroes, and
+rejects invalid or out-of-range input without moving the caret or
+selection. A trailing newline creates a real blank line, not an extra
+Tk sentinel line. Navigation stays local until Apply; it never sends text.

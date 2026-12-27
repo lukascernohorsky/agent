@@ -815,6 +815,7 @@ proc draftEditorModified {} {
         .draftEditor.body edit modified 0
         updateDraftEditorBudget
         resetDraftEditorFind
+        updateDraftEditorLine
     }
 }
 proc resetDraftEditorFind {args} {
@@ -850,6 +851,38 @@ proc findDraftEditor {{direction next}} {
     }
     .draftEditor.find.status configure -text "Not found"
     return 0
+}
+# Use widget logical indices, independent of wrapping and Tcl's
+# supplementary Unicode character representation. Never include Tk's
+# implicit final newline as an extra logical line.
+proc updateDraftEditorLine {} {
+    if {![winfo exists .draftEditor.body] || ![winfo exists .draftEditor.line.position]} {return}
+    set current [lindex [split [.draftEditor.body index insert] .] 0]
+    set total [lindex [split [.draftEditor.body index end-1c] .] 0]
+    .draftEditor.line.position configure -text "Line $current of $total"
+}
+proc focusDraftEditorLine {} {
+    set entry .draftEditor.line.number
+    $entry delete 0 end
+    $entry insert 0 [lindex [split [.draftEditor.body index insert] .] 0]
+    focus $entry
+    $entry selection range 0 end
+}
+proc goDraftEditorLine {} {
+    set body .draftEditor.body
+    set total [lindex [split [$body index end-1c] .] 0]
+    set target [::agent::draftLineTarget [.draftEditor.line.number get] $total]
+    if {$target eq ""} {
+        .draftEditor.line.feedback configure -text "Enter a line from 1 to $total"
+        return 0
+    }
+    $body tag remove sel 1.0 end
+    $body mark set insert $target
+    $body see $target
+    .draftEditor.line.feedback configure -text ""
+    updateDraftEditorLine
+    focus $body
+    return 1
 }
 proc applyDraftEditor {} {
     if {![winfo exists .draftEditor.body]} {return 0}
@@ -902,6 +935,13 @@ proc openDraftEditor {} {
     ttk::label .draftEditor.find.status -text ""
     grid .draftEditor.find.label .draftEditor.find.query .draftEditor.find.previous .draftEditor.find.next .draftEditor.find.status -sticky ew
     grid columnconfigure .draftEditor.find 1 -weight 1
+    ttk::frame .draftEditor.line
+    ttk::label .draftEditor.line.label -text "Go to line"
+    ttk::entry .draftEditor.line.number -width 9
+    ttk::button .draftEditor.line.go -text Go -command goDraftEditorLine
+    ttk::label .draftEditor.line.position -text ""
+    ttk::label .draftEditor.line.feedback -text ""
+    grid .draftEditor.line.label .draftEditor.line.number .draftEditor.line.go .draftEditor.line.position .draftEditor.line.feedback -sticky w
     ttk::label .draftEditor.budget -text ""
     ttk::label .draftEditor.status -text "" -wraplength 360
     ttk::button .draftEditor.apply -text Apply -command applyDraftEditor
@@ -912,14 +952,26 @@ proc openDraftEditor {} {
     grid .draftEditor.body -row 0 -column 0 -columnspan 2 -sticky nsew
     grid .draftEditor.scroll -row 0 -column 2 -sticky ns
     grid .draftEditor.find -row 1 -column 0 -columnspan 3 -sticky ew
-    grid .draftEditor.budget -row 2 -column 0 -columnspan 3 -sticky w
-    grid .draftEditor.status -row 3 -column 0 -columnspan 3 -sticky ew
-    grid .draftEditor.apply -row 4 -column 0 -sticky ew
-    grid .draftEditor.cancel -row 4 -column 1 -sticky ew
+    grid .draftEditor.line -row 2 -column 0 -columnspan 3 -sticky ew
+    grid .draftEditor.budget -row 3 -column 0 -columnspan 3 -sticky w
+    grid .draftEditor.status -row 4 -column 0 -columnspan 3 -sticky ew
+    grid .draftEditor.apply -row 5 -column 0 -sticky ew
+    grid .draftEditor.cancel -row 5 -column 1 -sticky ew
     grid rowconfigure .draftEditor 0 -weight 1
     grid columnconfigure .draftEditor 0 -weight 1
     grid columnconfigure .draftEditor 1 -weight 1
     bind .draftEditor.body <<Modified>> {draftEditorModified}
+    # Native class bindings move the insertion mark after widget bindings.
+    # An idle update sees the actual post-event logical index.
+    bind .draftEditor.body <KeyRelease> {after idle updateDraftEditorLine}
+    bind .draftEditor.body <ButtonRelease-1> {after idle updateDraftEditorLine}
+    bind .draftEditor.line.number <Return> {goDraftEditorLine; break}
+    bind .draftEditor.body <Control-g> {focusDraftEditorLine; break}
+    bind .draftEditor.find.query <Control-g> {focusDraftEditorLine; break}
+    if {[tk windowingsystem] eq "aqua"} {
+        bind .draftEditor.body <Command-g> {focusDraftEditorLine; break}
+        bind .draftEditor.find.query <Command-g> {focusDraftEditorLine; break}
+    }
     bind .draftEditor.find.query <Return> {findDraftEditor; break}
     bind .draftEditor.find.query <Shift-Return> {findDraftEditor previous; break}
     foreach widget {.draftEditor.body .draftEditor.find.query} {
@@ -933,6 +985,7 @@ proc openDraftEditor {} {
     bind .draftEditor <Escape> {closeDraftEditor; break}
     bind .draftEditor <Destroy> {if {"%W" eq ".draftEditor"} {set ::draftEditorRevision {}}}
     updateDraftEditorBudget
+    updateDraftEditorLine
     after idle focusDraftEditor
     return 1
 }

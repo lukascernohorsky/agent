@@ -15,6 +15,15 @@ proc ::agent::draftFindState {query draft} {
     if {[::agent::utf8Bytes $draft] > [::agent::promptByteLimit]} {return draft}
     return ready
 }
+# Tk logical lines are one-based; accept decimal spellings (including
+# leading zeroes) without interpreting them as Tcl numeric literals.
+# The editor's byte budget implies at most 1,048,577 logical lines.
+proc ::agent::draftLineTarget {spelling total} {
+    if {[string length $spelling] > 7 || ![regexp {^[0-9]+$} $spelling]} {return {}}
+    set line [string trimleft $spelling 0]
+    if {$line eq "" || $line > $total} {return {}}
+    return "$line.0"
+}
 proc ::agent::draftEditPlan {captured current text currentSnapshot} {
     if {$captured != $current} {return [list stale {}]}
     if {[::agent::utf8Bytes $text] > [::agent::promptByteLimit]} {return [list over {}]}
