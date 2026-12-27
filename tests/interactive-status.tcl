@@ -5,7 +5,7 @@ source [file join [file dirname [file dirname [file normalize [info script]]]] c
 # is never called. Verify the distinct interactive input error status.
 if {$argc != 1} {error "usage: interactive-status.tcl PATH_TO_AGENT"}
 set exe [file normalize [lindex $argv 0]]
-foreach key {AGENT_OLLAMA_NUM_CTX AGENT_OLLAMA_NUM_PREDICT AGENT_CONTEXT_TOKENS AGENT_CONTEXT_RESERVE AGENT_LLAMA_MAX_TOKENS} {
+foreach key {AGENT_OLLAMA_NUM_CTX AGENT_OLLAMA_NUM_PREDICT AGENT_CONTEXT_TOKENS AGENT_CONTEXT_RESERVE AGENT_LLAMA_MAX_TOKENS AGENT_MODELS_URL} {
     unset -nocomplain ::env($key)
 }
 set fullLine [string repeat x 1048576]

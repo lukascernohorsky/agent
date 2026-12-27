@@ -124,15 +124,45 @@ Unloaded/unreported observations show unknown and invalidate prior token
 usage; a changed positive window also invalidates it. Repeated observation
 of the same positive window preserves usage. Failed refreshes preserve the
 previous observation and do not change chat exit status or history.
-`/clear` resets the observation and usage; provider/model/endpoint are
-fixed for the life of this CLI process, so a new session inherits nothing.
+`/clear` resets the observation and usage. Provider and endpoints are fixed
+for the life of this CLI process; changing the selected model also resets
+its observation and usage, so a new model inherits neither.
 The optional Tcl GUI/terminal frontends launch independent one-shot chats,
 so this persistent context command belongs only to the native interactive
 CLI.
 
-This candidate uses libai #91 exact checkout
+The original runtime-observation candidate #102 used libai #91 exact checkout
 `2fe8a528c0f88ff08cce37ff86ea54d1d388597c4464b5c8be61a0598ce65e66`
 (tree `7784bcc371a9ca60236e4080c0a4da257db162ca7b1030a0d80285e15220ae0b`).
+
+### Explicit model catalog and selection
+
+Provide the full listing endpoint for the selected provider, for example:
+
+    AGENT_MODELS_URL=http://127.0.0.1:11434/api/tags ./build/agent ollama http://127.0.0.1:11434/api/chat mistral3:latest --interactive
+
+For llama-server, use its explicitly configured full `/v1/models` URL
+instead. `/models-refresh` makes one synchronous listing request (10-second
+bound); there is no startup request, automatic discovery, polling, endpoint
+inference, retry, model loading or provider switching. `/models` displays
+only the last successful observation. A failed refresh retains the old
+catalog; a successful empty result replaces it with an empty catalog.
+Order and duplicates are preserved; an asterisk marks every exact match
+of the selected model. The display escapes non-printing, non-ASCII and
+backslash bytes as `\xNN` without changing the model identifier.
+
+Use `/model N` to select the numbered entry explicitly, without contacting
+the server. A different model requires empty, complete local chat history;
+use `/clear` first if needed. No history is discarded implicitly, and
+selecting the already active model is a no-op. The selected ID stays
+independent of subsequent catalog refreshes (including removal or reorder),
+and context observation and token measurements are cleared on actual model
+change. Requested generation options remain configured; they are not
+verified model capabilities. The catalog is bounded to 256 entries,
+64 KiB of identifier storage and 1024 bytes per identifier; malformed or
+oversized lists are never partially published. These commands apply only
+to the persistent native interactive CLI, not one-shot/Tcl frontends.
+
 
 For llama.cpp/OpenAI-compatible generation use `AGENT_LLAMA_MAX_TOKENS=4096`
 with a supporting libai build. It requests an output cap, not a context

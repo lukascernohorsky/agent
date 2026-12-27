@@ -45,6 +45,7 @@ integration:
 	$(TCLSH) tests/interactive-status.tcl ./build/agent
 	$(TCLSH) "$(LIBAI_FIXTURE)" $(TCLSH) tests/loopback.tcl ./build/agent
 	$(TCLSH) "$(LIBAI_FIXTURE)" $(TCLSH) tests/runtime-context-loopback.tcl ./build/agent
+	$(TCLSH) "$(LIBAI_FIXTURE)" $(TCLSH) tests/model-catalog-loopback.tcl ./build/agent
 	$(TCLSH) tests/generation-options.tcl ./build/agent "$(LIBAI_FIXTURE)"
 .PHONY: integration
 
@@ -74,3 +75,14 @@ check-runtime-context:
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -I"$(LIBAI_INCLUDE)" -DAGENT_ENABLE_TOKEN_USAGE -Dlibai_ollama_runtime_query=agent_test_runtime_query -Dide_provider_execute=agent_test_provider_execute src/agent.c src/main.c tests/runtime_context_mock.c $(LIBAI_ARCHIVE) $(LDFLAGS) `$(PKG_CONFIG) --libs libcurl` -o build/runtime-context-on
 	$(TCLSH) tests/runtime-context-mock.tcl ./build/runtime-context-on on
 .PHONY: check-runtime-context
+
+# Exercise the exact production model catalog dispatcher with deterministic
+# no-network fixtures, including failed refresh and explicit model changes.
+check-model-catalog:
+	$(TCLSH) ci/check-native-host.tcl
+	mkdir -p build
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -I"$(LIBAI_INCLUDE)" -Dide_provider_execute=agent_catalog_provider_execute -Dlibai_ollama_runtime_query=agent_catalog_runtime_query src/agent.c src/main.c tests/model_catalog_mock.c $(LIBAI_ARCHIVE) $(LDFLAGS) `$(PKG_CONFIG) --libs libcurl` -o build/model-catalog-off
+	$(TCLSH) tests/model-catalog-mock.tcl ./build/model-catalog-off off
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -I"$(LIBAI_INCLUDE)" -DAGENT_ENABLE_TOKEN_USAGE -Dide_provider_execute=agent_catalog_provider_execute -Dlibai_ollama_runtime_query=agent_catalog_runtime_query src/agent.c src/main.c tests/model_catalog_mock.c $(LIBAI_ARCHIVE) $(LDFLAGS) `$(PKG_CONFIG) --libs libcurl` -o build/model-catalog-on
+	$(TCLSH) tests/model-catalog-mock.tcl ./build/model-catalog-on on
+.PHONY: check-model-catalog

@@ -8,6 +8,9 @@
 # if __has_include("context_session.h")
 #  include "context_session.h"
 # endif
+# if __has_include("model_list.h")
+#  include "model_list.h"
+# endif
 #endif
 #ifdef AGENT_ENABLE_TOKEN_USAGE
 #include "token_usage.h"
@@ -20,6 +23,8 @@
 #include <string.h>
 typedef struct {ide_provider provider; const char *model; agent_session *session; int history_incomplete; size_t context_capacity, context_reserve;
     const char *runtime_url; /* explicitly configured full endpoint, never derived */
+    const char *models_url;
+    ide_provider models_provider;
     int runtime_observed, runtime_loaded;
     size_t runtime_limit;
 #ifdef LIBAI_HAVE_CONTEXT_SESSION
@@ -88,8 +93,7 @@ static void refresh_runtime_context(client *c,size_t requested)
 #ifdef LIBAI_HAVE_OLLAMA_RUNTIME_CONTEXT
     libai_ollama_runtime_context next={0};
     ide_provider_error error={0};
-    /* CLI configuration/model is fixed for this process and the query is
-     * synchronous: no stale async result can survive a session change. */
+    /* The query is synchronous: a model selection cannot interleave. */
     ide_provider_result r=libai_ollama_runtime_query(c->runtime_url,10000,
         (ide_provider_text){c->model,strlen(c->model)},NULL,&next,&error);
     if(r!=IDE_PROVIDER_OK) {
@@ -116,6 +120,100 @@ static void refresh_runtime_context(client *c,size_t requested)
     fputs("Runtime context refresh requires a newer libai build\n",stderr);
 #endif
 }
+/* Display opaque server identifiers without allowing control sequences or
+ * ambiguous escapes in the terminal. The selected ID retains exact bytes. */
+static void print_model(FILE *stream,const char *model,size_t n)
+{
+    for(size_t i=0;i<n;++i) {
+        unsigned char ch=(unsigned char)model[i];
+        if(ch>=32 && ch<=126 && ch!='\\') fputc(ch,stream);
+        else fprintf(stream,"\\x%02X",(unsigned)ch);
+    }
+}
+#ifdef LIBAI_HAVE_MODEL_LIST
+#define AGENT_MODELS_MAX 256u
+#define AGENT_MODELS_BYTES 65536u
+#define AGENT_MODEL_ID_MAX 1024u
+typedef struct {
+    char text[2][AGENT_MODELS_BYTES];
+    libai_model_list_entry entries[2][AGENT_MODELS_MAX];
+    libai_model_list current,spare;
+    int observed;
+    char selected[AGENT_MODEL_ID_MAX+1u];
+} model_catalog;
+static void catalog_begin(model_catalog *c)
+{
+    c->current=libai_model_list_begin(c->text[0],sizeof c->text[0],c->entries[0],AGENT_MODELS_MAX);
+    c->spare=libai_model_list_begin(c->text[1],sizeof c->text[1],c->entries[1],AGENT_MODELS_MAX);
+}
+static int catalog_sink(ide_provider_event event,ide_provider_text text,void *arg)
+{
+    if(event!=IDE_PROVIDER_MODEL || !text.data || !text.len || text.len>AGENT_MODEL_ID_MAX ||
+       memchr(text.data,0,text.len)) return -1;
+    return libai_model_list_sink(event,text,arg);
+}
+static void catalog_show(const client *c,const model_catalog *catalog)
+{
+    if(!catalog->observed) {fputs("Model catalog unavailable; use /models-refresh\n",stderr);return;}
+    fprintf(stderr,"Model catalog: %zu entries (last successful explicit refresh; not current verification)\n",catalog->current.count);
+    for(size_t i=0;i<catalog->current.count;++i) {
+        ide_provider_text id;
+        if(libai_model_list_get(&catalog->current,i,&id)) return;
+        fprintf(stderr,"  %zu%s ",i+1,strlen(c->model)==id.len && !memcmp(c->model,id.data,id.len)?" *":"  ");
+        print_model(stderr,id.data,id.len);
+        fputc('\n',stderr);
+    }
+}
+static void catalog_refresh(const client *c,model_catalog *catalog)
+{
+    if(!c->models_url || !*c->models_url) {
+        fputs("Model catalog refresh unavailable; configure AGENT_MODELS_URL\n",stderr);return;
+    }
+    libai_model_list_reset(&catalog->spare);
+    const ide_provider_request request={.operation=IDE_PROVIDER_MODELS};
+    ide_provider_result r=ide_provider_execute(&c->models_provider,&request,catalog_sink,&catalog->spare);
+    if(r!=IDE_PROVIDER_OK) {
+        libai_model_list_reset(&catalog->spare);
+        fputs(catalog->observed?"Model catalog refresh failed; previous catalog retained\n":
+            "Model catalog refresh failed; no catalog available\n",stderr);
+        return;
+    }
+    libai_model_list old=catalog->current;
+    catalog->current=catalog->spare; catalog->spare=old;
+    libai_model_list_reset(&catalog->spare);
+    catalog->observed=1;
+    catalog_show(c,catalog);
+}
+static void catalog_select(client *c,model_catalog *catalog,const char *arg,size_t n,size_t requested)
+{
+    size_t i=0,index=0,start;
+    while(i<n && (arg[i]==' ' || arg[i]=='\t')) ++i;
+    start=i;
+    for(;i<n && arg[i]>='0' && arg[i]<='9';++i) {
+        size_t digit=(size_t)(arg[i]-'0');
+        if(index>(AGENT_MODELS_MAX-digit)/10) {fputs("Usage: /model N (catalog entry number)\n",stderr);return;}
+        index=index*10+digit;
+    }
+    if(i==start || !index) {fputs("Usage: /model N (catalog entry number)\n",stderr);return;}
+    while(i<n && (arg[i]==' ' || arg[i]=='\t')) ++i;
+    if(i!=n) {fputs("Usage: /model N (catalog entry number)\n",stderr);return;}
+    ide_provider_text id;
+    if(!catalog->observed || libai_model_list_get(&catalog->current,index-1,&id)) {
+        fputs("Model catalog entry unavailable; use /models or /models-refresh\n",stderr);return;
+    }
+    if(strlen(c->model)==id.len && !memcmp(c->model,id.data,id.len)) {
+        fputs("Model unchanged\n",stderr);return;
+    }
+    if(c->history_incomplete || c->session->count || c->session->used) {
+        fputs("Model change requires empty complete history; use /clear first\n",stderr);return;
+    }
+    memcpy(catalog->selected,id.data,id.len);catalog->selected[id.len]='\0';
+    c->model=catalog->selected;
+    client_context_begin(c,requested);
+    fputs("Selected model: ",stderr);print_model(stderr,c->model,id.len);
+    fputs(" (local selection; no request made)\n",stderr);
+}
+#endif
 #if defined(LIBAI_HAVE_OLLAMA_GENERATION_OPTIONS) || defined(LIBAI_HAVE_LLAMA_GENERATION_OPTIONS)
 static int positive_generation_limit(const char *s,size_t *out)
 {
@@ -195,6 +293,9 @@ static void help_topic(FILE *stream,const char *topic,size_t length)
         {"context","/context: show local diagnostic budget, history and last explicit runtime observation."},
         {"context-refresh","/context-refresh: explicitly query configured Ollama /api/ps for the selected model."},
         {"provider","/provider: show configured provider and model without a request."},
+        {"models","/models: show the last explicit model catalog observation locally."},
+        {"models-refresh","/models-refresh: explicitly list models using the configured full endpoint."},
+        {"model","/model N: select a numbered catalog entry locally; changing models requires empty history."},
         {"trim","/trim BYTES: discard oldest complete turns until the local byte limit is met."},
         {"trim-preview","/trim-preview BYTES: predict byte-limit trimming without changing history."},
         {"keep-turns","/keep-turns N: retain at most the newest N complete turns."},
@@ -249,12 +350,17 @@ int main(int argc,char **argv)
         puts("Usage: agent ollama|llama FULL_CHAT_URL MODEL [--interactive] < prompt.txt");
         puts("       agent --help | --help-commands | --version");
         puts("Read a single prompt from stdin, or use --interactive for line-oriented conversations.");
-        puts("Interactive commands: /help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes [N] /keep-turns N /keep-preview N /status /context-refresh");
+        puts("Interactive commands: /help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes [N] /keep-turns N /keep-preview N /status /context-refresh /models /models-refresh /model N");
 #ifdef AGENT_ENABLE_TOKEN_USAGE
         puts("                      /usage");
 #endif
         puts("Use /help COMMAND for a local description, or /help all for every description.");
         puts("Optional settings: AGENT_CONTEXT_TOKENS, AGENT_CONTEXT_RESERVE.");
+#ifdef LIBAI_HAVE_MODEL_LIST
+        puts("Model catalog: AGENT_MODELS_URL (full /api/tags or /v1/models URL; explicit /models-refresh only).");
+#else
+        puts("Model catalog unavailable in this libai build.");
+#endif
 #ifdef LIBAI_HAVE_OLLAMA_RUNTIME_CONTEXT
         puts("Ollama runtime observation: AGENT_OLLAMA_PS_URL (full /api/ps URL; explicit /context-refresh only).");
 #else
@@ -344,6 +450,10 @@ int main(int argc,char **argv)
     ide_llama_config l={NULL,120000,argv[2]};
     client c={.provider=strcmp(argv[1],"ollama")?ide_llama_provider(&l):ide_ollama_provider(&o),.model=argv[3],.context_capacity=context_capacity,.context_reserve=context_reserve};
     if(!strcmp(argv[1],"ollama")) c.runtime_url=getenv("AGENT_OLLAMA_PS_URL");
+    c.models_url=getenv("AGENT_MODELS_URL");
+    ide_ollama_config list_o={c.models_url,10000,NULL};
+    ide_llama_config list_l={c.models_url,10000,NULL};
+    c.models_provider=strcmp(argv[1],"ollama")?ide_llama_provider(&list_l):ide_ollama_provider(&list_o);
     client_context_begin(&c,requested_ctx);
 #ifdef LIBAI_HAVE_OLLAMA_GENERATION_OPTIONS
     libai_ollama_generation_config generation={.transport=o,
@@ -360,6 +470,10 @@ int main(int argc,char **argv)
     answer result={response,0};
     int status=0;
     if(interactive) {
+#ifdef LIBAI_HAVE_MODEL_LIST
+        static model_catalog catalog;
+        catalog_begin(&catalog);
+#endif
         for (;;) {
             size_t n=0;
             int ch, invalid=0;
@@ -378,7 +492,7 @@ int main(int argc,char **argv)
                 continue;
             }
             if(n==5 && !memcmp(prompt,"/help",5)) {
-                fputs("/help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes [N] /keep-turns N /keep-preview N /status /context-refresh",stderr);
+                fputs("/help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes [N] /keep-turns N /keep-preview N /status /context-refresh /models /models-refresh /model N",stderr);
 #ifdef AGENT_ENABLE_TOKEN_USAGE
                 fputs(" /usage",stderr);
 #endif
@@ -474,10 +588,11 @@ int main(int argc,char **argv)
                 continue;
             }
             if(n==9 && !memcmp(prompt,"/provider",9)) {
-                fprintf(stderr,"Provider: %s\nModel: %s\n",argv[1],c.model);
-                fputs("Chat endpoint: configured (not verified)\n"
-                    "Model listing endpoint: not configured\n"
-                    "CLI request mode: chat (non-streaming)\n",stderr);
+                fprintf(stderr,"Provider: %s\nModel: ",argv[1]);
+                print_model(stderr,c.model,strlen(c.model));
+                fputs("\nChat endpoint: configured (not verified)\n",stderr);
+                fprintf(stderr,"Model listing endpoint: %s\n",c.models_url && *c.models_url?"configured (not verified)":"not configured");
+                fputs("CLI request mode: chat (non-streaming)\n",stderr);
                 fprintf(stderr,"Runtime context endpoint: %s\n",
                     c.runtime_url && *c.runtime_url?"configured (not verified)":"not configured");
                 if(!strcmp(argv[1],"ollama")) {
@@ -500,6 +615,33 @@ int main(int argc,char **argv)
                     fputs("History state: complete\n",stderr);
                 fprintf(stderr,"Complete turns in memory: %zu; %zu bytes\n",
                     session.count/2,session.used);
+                continue;
+            }
+            if(n>=15 && !memcmp(prompt,"/models-refresh",15) &&
+               (n==15 || prompt[15]==' ' || prompt[15]=='\t')) {
+                if(n!=15) fputs("Usage: /models-refresh\n",stderr);
+#ifdef LIBAI_HAVE_MODEL_LIST
+                else catalog_refresh(&c,&catalog);
+#else
+                else fputs("Model catalog requires a newer libai build\n",stderr);
+#endif
+                continue;
+            }
+            if(n>=7 && !memcmp(prompt,"/models",7) && (n==7 || prompt[7]==' ' || prompt[7]=='\t')) {
+                if(n!=7) fputs("Usage: /models\n",stderr);
+#ifdef LIBAI_HAVE_MODEL_LIST
+                else catalog_show(&c,&catalog);
+#else
+                else fputs("Model catalog requires a newer libai build\n",stderr);
+#endif
+                continue;
+            }
+            if(n>=6 && !memcmp(prompt,"/model",6) && (n==6 || prompt[6]==' ' || prompt[6]=='\t')) {
+#ifdef LIBAI_HAVE_MODEL_LIST
+                catalog_select(&c,&catalog,prompt+6,n-6,requested_ctx);
+#else
+                fputs("Model catalog requires a newer libai build\n",stderr);
+#endif
                 continue;
             }
             if(n>=16 && !memcmp(prompt,"/context-refresh",16) &&

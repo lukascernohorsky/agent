@@ -80,4 +80,18 @@ try {
     if {$fd ne ""} {close $fd}
     file delete -- $mock
 }
+# The installed native binary exposes the catalog commands but makes no
+# requests without an explicitly configured endpoint. Do not rely on a
+# caller's environment to keep this preflight local.
+set agent [file join $prefix bin agent]
+if {[file executable $agent] && [string first {Model catalog: AGENT_MODELS_URL} [exec -- $agent --help]]>=0} {
+    foreach key {AGENT_OLLAMA_NUM_CTX AGENT_OLLAMA_NUM_PREDICT AGENT_CONTEXT_TOKENS AGENT_CONTEXT_RESERVE AGENT_LLAMA_MAX_TOKENS AGENT_OLLAMA_PS_URL AGENT_MODELS_URL} {unset -nocomplain ::env($key)}
+    set fd [file tempfile diagnostic]
+    try {
+        set reply [exec -keepnewline -- $agent ollama http://127.0.0.1:1/no-chat initial --interactive << "/models\n/models-refresh\n/model 1\n/provider\n/quit\n" 2>@ $fd]
+        flush $fd;seek $fd 0;set report [read $fd]
+        if {$reply ne {} || [string first {Model catalog unavailable} $report]<0 || [string first {Model catalog refresh unavailable} $report]<0 || [string first {Model: initial} $report]<0} {error "Installed native local catalog behavior differs"}
+    } finally {close $fd; file delete -- $diagnostic}
+    puts "PASS: installed native model catalog commands remain local without endpoint"
+}
 puts "PASS: installed frontend files, headless help, invalid argv and local terminal commands"

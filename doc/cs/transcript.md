@@ -265,7 +265,8 @@ měření tokenů se zneplatní; totéž při změně kladné velikosti okna.
 Opakované pozorování stejné kladné velikosti měření zachová. Při chybě
 dotazu se předchozí pozorování ponechá, bez změny historie či návratového
 stavu chatových požadavků. `/clear` vymaže pozorování i měření tokenů;
-poskytovatel, model a adresa se za běhu procesu nemění. Tcl GUI a
+poskytovatel a adresy se za běhu procesu nemění; skutečná změna
+modelu také zruší předchozí měření a pozorování. Tcl GUI a
 terminál spouštějí nezávislé jednorázové chaty, proto tento trvalý
 kontextový příkaz náleží pouze nativnímu interaktivnímu CLI.
 
@@ -288,3 +289,27 @@ Konsolidovaný kandidát používá libai #92, commit
 `92c43127ccdfa6c4a468e34a1fc37524a8cba4fa72bf3defdb2f131da0e073fe`,
 strom `5ca6dcdb19a4aef2348945982fa52812befe7b8aa3edafa7d69df97967451cd1`.
 Obě linuxové nativní úlohy i úloha FreeBSD ověřují toto připnutí.
+
+
+## Výslovný katalog a volba modelu v nativním CLI
+
+Nastavte `AGENT_MODELS_URL` na celou adresu katalogu zvoleného poskytovatele
+(`/api/tags` pro Ollama nebo `/v1/models` pro llama-server).
+`/models-refresh` provede jediný synchronní požadavek s limitem 10 sekund;
+žádná adresa se neodvozuje z chatu, neprobíhá automatické dotazování,
+načítání modelu ani opakování požadavků. `/models` zobrazí poslední úspěšný
+výsledek. Při chybě zůstane starý katalog; úspěšný prázdný výsledek jej
+vyprázdní. Pořadí i duplicity se zachovávají, hvězdička označuje přesnou
+shodu s vybraným modelem. Nezobrazitelné a ne-ASCII bajty i zpětné lomítko
+se zobrazí jako `\xNN`, ale identifikátor ve skutečnosti zůstává beze změny.
+
+Příkazem `/model N` vyberete očíslovanou položku místně, bez požadavku.
+Změna modelu vyžaduje prázdnou a úplnou historii (`/clear`), nic se nemaže
+bez výslovného příkazu. Výběr stejného modelu nic nemění. Vybraný model
+zůstává nezávislý na dalším obnovení katalogu, i když se změní pořadí nebo
+položka zmizí. Při skutečné změně se zruší stará pozorování kontextu a
+měření tokenů. Požadovaná nastavení generování zůstávají nastavena, ale
+nejde o ověřené schopnosti modelu. Limity katalogu: 256 položek, 64 KiB
+úložiště identifikátorů a 1024 bajtů na identifikátor. Chybný nebo příliš
+velký seznam se nezveřejní částečně. Funkce platí pouze pro trvalé
+nativní interaktivní CLI, nikoli jednorázové nebo Tcl frontendy.
