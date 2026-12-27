@@ -1038,3 +1038,12 @@ model selection and changed/unreported runtime observations invalidate the
 last measurement. Cache metrics and this option are not stored in archives.
 The dependency pin is libai #100, with atomic detailed results after
 successful completion and the original ABI preserved.
+
+With libai #101 or newer, the opt-in display additionally reports process
+lifetime successful detailed completions and the measured cached-token sum,
+with measured-completion coverage. The uncached sum uses only completions
+where both input and cached input were measured together; independent totals
+are never subtracted. These are measured sums, not estimates of complete
+usage. Failure, history changes, clearing and loading archives do not undo
+past successful accounting; restarting the process resets it. The summary
+is not archived, does not alter budgets, and is omitted for older SDKs.

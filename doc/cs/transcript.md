@@ -522,3 +522,11 @@ zneplatní. Nastavení `0` či jeho vynechání zachovává dosavadní chování
 Nepodporované sestavení nebo neinteraktivní režim výslovný požadavek
 odmítne před odesláním. Žádné další HTTP požadavky ani ukládání metrik
 do archivů se neprovádí.
+
+S libai #101 a novějším přidává volba také souhrn úspěšných měřených
+dokončení od spuštění procesu a jejich součet cachovaných tokenů
+s počtem skutečně změřených dokončení. Necachovaný součet vychází pouze
+z dokončení, kde byly současně známy oba vstupní údaje. Nejde o odhad
+celkového využití ani o velikost kontextu. Chyba, změna historie,
+vymazání či načtení archivu minulá úspěšná měření nezruší; restart
+procesu souhrn vynuluje. Starší SDK zachová původní zobrazení.

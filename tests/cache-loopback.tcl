@@ -19,24 +19,37 @@ proc invoke {provider scenario input} {
     } finally {close $ofd;close $dfd;file delete -- $output $diagnostic}
 }
 proc require {condition description} {if {![uplevel 1 [list expr $condition]]} {error $description}}
+set cumulative [expr {[string first {Process cache summary:} [exec -- $exe --help]]>=0}]
 foreach provider {ollama llama} {
     set ::env(AGENT_CACHE_DETAILS) 1
     set ::env(AGENT_CONTEXT_TOKENS) 100
     set fd [file tempfile archive];close $fd;file delete -- $archive
     try {
-        lassign [invoke $provider cycle "one\n/usage\ntwo\n/usage\nthree\n/usage\nfour\n/usage\nfive\n/usage\n/history-save $archive\n/undo\n/usage\n/history-load $archive\n/usage\n/quit\n"] rc output report
+        lassign [invoke $provider cycle "/usage\none\n/usage\ntwo\n/usage\nthree\n/usage\nfour\n/usage\nfive\n/usage\n/history-save $archive\n/undo\n/usage\n/history-load $archive\n/usage\n/clear\n/usage\n/quit\n"] rc output report
         set fd [open $archive rb];try {set archived [read $fd]} finally {close $fd}
-        require {[string first {AGENT_CACHE_DETAILS} $archived]<0 && [string first {cached_input} $archived]<0 && [string first {Last cached input tokens} $archived]<0} {Archive stored cache settings or diagnostics}
+        require {[string first {AGENT_CACHE_DETAILS} $archived]<0 && [string first {cached_input} $archived]<0 && [string first {Last cached input tokens} $archived]<0 && [string first {Process successful detailed completions} $archived]<0 && [string first {Measured cached input sum} $archived]<0} {Archive stored cache settings or diagnostics}
     } finally {file delete -- $archive}
     require {$rc==1 && $output eq "ok\nok\nok\nok\n"} {Failure was not isolated from successful transcript}
     set lines [regexp -all -inline {Last cached input tokens: [0-9]+ \(subset of input\)|Cached input tokens unavailable|Last uncached input tokens: [0-9]+|Uncached input tokens unavailable} $report]
-    require {$lines eq [list {Last cached input tokens: 40 (subset of input)} {Last uncached input tokens: 60} {Last cached input tokens: 40 (subset of input)} {Last uncached input tokens: 60} {Last cached input tokens: 0 (subset of input)} {Last uncached input tokens: 100} {Cached input tokens unavailable} {Uncached input tokens unavailable} {Last cached input tokens: 30 (subset of input)} {Uncached input tokens unavailable} {Cached input tokens unavailable} {Uncached input tokens unavailable} {Cached input tokens unavailable} {Uncached input tokens unavailable}]} "Cache known/unknown/failure/history invalidation mismatch: $lines"
+    require {$lines eq [list {Cached input tokens unavailable} {Uncached input tokens unavailable} {Last cached input tokens: 40 (subset of input)} {Last uncached input tokens: 60} {Last cached input tokens: 40 (subset of input)} {Last uncached input tokens: 60} {Last cached input tokens: 0 (subset of input)} {Last uncached input tokens: 100} {Cached input tokens unavailable} {Uncached input tokens unavailable} {Last cached input tokens: 30 (subset of input)} {Uncached input tokens unavailable} {Cached input tokens unavailable} {Uncached input tokens unavailable} {Cached input tokens unavailable} {Uncached input tokens unavailable} {Cached input tokens unavailable} {Uncached input tokens unavailable}]} "Cache known/unknown/failure/history invalidation mismatch: $lines"
+    if {$cumulative} {
+        set counts [regexp -all -inline {Process successful detailed completions: [0-9]+} $report]
+        set expected [lmap n {0 1 1 2 3 4 4 4 4} {format {Process successful detailed completions: %d} $n}]
+        require {$counts eq $expected} "Cumulative completion accounting mismatch: $counts"
+        set cache [regexp -all -inline {Measured cached input sum: [0-9]+ tokens \([0-9]+/[0-9]+ completions\)} $report]
+        set paired [regexp -all -inline {Measured paired uncached input sum: [0-9]+ tokens \([0-9]+/[0-9]+ completions\)} $report]
+        set cacheExpected [lmap {sum measured count} {40 1 1 40 1 1 40 2 2 40 2 3 70 3 4 70 3 4 70 3 4 70 3 4} {format {Measured cached input sum: %d tokens (%d/%d completions)} $sum $measured $count}]
+        set pairedExpected [lmap {sum measured count} {60 1 1 60 1 1 160 2 2 160 2 3 160 2 4 160 2 4 160 2 4 160 2 4} {format {Measured paired uncached input sum: %d tokens (%d/%d completions)} $sum $measured $count}]
+        require {$cache eq $cacheExpected && $paired eq $pairedExpected} "Partial measured coverage mismatch: $cache / $paired"
+    }
     require {[regexp -all {Context budget reached} $report]==3} {Cache incorrectly subtracted from total input budget}
     foreach opt {0 unset} {
         if {$opt eq "unset"} {unset ::env(AGENT_CACHE_DETAILS)} else {set ::env(AGENT_CACHE_DETAILS) $opt}
         lassign [invoke $provider legacy "legacy\n/usage\n/quit\n"] rc output report
-        require {$rc==0 && $output eq "ok\n" && [string first {Last input tokens: 100} $report]>=0 && [string first {Last cached input tokens} $report]<0} {Legacy opt-out changed default request or usage}
+        require {$rc==0 && $output eq "ok\n" && [string first {Last input tokens: 100} $report]>=0 && [string first {Last cached input tokens} $report]<0 && [string first {Process successful detailed completions} $report]<0} {Legacy opt-out changed default request or usage}
     }
     unset ::env(AGENT_CONTEXT_TOKENS)
 }
 puts "PASS: opt-in cache known/zero/unknown/cache-only, failed chat retention, history invalidation, total budget and exact legacy request"
+
+if {$cumulative} {puts "PASS: process cumulative cache coverage, paired-only uncached sum, exact failed/empty/clear/archive lifecycle"}

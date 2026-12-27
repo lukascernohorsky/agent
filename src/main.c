@@ -43,6 +43,10 @@ typedef struct {ide_provider provider; const char *model; agent_session *session
     const libai_ollama_stop_config *detailed_ollama;
     const libai_llama_stop_config *detailed_llama;
     libai_completion_details last_details;
+#ifdef LIBAI_HAVE_CACHE_SUMMARY
+    libai_cache_summary cache_summary;
+    int cache_summary_failed;
+#endif
 #endif
 } client;
 #ifdef AGENT_ENABLE_TOKEN_USAGE
@@ -62,6 +66,26 @@ static void client_observe_usage(client *c,libai_token_usage usage)
     c->last_usage=usage;
 #endif
 }
+#if defined(AGENT_HAVE_CACHE_DETAILS) && defined(LIBAI_HAVE_CACHE_SUMMARY)
+static void show_cache_summary(const client *c)
+{
+    const libai_cache_summary *s=&c->cache_summary;
+    if(c->cache_summary_failed) {
+        fputs("Process cache summary unavailable (accounting limit exceeded)\n",stderr);
+        return;
+    }
+    fprintf(stderr,"Process successful detailed completions: %zu\n",s->usage.completions);
+    if(!s->usage.completions) return;
+    if(s->cached_measured)
+        fprintf(stderr,"Measured cached input sum: %zu tokens (%zu/%zu completions)\n",
+            s->cached_tokens,s->cached_measured,s->usage.completions);
+    else fputs("Measured cached input sum: unavailable (0 measured completions)\n",stderr);
+    if(s->paired_measured)
+        fprintf(stderr,"Measured paired uncached input sum: %zu tokens (%zu/%zu completions)\n",
+            s->paired_input_tokens-s->paired_cached_tokens,s->paired_measured,s->usage.completions);
+    else fputs("Measured paired uncached input sum: unavailable (0 paired completions)\n",stderr);
+}
+#endif
 static void client_invalidate_usage(client *c)
 {
     client_observe_usage(c,(libai_token_usage){0});
@@ -456,7 +480,13 @@ static int ask(void *ctx,const char *text,size_t n,answer *out)
     if(r==IDE_PROVIDER_OK && c->session) {
         client_observe_usage(c,usage);
 #ifdef AGENT_HAVE_CACHE_DETAILS
-        if(c->detailed_ollama || c->detailed_llama) c->last_details=details;
+        if(c->detailed_ollama || c->detailed_llama) {
+            c->last_details=details;
+#ifdef LIBAI_HAVE_CACHE_SUMMARY
+            if(!c->cache_summary_failed && libai_cache_summary_add(&c->cache_summary,&details))
+                c->cache_summary_failed=1;
+#endif
+        }
 #endif
         if(usage.known & LIBAI_USAGE_INPUT) fprintf(stderr,"Input tokens: %zu\n",usage.input);
         if(usage.known & LIBAI_USAGE_OUTPUT) fprintf(stderr,"Output tokens: %zu\n",usage.output);
@@ -637,6 +667,9 @@ int main(int argc,char **argv)
 #endif
 #ifdef AGENT_HAVE_CACHE_DETAILS
         puts("Cache details: AGENT_CACHE_DETAILS=0|1 (default 0, interactive token usage diagnostics only).");
+#ifdef LIBAI_HAVE_CACHE_SUMMARY
+        puts("Process cache summary: cumulative measured usage coverage in /usage when cache details are enabled.");
+#endif
 #else
         puts("Cache details unavailable without token usage support and newer libai build.");
 #endif
@@ -890,6 +923,9 @@ int main(int argc,char **argv)
                     if(!libai_completion_uncached_input(&c.last_details,&uncached))
                         fprintf(stderr,"Last uncached input tokens: %zu\n",uncached);
                     else fputs("Uncached input tokens unavailable\n",stderr);
+#ifdef LIBAI_HAVE_CACHE_SUMMARY
+                    show_cache_summary(&c);
+#endif
                 }
 #endif
                 continue;
