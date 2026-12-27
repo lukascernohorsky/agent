@@ -2041,5 +2041,39 @@ test agent-gui-88 {Outline remains available with compact tools; newest 100, emp
     closeTranscriptOutline; clearTranscript; set showTranscriptTools 1; updateTranscriptTools
 } -result [list {100 {Prompt: line 2} {Prompt: line 101}} {0 {No retained sections} 0} 0 0]
 
+test agent-gui-89 {Reading palette preserves real transcript state and exact System restore} -setup {
+    clearTranscript; set readingPaletteMode System; applyReadingPalette
+    logText "alpha beta\ngamma" Prompt
+    .log tag add searchMatch 1.0 1.5; .log tag add allMatches 1.6 1.10; .log tag add sel 1.1 1.4
+    set saved [list [.log get 1.0 end-1c] [.log tag ranges searchMatch] [.log tag ranges allMatches] [.log tag ranges sel] [.log cget -font] [.log cget -wrap] $followTranscript]
+} -body {
+    .transcriptActions.menu.reading invoke Dark
+    set dark [::agent::readingPalette Dark]
+    set match [expr {[captureReadingWidget .log] eq [dict get $dark widget] && [captureReadingTag .log searchMatch] eq [dict get $dark current] && [captureReadingTag .log allMatches] eq [dict get $dark all]}]
+    set unchanged [expr {$saved eq [list [.log get 1.0 end-1c] [.log tag ranges searchMatch] [.log tag ranges allMatches] [.log tag ranges sel] [.log cget -font] [.log cget -wrap] $followTranscript]}]
+    .transcriptActions.menu.reading invoke System
+    list $match $unchanged [expr {[captureReadingWidget .log] eq [dict get $transcriptSystemPalette widget]}] \
+        [expr {[captureReadingTag .log searchMatch] eq [dict get $transcriptSystemPalette current]}]
+} -cleanup {set readingPaletteMode System; applyReadingPalette; clearTranscript} -result {1 1 1 1}
+test agent-gui-90 {Open and new read-only draft preview inherits palette and restores its own defaults} -setup {
+    set readingPaletteMode System; applyReadingPalette; set composerText "draft č"; openDraftPreview current
+} -body {
+    set baseline $previewSystemPalette
+    .transcriptActions.menu.reading invoke {High contrast}
+    set p [::agent::readingPalette Contrast]
+    set openMatch [expr {[captureReadingWidget .draftPreview.body] eq [dict get $p widget]}]
+    set unchanged [list [.draftPreview.body get 1.0 end-1c] [.draftPreview.body cget -state] $composerText]
+    closeDraftPreview; openDraftPreview current
+    set freshMatch [expr {[captureReadingWidget .draftPreview.body] eq [dict get $p widget]}]
+    .transcriptActions.menu.reading invoke System
+    list $openMatch $freshMatch $unchanged [expr {[captureReadingWidget .draftPreview.body] eq $previewSystemPalette}]
+} -cleanup {closeDraftPreview; set composerText {}; set readingPaletteMode System; applyReadingPalette} -result [list 1 1 [list "draft č" disabled "draft č"] 1]
+test agent-gui-91 {Reading colors remain accessible with transcript tools collapsed} -setup {
+    set showTranscriptTools 0; updateTranscriptTools; set readingPaletteMode System; applyReadingPalette
+} -body {
+    .transcriptActions.menu.reading invoke Light
+    list $showTranscriptTools $readingPaletteMode [expr {[captureReadingWidget .log] eq [dict get [::agent::readingPalette Light] widget]}]
+} -cleanup {set showTranscriptTools 1; updateTranscriptTools; set readingPaletteMode System; applyReadingPalette} -result {0 Light 1}
+
 source [file join $root tests gui-test-finish.tcl]
 finishGuiTests

@@ -616,3 +616,14 @@ transcript text is copied into the outline; neither navigation nor
 filtering sends a request or changes the prompt, selection, counters or
 saved data. The coordinated candidate uses the exact libai #82
 qualified revision and tree.
+
+### Reading colors (graphical transcript)
+
+Open **Transcript actions → Reading colors** to select System, Light,
+Dark or High contrast for the transcript and any open read-only draft
+preview. New previews inherit the choice. System restores the actual
+original colors of each widget, including selection and search highlights.
+Explicit palettes preserve selection, search highlighting, font, wrapping,
+follow mode, transcript and draft contents. This is a local session-only
+choice; no whole-application theme or saved preference is changed.
+The menu remains available with the optional tool panels collapsed.

@@ -394,3 +394,20 @@ proc ::agent::draftPreview {scope current parked} {
     if {$bytes > [::agent::promptByteLimit]} {return [list over $title {} $bytes]}
     return [list ready $title $text $bytes]
 }
+
+# Explicit, session-only colors for reading surfaces. System restores the
+# actual widget defaults captured by the GUI, rather than a hardcoded theme.
+proc ::agent::readingPalette {mode} {
+    switch -- $mode {
+        System {return {}}
+        Light {set colors {#ffffff #202124 #184e9e #ffffff #465b7c #ffe08a #1f1f1f #d8eaff #132235}}
+        Dark {set colors {#1d2027 #e8ebf3 #274875 #ffffff #354055 #ffdc72 #171717 #284b62 #f5faff}}
+        Contrast {set colors {#000000 #ffffff #ffff00 #000000 #ffffff #00ffff #000000 #183f36 #ffffff}}
+        default {error "Unknown reading palette"}
+    }
+    lassign $colors bg fg selBg selFg inactive searchBg searchFg allBg allFg
+    return [dict create widget [list -background $bg -foreground $fg \
+        -selectbackground $selBg -selectforeground $selFg -inactiveselectbackground $inactive] \
+        current [list -background $searchBg -foreground $searchFg] \
+        all [list -background $allBg -foreground $allFg]]
+}

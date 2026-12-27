@@ -587,6 +587,34 @@ test agent-text-outline-cap {Newest 100 of 2000, chronological retained rows} -b
     lassign [::agent::transcriptOutlineRows $many 7 0 2000 Prompt] items total
     list [llength $items] $total [lindex $items 0] [lindex $items end]
 } -result {100 2000 {7 Prompt 1901 1901 1901 1901 0} {7 Prompt 2000 2000 2000 2000 0}}
+# Check explicit colors and text contrast without needing a display.
+proc readingLuminance {hex} {
+    scan $hex {#%2x%2x%2x} r g b
+    set sum 0.0
+    foreach value [list $r $g $b] weight {0.2126 0.7152 0.0722} {
+        set v [expr {$value/255.0}]
+        set c [expr {$v <= 0.04045 ? $v/12.92 : pow(($v+0.055)/1.055,2.4)}]
+        set sum [expr {$sum+$weight*$c}]
+    }
+    return $sum
+}
+proc readingContrast {a b} {
+    set x [readingLuminance $a]; set y [readingLuminance $b]
+    return [expr {(max($x,$y)+0.05)/(min($x,$y)+0.05)}]
+}
+test agent-text-reading-palettes {System, invalid option, and visible contrast on each explicit surface} -body {
+    set out [list [::agent::readingPalette System] [catch {::agent::readingPalette Unknown}]]
+    foreach mode {Light Dark Contrast} {
+        set p [::agent::readingPalette $mode]; set w [dict get $p widget]
+        lappend out [dict keys $p]
+        set pairs [list [list [dict get $w -background] [dict get $w -foreground]] \
+            [list [dict get $w -selectbackground] [dict get $w -selectforeground]] \
+            [list [dict get $w -inactiveselectbackground] [dict get $w -selectforeground]]]
+        foreach key {current all} {set t [dict get $p $key]; lappend pairs [list [dict get $t -background] [dict get $t -foreground]]}
+        foreach pair $pairs {lappend out [expr {[readingContrast {*}$pair] >= 4.5}]}
+    }
+    set out
+} -result {{} 1 {widget current all} 1 1 1 1 1 {widget current all} 1 1 1 1 1 {widget current all} 1 1 1 1 1}
 set failed $::tcltest::numTests(Failed)
 ::tcltest::cleanupTests
 exit [expr {$failed != 0}]

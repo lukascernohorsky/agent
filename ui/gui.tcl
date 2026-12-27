@@ -10,6 +10,28 @@ if {[llength $argv] != 4} {
 package require Tk 8.6 9
 source [file join [file dirname [info script]] text.tcl]
 lassign $argv exe provider url model
+proc captureReadingWidget {widget} {
+    set values {}
+    foreach option {-background -foreground -selectbackground -selectforeground -inactiveselectbackground} {
+        lappend values $option [$widget cget $option]
+    }
+    return $values
+}
+proc captureReadingTag {widget tag} {
+    return [list -background [$widget tag cget $tag -background] -foreground [$widget tag cget $tag -foreground]]
+}
+proc applyReadingPalette {} {
+    global readingPaletteMode transcriptSystemPalette previewSystemPalette
+    set palette [::agent::readingPalette $readingPaletteMode]
+    if {$palette eq {}} {set logPalette $transcriptSystemPalette} else {set logPalette $palette}
+    .log configure {*}[dict get $logPalette widget]
+    .log tag configure searchMatch {*}[dict get $logPalette current]
+    .log tag configure allMatches {*}[dict get $logPalette all]
+    if {[winfo exists .draftPreview.body]} {
+        if {$palette eq {}} {set options $previewSystemPalette} else {set options [dict get $palette widget]}
+        .draftPreview.body configure {*}$options
+    }
+}
 set channel ""
 set output ""
 set outputLimit 1048576
@@ -46,6 +68,9 @@ set transcriptBaseSize [font configure AgentTranscriptFont -size]
 .log configure -font AgentTranscriptFont
 .log tag configure searchMatch -background #f6db75 -foreground black
 .log tag configure allMatches -background #d1e6fa -foreground black
+set transcriptSystemPalette [dict create widget [captureReadingWidget .log] current [captureReadingTag .log searchMatch] all [captureReadingTag .log allMatches]]
+set readingPaletteMode System
+set previewSystemPalette {}
 # Keep the current match and native selection more prominent than the
 # optional snapshot of all matches.
 .log tag lower allMatches sel
@@ -152,6 +177,12 @@ grid .fontbar -row 9 -column 0 -columnspan 2 -sticky e
 # F8 hides the optional tool panels.
 ttk::menubutton .transcriptActions -text "Transcript actions" -menu .transcriptActions.menu
 menu .transcriptActions.menu -tearoff 0
+menu .transcriptActions.menu.reading -tearoff 0
+foreach {label mode} {System System Light Light Dark Dark {High contrast} Contrast} {
+    .transcriptActions.menu.reading add radiobutton -label $label -variable readingPaletteMode -value $mode -command applyReadingPalette
+}
+.transcriptActions.menu add cascade -label "Reading colors" -menu .transcriptActions.menu.reading
+.transcriptActions.menu add separator
 .transcriptActions.menu add command -label "Oldest" -command [list navigateTranscript oldest]
 .transcriptActions.menu add command -label "Latest" -command [list navigateTranscript latest]
 .transcriptActions.menu add separator
@@ -750,6 +781,9 @@ proc openDraftPreview {scope} {
     text .draftPreview.body -wrap word -width 70 -height 18 -yscrollcommand [list .draftPreview.scroll set]
     ttk::scrollbar .draftPreview.scroll -orient vertical -command [list .draftPreview.body yview]
     ttk::button .draftPreview.close -text Close -command closeDraftPreview
+    global previewSystemPalette
+    set previewSystemPalette [captureReadingWidget .draftPreview.body]
+    applyReadingPalette
     .draftPreview.body insert 1.0 $text
     .draftPreview.body configure -state disabled
     grid .draftPreview.body -row 0 -column 0 -sticky nsew

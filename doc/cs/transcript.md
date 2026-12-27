@@ -131,3 +131,14 @@ nápověda ani stav nejsou úseky. Po odstranění starších řádků se přepo
 zaniklý úsek nebo snímek před vymazáním přepisu je odmítnut. Přehled
 nekopíruje text přepisu a jeho používání neodesílá požadavek ani
 nemění koncept, výběr, statistiky nebo uložená data.
+
+### Barvy pro čtení v grafickém přepisu
+
+V nabídce **Transcript actions → Reading colors** lze vybrat systémové
+barvy (System), světlé (Light), tmavé (Dark) nebo vysoký kontrast (High
+contrast). Volba ovlivňuje přepis a otevřený náhled konceptu pouze pro
+čtení. Nový náhled převezme vybranou paletu. System obnoví skutečné
+původní barvy každého widgetu včetně výběru a zvýraznění hledání.
+Paleta nemění text, výběr, hledání, písmo, zalamování ani sledování
+přepisu. Platí jen pro aktuální relaci, nemění globální motiv a nic
+neukládá. Nabídka je dostupná i při skrytých pomocných panelech.
