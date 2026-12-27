@@ -142,4 +142,15 @@ if {[file executable $agent] && [string first {Sampling options (explicit intege
     unset ::env(AGENT_TEMPERATURE_MILLI) ::env(AGENT_TOP_P_MILLI)
     puts "PASS: installed native sampling diagnostics are explicitly configured and local"
 }
+if {[file executable $agent]} {
+    foreach key {AGENT_OLLAMA_NUM_CTX AGENT_OLLAMA_NUM_PREDICT AGENT_CONTEXT_TOKENS AGENT_CONTEXT_RESERVE AGENT_LLAMA_MAX_TOKENS AGENT_OLLAMA_PS_URL AGENT_MODELS_URL AGENT_MODEL_INFO_URL AGENT_TEMPERATURE_MILLI AGENT_TOP_P_MILLI AGENT_TOP_K AGENT_SEED} {unset -nocomplain ::env($key)}
+    set ::env(no_proxy) 127.0.0.1
+    set fd [file tempfile diagnostic]
+    try {
+        set reply [exec -keepnewline -- $agent ollama http://127.0.0.1:1/no-chat initial --interactive << "/draft-begin\none\n/help\n/draft-end\n/draft-info\n/draft-show\n/draft-discard\n/quit\n" 2>@ $fd]
+        flush $fd;seek $fd 0;set report [read $fd]
+        if {$reply ne {} || [string first {Lines: 2; bytes: 9} $report]<0 || [string first {Draft (escaped bytes): one\x0A/help} $report]<0 || [string first {Staged draft discarded} $report]<0} {error "Installed native draft controls differ"}
+    } finally {close $fd; file delete -- $diagnostic}
+    puts "PASS: installed native multiline draft controls remain local"
+}
 puts "PASS: installed frontend files, headless help, invalid argv and local terminal commands"

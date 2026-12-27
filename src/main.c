@@ -175,6 +175,70 @@ static void print_model(FILE *stream,const char *model,size_t n)
         else fprintf(stream,"\\x%02X",(unsigned)ch);
     }
 }
+/* Native CLI staging is strictly local until an explicit send. */
+typedef struct {
+    char bytes[AGENT_LIMIT];
+    size_t used, lines;
+    int capture; /* 0 idle, 1 collecting, 2 invalid/drain */
+} native_draft;
+static void draft_reset(native_draft *d)
+{
+    memset(d->bytes,0,d->used); d->used=d->lines=0; d->capture=0;
+}
+static int draft_exact(const char *text,size_t n,const char *command)
+{return n==strlen(command) && !memcmp(text,command,n);}
+/* Caller normalized terminal CRLF; entire invalid line was drained. */
+static void draft_line(native_draft *d,const char *text,size_t n,int invalid,int *status)
+{
+    if(!invalid && draft_exact(text,n,"/draft-abort")) {
+        draft_reset(d); fputs("Draft capture discarded\n",stderr); return;
+    }
+    if(!invalid && draft_exact(text,n,"/draft-end")) {
+        if(d->capture==2) fputs("Draft capture rejected; no draft staged\n",stderr);
+        else if(!d->used) fputs("No draft staged\n",stderr);
+        else fprintf(stderr,"Draft staged: %zu bytes\n",d->used);
+        if(!d->used) draft_reset(d); else d->capture=0;
+        return;
+    }
+    if(d->capture==2) return;
+    /* Remove precisely one slash from escaped delimiters. */
+    size_t slashes=0;
+    while(slashes<n && text[slashes]=='/') ++slashes;
+    if(slashes>=2 && (draft_exact(text+slashes-1,n-slashes+1,"/draft-end") ||
+                      draft_exact(text+slashes-1,n-slashes+1,"/draft-abort"))) {++text;--n;}
+    size_t sep=d->lines!=0;
+    if(invalid || sep>AGENT_LIMIT-d->used || n>AGENT_LIMIT-d->used-sep) {
+        draft_reset(d); d->capture=2; *status=2;
+        fputs("Invalid or oversized draft capture; use /draft-end or /draft-abort\n",stderr);return;
+    }
+    if(sep) d->bytes[d->used++]='\n';
+    memcpy(d->bytes+d->used,text,n); d->used+=n; ++d->lines;
+}
+/* 0 ordinary line, 1 handled locally, 2 explicit staged send. Reserve
+ * known command + whitespace to prevent accidental requests on typo args. */
+static int draft_command(native_draft *d,const char *text,size_t n)
+{
+    static const char *names[]={"/draft-begin","/draft-end","/draft-abort","/draft-show","/draft-info","/draft-send","/draft-discard"};
+    size_t cmd;
+    for(cmd=0;cmd<sizeof names/sizeof names[0];++cmd) {
+        size_t k=strlen(names[cmd]);
+        if(n>=k && !memcmp(text,names[cmd],k) && (n==k || text[k]==' ' || text[k]=='\t')) {
+            if(n!=k) {fprintf(stderr,"Usage: %s\n",names[cmd]);return 1;}
+            break;
+        }
+    }
+    if(cmd==sizeof names/sizeof names[0]) return 0;
+    if(cmd==0) {
+        if(d->used) fputs("Draft already staged; send or discard it first\n",stderr);
+        else {draft_reset(d);d->capture=1;fputs("Enter literal lines; /draft-end stages, /draft-abort discards. Escape delimiters with an extra slash.\n",stderr);}
+    } else if(cmd==1 || cmd==2) fputs("No active draft capture\n",stderr);
+    else if(cmd==6) {draft_reset(d);fputs("Staged draft discarded\n",stderr);}
+    else if(!d->used) fputs("No staged draft\n",stderr);
+    else if(cmd==3) {fputs("Draft (escaped bytes): ",stderr);print_model(stderr,d->bytes,d->used);fputc('\n',stderr);}
+    else if(cmd==4) fprintf(stderr,"Lines: %zu; bytes: %zu (not tokens)\n",d->lines,d->used);
+    else return 2;
+    return 1;
+}
 #ifdef LIBAI_HAVE_MODEL_LIST
 #define AGENT_MODELS_MAX 256u
 #define AGENT_MODELS_BYTES 65536u
@@ -407,6 +471,13 @@ static void help_topic(FILE *stream,const char *topic,size_t length)
         {"drop","/drop: discard the oldest complete turn."},
         {"undo","/undo: discard the latest complete turn."},
         {"clear","/clear: reset stored history; earlier exit errors remain."},
+        {"draft-begin","/draft-begin: collect literal lines in a local staged prompt."},
+        {"draft-end","/draft-end: finish capture without sending."},
+        {"draft-abort","/draft-abort: discard unfinished capture."},
+        {"draft-show","/draft-show: inspect staged prompt as terminal-safe escaped bytes."},
+        {"draft-info","/draft-info: show logical lines and byte count."},
+        {"draft-send","/draft-send: explicitly send the staged prompt; retain it on failure."},
+        {"draft-discard","/draft-discard: discard the staged prompt locally."},
         {"quit","/quit: exit using the cumulative session status."},
 #ifdef AGENT_ENABLE_TOKEN_USAGE
         {"usage","/usage: report the last measured token usage, when available."}
@@ -484,7 +555,7 @@ int main(int argc,char **argv)
         puts("Usage: agent ollama|llama FULL_CHAT_URL MODEL [--interactive] < prompt.txt");
         puts("       agent --help | --help-commands | --version");
         puts("Read a single prompt from stdin, or use --interactive for line-oriented conversations.");
-        puts("Interactive commands: /help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes [N] /keep-turns N /keep-preview N /status /context-refresh /models /models-refresh /model N /model-info /history-save PATH /history-load PATH /history-find LITERAL /history-turn N /history-remove-preview N /history-remove N");
+        puts("Interactive commands: /help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes [N] /keep-turns N /keep-preview N /status /context-refresh /models /models-refresh /model N /model-info /history-save PATH /history-load PATH /history-find LITERAL /history-turn N /history-remove-preview N /history-remove N /draft-begin /draft-end /draft-abort /draft-show /draft-info /draft-send /draft-discard");
 #ifdef AGENT_ENABLE_TOKEN_USAGE
         puts("                      /usage");
 #endif
@@ -632,6 +703,7 @@ int main(int argc,char **argv)
     answer result={response,0};
     int status=0;
     if(interactive) {
+        static native_draft draft;
 #ifdef LIBAI_HAVE_MODEL_LIST
         static model_catalog catalog;
         catalog_begin(&catalog);
@@ -639,22 +711,34 @@ int main(int argc,char **argv)
         for (;;) {
             size_t n=0;
             int ch, invalid=0;
-            fputs("> ",stderr); fflush(stderr);
+            fputs(draft.capture?"draft> ":"> ",stderr); fflush(stderr);
             while ((ch=fgetc(stdin))!=EOF && ch!='\n') {
                 if(ch==0 || n==AGENT_LIMIT) invalid=1;
                 else prompt[n++]=(char)ch;
             }
             if(ferror(stdin)) {status=2;break;}
             if(ch==EOF && !n && !invalid) break;
+            if(!invalid && n && prompt[n-1]=='\r') --n;
+            if(draft.capture) {draft_line(&draft,prompt,n,invalid,&status);continue;}
             if(invalid) {fputs("Invalid input line\n",stderr);status=2;continue;}
-            if(n && prompt[n-1]=='\r') --n;
+            int dc=draft_command(&draft,prompt,n);
+            if(dc==1) continue;
+            if(dc==2) {
+                if(agent_ask(ask,&c,draft.bytes,draft.used,&result)) {
+                    if(!status) status=1;
+                    fputs("Staged draft retained\n",stderr);continue;
+                }
+                draft_reset(&draft);
+                if(fwrite(response,1,result.len,stdout)!=result.len || fputc('\n',stdout)==EOF || fflush(stdout)) {if(!status) status=1;break;}
+                continue;
+            }
             if(n==5 && !memcmp(prompt,"/quit",5)) break;
             if(n>5 && !memcmp(prompt,"/help",5) && (prompt[5]==' ' || prompt[5]=='\t')) {
                 help_topic(stderr,prompt+5,n-5);
                 continue;
             }
             if(n==5 && !memcmp(prompt,"/help",5)) {
-                fputs("/help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes [N] /keep-turns N /keep-preview N /status /context-refresh /models /models-refresh /model N /model-info /history-save PATH /history-load PATH /history-find LITERAL /history-turn N /history-remove-preview N /history-remove N",stderr);
+                fputs("/help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes [N] /keep-turns N /keep-preview N /status /context-refresh /models /models-refresh /model N /model-info /history-save PATH /history-load PATH /history-find LITERAL /history-turn N /history-remove-preview N /history-remove N /draft-begin /draft-end /draft-abort /draft-show /draft-info /draft-send /draft-discard",stderr);
 #ifdef AGENT_ENABLE_TOKEN_USAGE
                 fputs(" /usage",stderr);
 #endif
@@ -963,6 +1047,9 @@ int main(int argc,char **argv)
             if(agent_ask(ask,&c,prompt,n,&result)) {if(!status) status=1;continue;}
             if(fwrite(response,1,result.len,stdout)!=result.len || fputc('\n',stdout)==EOF || fflush(stdout)) {if(!status) status=1;break;}
         }
+        if(draft.capture) fputs("Unfinished draft discarded on exit\n",stderr);
+        else if(draft.used) fputs("Unsent draft discarded on exit\n",stderr);
+        draft_reset(&draft);
     } else {
         size_t n=fread(prompt,1,sizeof prompt,stdin);
         if(ferror(stdin)||!n||n>AGENT_LIMIT||memchr(prompt,0,n)) status=2;

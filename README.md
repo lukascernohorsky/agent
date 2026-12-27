@@ -934,6 +934,16 @@ or sends a request. Imported text is still temporary until separate Apply.
 
 ### Terminal multiline draft
 
+The native `agent … --interactive` CLI also provides the seven in-memory
+commands below (begin, end, abort, show, info, send, discard). It preserves
+input bytes after the existing terminal CRLF normalization, joins with LF,
+and displays non-printable/non-ASCII bytes using `\xNN` escapes. The
+1 MiB capture bound is separate from the history budget: a full-size
+staged prompt may be refused by history preflight without a network request.
+Invalid capture drains until an explicit delimiter. A failed send retains
+the draft; successful provider completion clears it. Native staging does
+not provide draft file load/save and never persists a draft automatically.
+
 The Tcl terminal also supports a session-only staged prompt. Enter
 `/draft-begin`, type literal lines, then `/draft-end` to stage the
 buffer without sending it. Lines are joined with LF; an ending blank line

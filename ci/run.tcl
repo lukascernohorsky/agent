@@ -52,6 +52,8 @@ if {$libai ne {}} {
     if {$fixture ne {}} {
         set ::env(AGENT_REQUIRE_OPTIONS) 1
         try {run $make {*}$flags LIBAI_FIXTURE=$fixture TCLSH=[info nameofexecutable] integration} finally {unset ::env(AGENT_REQUIRE_OPTIONS)}
+    } else {
+        run $make {*}$flags TCLSH=[info nameofexecutable] check-native-draft
     }
     if {$stage ne {}} {
         run $make {*}$flags install DESTDIR=$stage PREFIX=/usr/local

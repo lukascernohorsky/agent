@@ -213,6 +213,15 @@ Apply dočasný.
 
 ### Víceřádkový koncept v terminálu
 
+Nativní režim `agent … --interactive` podporuje stejných sedm paměťových
+příkazů (begin, end, abort, show, info, send, discard). Po obvyklé
+normalizaci CRLF zachovává bajty vstupu, spojuje řádky LF a nebezpečné či
+netisknutelné bajty zobrazuje jako `\xNN`. Limit konceptu 1 MiB je oddělený
+od limitu historie; při nedostatku místa se odeslání odmítne ještě před
+síťovým požadavkem. Neplatný vstup se dočte až k ukončovacímu příkazu,
+neúspěšné odeslání koncept zachová, úspěšné jej vymaže. Nativní režim
+nemá načítání ani ukládání konceptu do souboru a nic neukládá automaticky.
+
 Tcl terminál podporuje lokální koncept uchovaný pouze po dobu relace.
 Příkaz `/draft-begin` zahájí zadávání doslovných řádků a `/draft-end`
 uloží dočasný koncept bez odeslání. Řádky se spojují LF; koncový prázdný

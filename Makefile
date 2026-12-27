@@ -55,6 +55,8 @@ integration:
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -Isrc -I"$(LIBAI_INCLUDE)" src/agent.c src/session_archive.c tests/session-archive-stream.c $(LIBAI_ARCHIVE) $(LDFLAGS) `$(PKG_CONFIG) --libs libcurl` -o build/session-archive-stream
 	$(TCLSH) tests/session-archive-fixture.tcl $(TCLSH) tests/session-archive-loopback.tcl ./build/agent ./build/session-archive-stream
 	$(TCLSH) tests/history-turn-fixture.tcl $(TCLSH) tests/history-turn-loopback.tcl ./build/agent
+	$(TCLSH) tests/draft-native-fixture.tcl $(TCLSH) tests/draft-native-loopback.tcl ./build/agent
+	$(MAKE) check-native-draft
 	$(TCLSH) tests/sampling-fixture.tcl $(TCLSH) tests/sampling-loopback.tcl ./build/agent
 	$(TCLSH) tests/generation-options.tcl ./build/agent "$(LIBAI_FIXTURE)"
 .PHONY: integration
@@ -124,3 +126,14 @@ check-history-turn-tools:
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -I"$(LIBAI_INCLUDE)" -DAGENT_ENABLE_TOKEN_USAGE -Dide_provider_execute=agent_turn_provider_execute $(AGENT_SOURCES) tests/history_turn_mock.c $(LIBAI_ARCHIVE) $(LDFLAGS) `$(PKG_CONFIG) --libs libcurl` -o build/history-turn-on
 	$(TCLSH) tests/history-turn-mock.tcl ./build/history-turn-on on
 .PHONY: check-history-turn-tools
+
+
+# Local draft controls use a provider stub that terminates if reached.
+check-native-draft:
+	$(TCLSH) ci/check-native-host.tcl
+	mkdir -p build
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -I"$(LIBAI_INCLUDE)" -Dide_provider_execute=agent_draft_no_request $(AGENT_SOURCES) tests/draft_no_request.c $(LIBAI_ARCHIVE) $(LDFLAGS) `$(PKG_CONFIG) --libs libcurl` -o build/draft-off
+	$(TCLSH) tests/draft-native.tcl ./build/draft-off
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -I"$(LIBAI_INCLUDE)" -DAGENT_ENABLE_TOKEN_USAGE -Dide_provider_execute=agent_draft_no_request $(AGENT_SOURCES) tests/draft_no_request.c $(LIBAI_ARCHIVE) $(LDFLAGS) `$(PKG_CONFIG) --libs libcurl` -o build/draft-on
+	$(TCLSH) tests/draft-native.tcl ./build/draft-on
+.PHONY: check-native-draft
