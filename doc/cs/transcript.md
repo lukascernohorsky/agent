@@ -336,7 +336,7 @@ ani návratový stav chatu. `/clear` a skutečná změna modelu pozorování
 zruší. Funkce využívá nové rozhraní knihovny libai #93 a je dostupná jen
 v trvalém nativním interaktivním CLI.
 
-Kandidát funkce `/model-info` připíná libai #93, commit
+Předchozí kandidát funkce `/model-info` připínal libai #93, commit
 `c2aeac662ea333337278c2367439033294525c8e3e2d3c844880570fc206385f`,
 strom `22e026ef1f812d72254154a374a224c9512c7555fafcef1d404ca1cdd8891fab`.
 Obě linuxové nativní úlohy i úloha FreeBSD ověřují přesné připnutí.
@@ -376,3 +376,24 @@ musí být neprázdná a nesmí obsahovat NUL. Limity jsou 1 MiB zpráv,
 jen běžný soubor do dočasného bufferu a až po úplné kontrole a úspěšném
 uzavření se historie zveřejní. Nic se nevyřazuje automaticky, model se
 nemění; neúplnou historii nelze uložit ani nahradit bez `/clear`.
+
+
+## Textová odpověď a oddělené metainformace
+
+Knihovna libai #94 rozlišuje samostatné pole `message.thinking` (Ollama)
+a `reasoning_content` (llama.cpp) od viditelného textu. Agent pracuje pouze
+s událostmi viditelného obsahu; samostatná metadata se nezobrazují,
+neukládají do přepisu či archivu relace ani nevracejí poskytovateli jako
+historie konverzace. Dokončení obsahující jen metadata bez viditelné
+odpovědi selže, nevytvoří zdánlivě úspěšný prázdný tah. Tato změna
+nezapíná další požadavky ani nemění režim poskytovatele.
+
+Izolovaný lokální test ověřuje první a obnovený nativní chat, přesné
+bajty archivu, export přepisu Tcl terminálu a odmítnutí odpovědi jen s
+metadaty pro oba poskytovatele. Samostatný C test adaptéru instalované
+libai používá tentýž archiv a ověřuje oddělení metadat v dílčích
+streamových rámcích i selhání streamu bez viditelného obsahu. Jde o
+integrační kontrolu knihovny, nikoli nový streamový režim Agenta.
+Aktuální kandidát připíná libai #94, commit
+`0d04782e1637b1712bca2c252ec96bfdfd1c8e77ba3e773753533e66546f43b0`,
+strom `a1d4a3e5e86eb853914e8a6ce83baf2f57ac54aa876c847816a2a3b195f5288c`.

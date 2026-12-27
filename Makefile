@@ -50,7 +50,8 @@ integration:
 	$(TCLSH) "$(LIBAI_FIXTURE)" $(TCLSH) tests/runtime-context-loopback.tcl ./build/agent
 	$(TCLSH) "$(LIBAI_FIXTURE)" $(TCLSH) tests/model-catalog-loopback.tcl ./build/agent
 	$(TCLSH) "$(LIBAI_FIXTURE)" $(TCLSH) tests/model-info-loopback.tcl ./build/agent
-	$(TCLSH) tests/session-archive-fixture.tcl $(TCLSH) tests/session-archive-loopback.tcl ./build/agent
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -Isrc -I"$(LIBAI_INCLUDE)" src/agent.c src/session_archive.c tests/session-archive-stream.c $(LIBAI_ARCHIVE) $(LDFLAGS) `$(PKG_CONFIG) --libs libcurl` -o build/session-archive-stream
+	$(TCLSH) tests/session-archive-fixture.tcl $(TCLSH) tests/session-archive-loopback.tcl ./build/agent ./build/session-archive-stream
 	$(TCLSH) tests/generation-options.tcl ./build/agent "$(LIBAI_FIXTURE)"
 .PHONY: integration
 

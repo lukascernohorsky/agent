@@ -167,6 +167,27 @@ regular file, and publishes only after successful close; no implicit
 eviction or model change occurs. An incomplete in-memory conversation
 cannot be exported or replaced; use `/clear` explicitly if needed.
 
+### Text-only provider responses and separated metadata
+
+The pinned libai #94 accepts text responses that include a separate
+ordinary `message.thinking` (Ollama) or `reasoning_content` (llama.cpp)
+metadata field. Agent consumes only visible text events; the separate
+metadata is not rendered, included in transcripts or session archives,
+or sent back as conversation history. A metadata-only completion without
+visible content fails the request, rather than producing an apparently
+successful empty turn. Legacy adapters or different response schemas are
+not silently guessed. There is no automatic request, reasoning-mode
+change, or additional provider operation enabled by this update.
+
+An isolated loopback integration control verifies initial and resumed
+native chats, exact binary archive bytes, Tcl terminal transcript export,
+and metadata-only rejection for each provider. A separate C test using
+the installed libai stream adapter consumes the same saved history and
+checks that split metadata frames do not become visible text and that a
+metadata-only stream fails without changing the archive. This is a
+library integration control, not a new streaming mode for Agent's native
+CLI or its one-shot Tcl frontends.
+
 ### Optional Ollama model context metadata
 
 Configure a full model-information endpoint separately from both the chat
@@ -284,12 +305,15 @@ refer to their respective development checkpoints. The earlier consolidated cand
 pinned libai #92 at commit
 `92c43127ccdfa6c4a468e34a1fc37524a8cba4fa72bf3defdb2f131da0e073fe`
 and tree `5ca6dcdb19a4aef2348945982fa52812befe7b8aa3edafa7d69df97967451cd1`;
-both Linux native jobs and the FreeBSD job verify that pin. The current model
-metadata candidate pins libai #93 at commit
+both Linux native jobs and the FreeBSD job verify that pin. The earlier model
+metadata candidate pinned libai #93 at commit
 `c2aeac662ea333337278c2367439033294525c8e3e2d3c844880570fc206385f`
 and tree `22e026ef1f812d72254154a374a224c9512c7555fafcef1d404ca1cdd8891fab`;
 all native jobs verify that exact pin. Libai native #124 and C17 #230
-completed successfully (3/3 jobs). Agent C17 remains independent of libai.
+completed successfully (3/3 jobs). Agent C17 remains independent of libai. The current
+text-metadata qualification candidate pins libai #94 at commit
+`0d04782e1637b1712bca2c252ec96bfdfd1c8e77ba3e773753533e66546f43b0`
+and tree `a1d4a3e5e86eb853914e8a6ce83baf2f57ac54aa876c847816a2a3b195f5288c`.
 
 The [portable CI script](ci/run.tcl) is also runnable locally.
 For an already staged libai installation and its fixture:
