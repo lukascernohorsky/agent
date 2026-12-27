@@ -18,7 +18,7 @@ source [file join $root ci freebsd-baseline.tcl]
 ::agent::ci::checkNativeHost
 cd $root
 # Qualification must not inherit a developer's optional sampling preferences.
-foreach key {AGENT_TEMPERATURE_MILLI AGENT_TOP_P_MILLI AGENT_TOP_K AGENT_SEED AGENT_RESPONSE_FORMAT} {unset -nocomplain ::env($key)}
+foreach key {AGENT_TEMPERATURE_MILLI AGENT_TOP_P_MILLI AGENT_TOP_K AGENT_SEED AGENT_RESPONSE_FORMAT AGENT_STOP_1 AGENT_STOP_2 AGENT_STOP_3 AGENT_STOP_4} {unset -nocomplain ::env($key)}
 proc run {args} {
     puts [list {*}$args]
     if {[catch {exec {*}$args >@stdout 2>@stderr} message options]} {
@@ -52,7 +52,8 @@ if {$libai ne {}} {
     if {$fixture ne {}} {
         set ::env(AGENT_REQUIRE_OPTIONS) 1
         set ::env(AGENT_REQUIRE_RESPONSE_FORMAT) 1
-        try {run $make {*}$flags LIBAI_FIXTURE=$fixture TCLSH=[info nameofexecutable] integration} finally {unset ::env(AGENT_REQUIRE_OPTIONS) ::env(AGENT_REQUIRE_RESPONSE_FORMAT)}
+        set ::env(AGENT_REQUIRE_STOP_SEQUENCES) 1
+        try {run $make {*}$flags LIBAI_FIXTURE=$fixture TCLSH=[info nameofexecutable] integration} finally {unset ::env(AGENT_REQUIRE_OPTIONS) ::env(AGENT_REQUIRE_RESPONSE_FORMAT) ::env(AGENT_REQUIRE_STOP_SEQUENCES)}
     } else {
         run $make {*}$flags TCLSH=[info nameofexecutable] check-native-draft
     }
@@ -67,6 +68,7 @@ if {$libai ne {}} {
         if {[lindex $binaryBytes 0] ne [lindex $binaryBytes 1]} {error "Installed agent differs from qualified executable"}
         run $installed --help-commands
         run [info nameofexecutable] tests/response-format-local.tcl $installed
+        run [info nameofexecutable] tests/stop-local.tcl $installed
         run $make install-frontends DESTDIR=$stage PREFIX=/usr/local
         run [info nameofexecutable] tests/install-frontends.tcl [file join $stage usr local]
     }

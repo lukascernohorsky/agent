@@ -460,7 +460,7 @@ static void help_topic(FILE *stream,const char *topic,size_t length)
         {"context","/context: show local diagnostic budget, history and last explicit runtime observation."},
         {"context-refresh","/context-refresh: explicitly query configured Ollama /api/ps for the selected model."},
         {"model-info","/model-info: explicitly query configured Ollama /api/show for the selected model metadata."},
-        {"provider","/provider: show configured provider, model and requested generation/response settings without a request."},
+        {"provider","/provider: show configured provider, model and requested generation/response/stop settings without a request."},
         {"models","/models: show the last explicit model catalog observation locally."},
         {"models-refresh","/models-refresh: explicitly list models using the configured full endpoint."},
         {"model","/model N: select a numbered catalog entry locally; changing models requires empty history."},
@@ -596,6 +596,11 @@ int main(int argc,char **argv)
 #else
         puts("JSON-object response mode unavailable in this libai build.");
 #endif
+#ifdef LIBAI_HAVE_STOP_SEQUENCES
+        puts("Stop sequences: AGENT_STOP_1..AGENT_STOP_4 (contiguous explicit UTF-8 strings; 1..256 bytes each; no trimming/splitting; unset omits).");
+#else
+        puts("Stop sequence settings unavailable in this libai build.");
+#endif
         return 0;
     }
     int interactive=argc==5 && !strcmp(argv[4],"--interactive");
@@ -680,6 +685,31 @@ int main(int argc,char **argv)
 #ifndef LIBAI_HAVE_JSON_OBJECT_RESPONSE
     if(response_json) {fputs("JSON-object response mode requires a newer libai build\n",stderr);return 2;}
 #endif
+    static const char *const stop_env[]={"AGENT_STOP_1","AGENT_STOP_2","AGENT_STOP_3","AGENT_STOP_4"};
+    size_t stop_count=0;
+#ifdef LIBAI_HAVE_STOP_SEQUENCES
+    char stop_bytes[LIBAI_STOP_MAX_COUNT][LIBAI_STOP_MAX_BYTES];
+    ide_chat_text stop_items[LIBAI_STOP_MAX_COUNT];
+    for(size_t i=0;i<sizeof stop_env/sizeof stop_env[0];++i) {
+        const char *value=getenv(stop_env[i]);
+        if(!value) continue;
+        size_t n=0;
+        while(n<LIBAI_STOP_MAX_BYTES && value[n]) ++n;
+        if(i!=stop_count || !n || value[n]) {
+            fprintf(stderr,"Invalid %s (contiguous nonempty 1..256 byte stop sequences required)\n",stop_env[i]);return 2;
+        }
+        memcpy(stop_bytes[stop_count],value,n);
+        stop_items[stop_count]=(ide_chat_text){stop_bytes[stop_count],n};
+        ++stop_count;
+    }
+    libai_stop_sequences stop={.items=stop_items,.count=stop_count};
+    if(!libai_stop_sequences_valid(stop)) {
+        fputs("Invalid AGENT_STOP_1..AGENT_STOP_4 (distinct valid UTF-8, no disallowed controls)\n",stderr);return 2;
+    }
+#else
+    for(size_t i=0;i<sizeof stop_env/sizeof stop_env[0];++i)
+        if(getenv(stop_env[i])) {fputs("Stop sequences require a newer libai build\n",stderr);return 2;}
+#endif
     if(ide_http_init()) return 1;
     ide_ollama_config o={NULL,120000,argv[2]};
     ide_llama_config l={NULL,120000,argv[2]};
@@ -720,6 +750,14 @@ int main(int argc,char **argv)
         .sampling=sampling,.format=LIBAI_RESPONSE_JSON_OBJECT};
     if(response_json) c.provider=strcmp(argv[1],"ollama")?
         libai_llama_provider_format(&llama_format):libai_ollama_provider_format(&ollama_format);
+#endif
+#ifdef LIBAI_HAVE_STOP_SEQUENCES
+    libai_ollama_stop_config ollama_stop={.base=ollama_format,.stop=stop};
+    libai_llama_stop_config llama_stop={.base=llama_format,.stop=stop};
+    ollama_stop.base.format=llama_stop.base.format=response_json?
+        LIBAI_RESPONSE_JSON_OBJECT:LIBAI_RESPONSE_TEXT;
+    if(stop_count) c.provider=strcmp(argv[1],"ollama")?
+        libai_llama_provider_stop(&llama_stop):libai_ollama_provider_stop(&ollama_stop);
 #endif
     static agent_session session;
     c.session=interactive?&session:NULL;
@@ -864,6 +902,8 @@ int main(int argc,char **argv)
                 fputs("CLI request mode: chat (non-streaming)\n",stderr);
                 fprintf(stderr,"Requested response format: %s\n",response_json?
                     "json-object (validated complete object; not schema or remote capability verification)":"text (default)");
+                fprintf(stderr,"Requested stop sequences: %zu%s\n",stop_count,stop_count?
+                    " (server preference; not verified; values hidden)":" (omitted; server default)");
                 fprintf(stderr,"Runtime context endpoint: %s\n",
                     c.runtime_url && *c.runtime_url?"configured (not verified)":"not configured");
                 fprintf(stderr,"Model info endpoint: %s\n",

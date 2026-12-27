@@ -62,6 +62,10 @@ integration:
 	if ./build/agent --help | grep -q '^Response format: AGENT_RESPONSE_FORMAT='; then \
 	    $(TCLSH) tests/response-format-fixture.tcl $(TCLSH) tests/response-format-loopback.tcl ./build/agent; \
 	fi
+	$(TCLSH) tests/stop-local.tcl ./build/agent
+	if ./build/agent --help | grep -q '^Stop sequences: AGENT_STOP_1'; then \
+	    $(TCLSH) tests/stop-fixture.tcl $(TCLSH) tests/stop-loopback.tcl ./build/agent; \
+	fi
 	$(TCLSH) tests/generation-options.tcl ./build/agent "$(LIBAI_FIXTURE)"
 .PHONY: integration
 

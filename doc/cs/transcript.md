@@ -224,6 +224,19 @@ bez částečného výstupu či zápisu do historie. Koncept zůstane při selh�
 uložen v paměti. Při načtení archivu se používá aktuálně zvolený formát.
 Starší libai podporuje text, ale režim JSON objektu jednoznačně odmítne.
 
+### Volitelné ukončovací sekvence
+
+Nativní CLI umožňuje nastavit až čtyři sekvence `AGENT_STOP_1` až
+`AGENT_STOP_4`. Proměnné musí navazovat od první, každá obsahuje
+1–256 bajtů platného UTF-8, nesmí být prázdná ani duplicitní.
+Mezery, čárky, LF, CR a tabulátory jsou doslovné, nic se nedělí ani
+neořezává. Bez nastavených proměnných se parametr vůbec neodesílá.
+Starší libai explicitní nastavení odmítne. Jde o předvolbu serveru,
+nikoli ověření jeho schopností; vrácený text se na klientovi nikdy
+nezkracuje. Sekvence lze kombinovat s nastavením generování, samplingem
+a JSON formátem. Archiv uchovává zprávy, ne nastavení modelu, při
+obnovení se používají aktuální předvolby.
+
 ### Víceřádkový koncept v terminálu
 
 Nativní režim `agent … --interactive` podporuje stejných sedm paměťových

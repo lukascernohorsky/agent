@@ -73,6 +73,18 @@ content. A failed staged send retains the draft; an archive stores
 messages only and replay uses the current explicit format setting.
 Older libai versions support text and reject explicit JSON-object mode.
 
+Native CLI stop preferences are independently opt-in via `AGENT_STOP_1`…
+`AGENT_STOP_4`. Set contiguous variables starting at 1; each is a nonempty
+distinct valid UTF-8 string of 1–256 bytes. Spaces, commas, LF, CR and tabs
+are literal, not separators; no trimming or normalization occurs.
+Unsetting all variables omits the stop field entirely. Older libai builds
+reject explicit stop settings. Stop preferences are sent to the server
+and do not prove that the server supports them; content returned by the
+server is never locally truncated at a stop string. They compose with
+sampling, generation and response format; archives retain messages, not
+model settings, and repeat requests use the current explicit preferences.
+
+
 
 Example endpoints for locally running providers (replace model IDs and
 URLs with your own trusted settings):
