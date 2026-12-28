@@ -131,6 +131,45 @@ proc ::agent::terminalDraftLinePlan {bytes lines line} {
     if {$next > [::agent::promptByteLimit]} {return [list invalid $bytes {}]}
     return [list ready $next $line]
 }
+# Local, literal, case-sensitive replacement. First locate bounded,
+# non-overlapping original ranges, then preflight the exact byte budget.
+# Do not alter the staged draft unless the entire replacement succeeds.
+proc ::agent::terminalDraftReplaceAll {draft query replacement} {
+    if {[string first "\u0000" $query] >= 0 ||
+        [string first "\u0000" $replacement] >= 0} {
+        return [list invalid 0 $draft]
+    }
+    set state [::agent::draftFindState $query $draft]
+    if {$state ne "ready"} {return [list $state 0 $draft]}
+    if {[::agent::utf8Bytes $replacement] > 4096} {
+        return [list replacement 0 $draft]
+    }
+    set indices {}
+    set start 0
+    set width [string length $query]
+    while {[set at [string first $query $draft $start]] >= 0} {
+        lappend indices $at
+        if {[llength $indices] > [::agent::draftReplaceLimit]} {
+            return [list count 0 $draft]
+        }
+        set start [expr {$at + $width}]
+    }
+    lassign [::agent::draftReplacePlan $query $replacement $draft \
+        [lrepeat [llength $indices] $query]] state count
+    if {$state ne "ready"} {return [list $state 0 $draft]}
+    set next {}
+    set start 0
+    foreach at $indices {
+        append next [string range $draft $start [expr {$at - 1}]] $replacement
+        set start [expr {$at + $width}]
+    }
+    append next [string range $draft $start end]
+    if {$next eq ""} {return [list empty-result 0 $draft]}
+    if {[catch {::agent::draftFileBytes $next}]} {
+        return [list invalid 0 $draft]
+    }
+    return [list ready $count $next]
+}
 proc ::agent::terminalDraftSummary {text} {
     set lines [expr {$text eq "" ? 0 : 1 + [regexp -all {\n} $text]}]
     return "Lines: $lines; UTF-8 bytes: [::agent::utf8Bytes $text]"

@@ -289,6 +289,16 @@ nevymaže. Cesty s mezerami se berou doslovně za oddělovačem příkazu.
 Jde o výslovné lokální souborové operace, ne automatické ukládání;
 neodeslaný koncept při ukončení relace zanikne.
 
+Příkaz `/draft-find LITERAL` zobrazí nejvýše 100 odpovídajících řádků
+konceptu; řídicí znaky terminálu se při zobrazení nahradí.
+`/draft-replace-all QUERY REPLACEMENT` přijímá přesně dvě doslovné položky
+seznamu Tcl, například `/draft-replace-all {starý text} {nový text}`.
+Prázdná náhrada `{}` odstraní výskyty. Hledání rozlišuje velikost písmen,
+výskyty se nepřekrývají, text se nevyhodnocuje a nic se neodesílá.
+Před nahrazením se ověřuje limit konceptu 1 MiB UTF-8, 4096 bajtů
+na argument a 1024 výskytů. Odmítnutí ponechá původní text;
+k úplnému vymazání slouží `/draft-discard`.
+
 ### Výslovné ověření běhového okna Ollama (nativní CLI)
 
 Pro nativní příkazový režim `--interactive` lze nastavit úplnou adresu

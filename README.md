@@ -1013,6 +1013,15 @@ clear the draft. Paths containing spaces are taken literally after the
 command separator. These are explicit local file operations, not automatic
 persistence: unsent draft text is discarded on exit.
 
+Use `/draft-find LITERAL` to show at most 100 matching lines of the staged
+draft, with terminal control characters sanitized. `/draft-replace-all QUERY
+REPLACEMENT` accepts exactly two literal Tcl-list elements, for example
+`/draft-replace-all {old text} {new text}`; use `{}` as the replacement to
+remove matches. Matching is case-sensitive and non-overlapping. Neither
+command evaluates the text or sends a request. Replacement preflights the
+1 MiB UTF-8 draft limit, 4096-byte arguments and 1024 matches. A rejected
+replacement retains the original; use `/draft-discard` to empty it explicitly.
+
 The failed-prompt recovery candidate is locally qualified against the
 relocated libai #99 SDK (commit
 `13c9603881bc8a38f4ff8dec6aec9caa6b44363acc05dc2d244f08b784eff4d3`,

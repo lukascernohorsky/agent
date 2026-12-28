@@ -619,12 +619,83 @@ test terminal-draft-file-wire {Actual subprocess receives exact external UTF-8 b
     set out [exec -keepnewline -- [info nameofexecutable] $terminal [info nameofexecutable] $binaryMock unused unused << "/draft-load $wirePath\n/draft-send\n/quit\n"]
     expr {[string first "wire:[binary encode hex [encoding convertto utf-8 $wireContent]]" $out] >= 0}
 } -cleanup {file delete -- $wirePath; ::tcltest::removeFile terminal-draft-binary-mock.tcl} -result 1
+test terminal-draft-edited-wire {Explicit send receives exact edited UTF-8 bytes including CRLF/BOM} -constraints utf8locale -setup {
+    close [file tempfile wirePath]; file delete -- $wirePath
+    set content "\ufeffč$emoji old\r\nold\r"
+    set expected "\ufeffč$emoji new\r\nnew\r"
+    ::agent::writeNewDraftFile $wirePath $content
+    set binaryMock [::tcltest::makeFile {
+        fconfigure stdin -translation binary -encoding binary
+        puts -nonewline "wire:[binary encode hex [read stdin]]"
+    } terminal-draft-edited-binary-mock.tcl]
+} -body {
+    set terminal [file join $root ui terminal.tcl]
+    set out [exec -keepnewline -- [info nameofexecutable] $terminal [info nameofexecutable] $binaryMock unused unused << "/draft-load $wirePath\n/draft-replace-all old new\n/status\n/draft-send\n/quit\n"]
+    list [regexp -all {wire:} $out] \
+        [expr {[string first "wire:[binary encode hex [encoding convertto utf-8 $expected]]" $out] >= 0}] \
+        [expr {[string first {Session: 0 completed, 0 failed, 0 rejected; exit status so far: 0} $out] >= 0}]
+} -cleanup {file delete -- $wirePath; ::tcltest::removeFile terminal-draft-edited-binary-mock.tcl} -result {1 1 1}
 test terminal-draft-malformed-commands {Recognized malformed local commands do not call the child} -body {
     lassign [terminal_run "/draft-begin extra\n/draft-send extra\n/draft-load\n/draft-save\n/draft-end\n/draft-abort\n/status\n/quit\n"] status out
     list $status [regexp -all {reply:} $out] [regexp -all {Usage: /draft-} $out] \
         [regexp -all {No active draft capture} $out] \
         [expr {[string first {Session: 0 completed, 0 failed, 0 rejected; exit status so far: 0} $out] >= 0}]
 } -result {0 0 4 2 1}
+test terminal-draft-replace-literal {Non-overlapping literal, case-sensitive replacement with exact retained line endings} -body {
+    list [::agent::terminalDraftReplaceAll "\ufeff\[x\] [format %s $emoji]\r\n\[x\]\n\[X\]" {[x]} {new $literal}] \
+        [::agent::terminalDraftReplaceAll aaaa aa a] \
+        [::agent::terminalDraftReplaceAll abc b {}] \
+        [::agent::terminalDraftReplaceAll abc abc {}] \
+        [::agent::terminalDraftReplaceAll abc abc abc] \
+        [::agent::terminalDraftReplaceAll abc z a]
+} -result [list [list ready 2 "\ufeffnew \$literal $emoji\r\nnew \$literal\n\[X\]"] \
+    {ready 2 aa} {ready 1 ac} {empty-result 0 abc} {unchanged 0 abc} {missing 0 abc}]
+test terminal-draft-replace-limits {Atomic refusal for exact byte and count limits and NUL arguments} -body {
+    set atLimit "[string repeat x 1048575]a"
+    set many [string repeat a 1025]
+    set accepted [::agent::terminalDraftReplaceAll [string repeat a 1024] a b]
+    set rejected [::agent::terminalDraftReplaceAll $many a b]
+    set over [::agent::terminalDraftReplaceAll $atLimit a é]
+    list [lindex $accepted 0] [lindex $accepted 1] \
+        [expr {[lindex $accepted 2] eq [string repeat b 1024]}] \
+        [lindex $rejected 0] [expr {[lindex $rejected 2] eq $many}] \
+        [lindex $over 0] [expr {[lindex $over 2] eq $atLimit}] \
+        [lindex [::agent::terminalDraftReplaceAll abc {} z] 0] \
+        [lindex [::agent::terminalDraftReplaceAll abc "a\u0000" z] 0] \
+        [lindex [::agent::terminalDraftReplaceAll abc a "\u0000"] 0] \
+        [lindex [::agent::terminalDraftReplaceAll abc [string repeat é 2049] z] 0] \
+        [lindex [::agent::terminalDraftReplaceAll abc a [string repeat é 2049]] 0]
+} -result {ready 1024 1 count 1 over 1 empty invalid invalid query replacement}
+test terminal-draft-edit-commands {Find and replace local draft, preserve exact saved content and no implicit send} -constraints utf8locale -setup {
+    close [file tempfile inPath]; file delete -- $inPath
+    close [file tempfile outPath]; file delete -- $outPath
+    set content "\ufeffč $emoji \[old\]\r\n\[old\] \[OLD\]\n"
+    set expected "\ufeffč $emoji new\r\nnew \[OLD\]\n"
+    ::agent::writeNewDraftFile $inPath $content
+} -body {
+    set commands [list "/draft-load $inPath" {/draft-find [old]} \
+        {/draft-replace-all {[old]} new} {/draft-replace-all new new} \
+        {/draft-replace-all missing {}} {/draft-replace-all {} Z} \
+        "/draft-replace-all new" "/draft-replace-all new \{unclosed" \
+        "/draft-save $outPath" /status /draft-send /status /quit]
+    lassign [terminal_run "[join $commands \n]\n"] status out
+    list $status [expr {[::agent::readDraftFile $outPath] eq $expected}] \
+        [expr {[string first {2: [old] [OLD]} $out] >= 0}] \
+        [expr {[string first {Replaced 2 literal matches; draft staged} $out] >= 0}] \
+        [regexp -all {No draft changes} $out] \
+        [regexp -all {Usage: /draft-replace-all} $out] \
+        [regexp -all {reply:} $out] \
+        [expr {[string first {Session: 0 completed, 0 failed, 0 rejected; exit status so far: 0} $out] >= 0}] \
+        [expr {[string first {Session: 1 completed, 0 failed, 0 rejected; exit status so far: 0} $out] >= 0}]
+} -cleanup {file delete -- $inPath $outPath} -result {0 1 1 1 2 2 1 1 1}
+test terminal-draft-find-bounds {Limit matches and sanitize terminal control text from local draft} -body {
+    set lines [string repeat "x\x1b\n" 101]
+    lassign [terminal_run "/draft-begin\n${lines}/draft-end\n/draft-find x\n/draft-discard\n/status\n/quit\n"] status out
+    list $status [expr {[string first "100: x?" $out] >= 0}] \
+        [expr {[string first "101: x?" $out] < 0}] \
+        [expr {[string first "Only first 100 matching lines shown" $out] >= 0}] \
+        [expr {[string first "\x1b" $out] < 0}] [regexp -all {reply:} $out]
+} -result {0 1 1 1 1 0}
 ::tcltest::removeFile terminal-mock.tcl
 # Use tclsh deliberately: --help and malformed arguments need no Tk display.
 foreach {name launch} {gui wish terminal tclsh} {

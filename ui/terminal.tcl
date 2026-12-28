@@ -94,6 +94,7 @@ while {1} {
         puts "Transcript bookmarks: /transcript-bookmark ?LINE?, /transcript-bookmarks, /transcript-bookmark-go ID, /transcript-unbookmark ID, /transcript-bookmarks-clear"
         puts "Local multiline draft: /draft-begin, /draft-end, /draft-abort, /draft-show, /draft-info, /draft-send, /draft-discard"
         puts "Draft files: /draft-load PATH, /draft-save PATH (new file only). Draft commands never send except /draft-send."
+        puts "Draft editing: /draft-find LITERAL, /draft-replace-all QUERY REPLACEMENT (two Tcl list elements, never evaluated)."
         puts "Each ordinary prompt starts an independent request; this frontend does not keep conversation history."
         puts "The local transcript retains only successful displayed exchanges for this session; it is never sent with a request."
         continue
@@ -248,10 +249,17 @@ while {1} {
     # staged draft may itself be "/help" or another command-looking text:
     # send it as ordinary request data, without interpreting it again.
     set sendStaged 0
-    if {[regexp {^/draft-(begin|end|abort|show|info|send|discard|load|save)([ \t]|$)} $prompt -> action separator]} {
+    if {[regexp {^/draft-(begin|end|abort|show|info|send|discard|load|save|find|replace-all)([ \t]|$)} $prompt -> action separator]} {
         set arg [string range $prompt [string length "/draft-$action$separator"] end]
         if {$action in {load save}} {
             if {$arg eq ""} {puts "Usage: /draft-$action PATH"; continue}
+        } elseif {$action eq "find"} {
+            if {$arg eq ""} {puts "Usage: /draft-find LITERAL"; continue}
+        } elseif {$action eq "replace-all"} {
+            if {[string length $arg] > 32768 || [catch {llength $arg} argCount] || $argCount != 2} {
+                puts "Usage: /draft-replace-all QUERY REPLACEMENT"
+                continue
+            }
         } elseif {$separator ne ""} {
             puts "Usage: /draft-$action"
             continue
@@ -299,6 +307,39 @@ while {1} {
                     puts "Unable to save draft to a new file"
                 } else {
                     puts "Draft copy saved"
+                }
+            }
+            find {
+                if {$draft eq ""} {
+                    puts "No staged draft"
+                } elseif {[string first "\u0000" $arg] >= 0 ||
+                    [::agent::draftFindState $arg $draft] ne "ready"} {
+                    puts "Invalid or oversized draft query"
+                } else {
+                    lassign [::agent::terminalTranscriptFind $draft $arg 100] rows more
+                    if {$rows eq {}} {puts "No draft matches"}
+                    foreach row $rows {
+                        lassign $row number line
+                        puts "$number: [safeText $line]"
+                    }
+                    if {$more} {puts "Only first 100 matching lines shown"}
+                }
+            }
+            replace-all {
+                if {$draft eq ""} {
+                    puts "No staged draft"
+                } else {
+                    lassign $arg query replacement
+                    lassign [::agent::terminalDraftReplaceAll $draft $query $replacement] result count next
+                    switch -- $result {
+                        ready {
+                            set draft $next
+                            puts "Replaced $count literal matches; draft staged"
+                        }
+                        missing - unchanged {puts "No draft changes"}
+                        empty-result {puts "Replacement would empty draft; use /draft-discard"}
+                        default {puts "Draft replacement refused ($result); draft retained"}
+                    }
                 }
             }
             send {
