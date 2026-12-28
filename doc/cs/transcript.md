@@ -540,3 +540,9 @@ z dokončení, kde byly současně známy oba vstupní údaje. Nejde o odhad
 celkového využití ani o velikost kontextu. Chyba, změna historie,
 vymazání či načtení archivu minulá úspěšná měření nezruší; restart
 procesu souhrn vynuluje. Starší SDK zachová původní zobrazení.
+
+S libai #102 zobrazí stejná volba také přesný podíl cachovaných a
+celkových vstupních tokenů jako dvojici počtů, pouze pro dokončení,
+kde byly oba údaje skutečně změřeny. Součástí je počet těchto dokončení.
+Chybějící údaje se neodhadují a podíl při nulovém změřeném vstupu je
+označen jako nedostupný. Starší kompatibilní SDK zůstává u součtů.

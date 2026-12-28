@@ -1045,8 +1045,8 @@ retains the preceding successful measurement; a successful completion
 with absent metrics replaces it. Existing history mutations, archive load,
 model selection and changed/unreported runtime observations invalidate the
 last measurement. Cache metrics and this option are not stored in archives.
-The dependency pin is libai #100, with atomic detailed results after
-successful completion and the original ABI preserved.
+The current dependency pin is libai #102, with atomic detailed results
+after successful completion and the original ABI preserved.
 
 With libai #101 or newer, the opt-in display additionally reports process
 lifetime successful detailed completions and the measured cached-token sum,
@@ -1056,3 +1056,10 @@ are never subtracted. These are measured sums, not estimates of complete
 usage. Failure, history changes, clearing and loading archives do not undo
 past successful accounting; restarting the process resets it. The summary
 is not archived, does not alter budgets, and is omitted for older SDKs.
+
+With the libai #102 report helper the same opt-in view additionally
+shows the exact paired cached/input fraction as token counts, alongside
+the number of completions where both observations were available. Missing
+observations are excluded, not estimated; a measured zero denominator
+is explicitly unavailable rather than a percentage. Older compatible
+SDKs retain the measured-sum display.

@@ -20,6 +20,7 @@ proc invoke {provider scenario input} {
 }
 proc require {condition description} {if {![uplevel 1 [list expr $condition]]} {error $description}}
 set cumulative [expr {[string first {Process cache summary:} [exec -- $exe --help]]>=0}]
+set fraction [expr {[string first {Process cache fraction:} [exec -- $exe --help]]>=0}]
 foreach provider {ollama llama} {
     set ::env(AGENT_CACHE_DETAILS) 1
     set ::env(AGENT_CONTEXT_TOKENS) 100
@@ -27,7 +28,7 @@ foreach provider {ollama llama} {
     try {
         lassign [invoke $provider cycle "/usage\none\n/usage\ntwo\n/usage\nthree\n/usage\nfour\n/usage\nfive\n/usage\n/history-save $archive\n/undo\n/usage\n/history-load $archive\n/usage\n/clear\n/usage\n/quit\n"] rc output report
         set fd [open $archive rb];try {set archived [read $fd]} finally {close $fd}
-        require {[string first {AGENT_CACHE_DETAILS} $archived]<0 && [string first {cached_input} $archived]<0 && [string first {Last cached input tokens} $archived]<0 && [string first {Process successful detailed completions} $archived]<0 && [string first {Measured cached input sum} $archived]<0} {Archive stored cache settings or diagnostics}
+        require {[string first {AGENT_CACHE_DETAILS} $archived]<0 && [string first {cached_input} $archived]<0 && [string first {Last cached input tokens} $archived]<0 && [string first {Process successful detailed completions} $archived]<0 && [string first {Measured cached input sum} $archived]<0 && [string first {Measured paired cached fraction} $archived]<0} {Archive stored cache settings or diagnostics}
     } finally {file delete -- $archive}
     require {$rc==1 && $output eq "ok\nok\nok\nok\n"} {Failure was not isolated from successful transcript}
     set lines [regexp -all -inline {Last cached input tokens: [0-9]+ \(subset of input\)|Cached input tokens unavailable|Last uncached input tokens: [0-9]+|Uncached input tokens unavailable} $report]
@@ -42,14 +43,33 @@ foreach provider {ollama llama} {
         set pairedExpected [lmap {sum measured count} {60 1 1 60 1 1 160 2 2 160 2 3 160 2 4 160 2 4 160 2 4 160 2 4} {format {Measured paired uncached input sum: %d tokens (%d/%d completions)} $sum $measured $count}]
         require {$cache eq $cacheExpected && $paired eq $pairedExpected} "Partial measured coverage mismatch: $cache / $paired"
     }
+    if {$fraction} {
+        set observed [regexp -all -inline {Measured paired cached fraction: [0-9]+/[0-9]+ tokens \([0-9]+/[0-9]+ completions\)} $report]
+        set expected [lmap {cache input measured count} {40 100 1 1 40 100 1 1 40 200 2 2 40 200 2 3 40 200 2 4 40 200 2 4 40 200 2 4 40 200 2 4} {format {Measured paired cached fraction: %d/%d tokens (%d/%d completions)} $cache $input $measured $count}]
+        require {$observed eq $expected && [regexp -all {Measured paired cached fraction:} $report]==8} "Exact process cache fraction mismatch: $observed"
+    } else {
+        require {[string first {Measured paired cached fraction:} $report]<0} {Old SDK unexpectedly reports new fraction}
+    }
     require {[regexp -all {Context budget reached} $report]==3} {Cache incorrectly subtracted from total input budget}
     foreach opt {0 unset} {
         if {$opt eq "unset"} {unset ::env(AGENT_CACHE_DETAILS)} else {set ::env(AGENT_CACHE_DETAILS) $opt}
         lassign [invoke $provider legacy "legacy\n/usage\n/quit\n"] rc output report
-        require {$rc==0 && $output eq "ok\n" && [string first {Last input tokens: 100} $report]>=0 && [string first {Last cached input tokens} $report]<0 && [string first {Process successful detailed completions} $report]<0} {Legacy opt-out changed default request or usage}
+        require {$rc==0 && $output eq "ok\n" && [string first {Last input tokens: 100} $report]>=0 && [string first {Last cached input tokens} $report]<0 && [string first {Process successful detailed completions} $report]<0 && [string first {Measured paired cached fraction:} $report]<0} {Legacy opt-out changed default request or usage}
     }
     unset ::env(AGENT_CONTEXT_TOKENS)
+    set ::env(AGENT_CACHE_DETAILS) 1
+    foreach {scenario reason} {zero {zero measured input} cacheonly {0 paired completions}} {
+        lassign [invoke $provider $scenario "/usage\n$scenario\n/usage\n/quit\n"] rc output report
+        require {$rc==0 && $output eq "ok\n"} {Zero/cache-only completion failed}
+        if {$fraction} {
+            set expected "Measured paired cached fraction: unavailable ($reason)"
+            require {[string first $expected $report]>=0 && [regexp -all {Measured paired cached fraction:} $report]==1} "Unknown or zero denominator shown incorrectly: $report"
+        } else {
+            require {[string first {Measured paired cached fraction:} $report]<0} {Old SDK fraction leaked}
+        }
+    }
 }
 puts "PASS: opt-in cache known/zero/unknown/cache-only, failed chat retention, history invalidation, total budget and exact legacy request"
 
 if {$cumulative} {puts "PASS: process cumulative cache coverage, paired-only uncached sum, exact failed/empty/clear/archive lifecycle"}
+if {$fraction} {puts "PASS: exact paired cache fraction, zero denominator and missing observations"}

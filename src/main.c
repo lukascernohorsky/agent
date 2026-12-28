@@ -74,16 +74,36 @@ static void show_cache_summary(const client *c)
         fputs("Process cache summary unavailable (accounting limit exceeded)\n",stderr);
         return;
     }
+#ifdef LIBAI_HAVE_CACHE_REPORT
+    libai_cache_report report;
+    if(libai_cache_summary_report(s,&report)) {
+        fputs("Process cache summary unavailable (invalid accounting)\n",stderr);
+        return;
+    }
+#endif
     fprintf(stderr,"Process successful detailed completions: %zu\n",s->usage.completions);
     if(!s->usage.completions) return;
     if(s->cached_measured)
         fprintf(stderr,"Measured cached input sum: %zu tokens (%zu/%zu completions)\n",
             s->cached_tokens,s->cached_measured,s->usage.completions);
     else fputs("Measured cached input sum: unavailable (0 measured completions)\n",stderr);
+#ifdef LIBAI_HAVE_CACHE_REPORT
+    if(report.measured_known)
+        fprintf(stderr,"Measured paired uncached input sum: %zu tokens (%zu/%zu completions)\n",
+            report.uncached_tokens,report.measured,report.completions);
+    else fputs("Measured paired uncached input sum: unavailable (0 paired completions)\n",stderr);
+    if(report.ratio_known)
+        fprintf(stderr,"Measured paired cached fraction: %zu/%zu tokens (%zu/%zu completions)\n",
+            report.cached_tokens,report.input_tokens,report.measured,report.completions);
+    else if(report.measured_known)
+        fputs("Measured paired cached fraction: unavailable (zero measured input)\n",stderr);
+    else fputs("Measured paired cached fraction: unavailable (0 paired completions)\n",stderr);
+#else
     if(s->paired_measured)
         fprintf(stderr,"Measured paired uncached input sum: %zu tokens (%zu/%zu completions)\n",
             s->paired_input_tokens-s->paired_cached_tokens,s->paired_measured,s->usage.completions);
     else fputs("Measured paired uncached input sum: unavailable (0 paired completions)\n",stderr);
+#endif
 }
 #endif
 static void client_invalidate_usage(client *c)
@@ -669,6 +689,9 @@ int main(int argc,char **argv)
         puts("Cache details: AGENT_CACHE_DETAILS=0|1 (default 0, interactive token usage diagnostics only).");
 #ifdef LIBAI_HAVE_CACHE_SUMMARY
         puts("Process cache summary: cumulative measured usage coverage in /usage when cache details are enabled.");
+#ifdef LIBAI_HAVE_CACHE_REPORT
+        puts("Process cache fraction: exact paired cached/input tokens with measured coverage; unavailable for missing or zero measured input.");
+#endif
 #endif
 #else
         puts("Cache details unavailable without token usage support and newer libai build.");

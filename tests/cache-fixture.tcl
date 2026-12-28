@@ -16,27 +16,29 @@ proc request {ch} {
     if {[regexp -nocase {Content-Length: ([0-9]+)} $buffers($ch) -> n] && $n<=4096 && $end>=0 && [string length $buffers($ch)]<$end+4+$n && ![eof $ch]} return
     set payload [string range $buffers($ch) [expr {$end+4}] end]
     incr calls
-    set provider [expr {$calls<=7?"ollama":"llama"}]
-    set ordinal [expr {($calls-1)%7}]
-    set path "/cache/$provider/[expr {$ordinal<5?"cycle":"legacy"}]"
+    set provider [expr {$calls<=9?"ollama":"llama"}]
+    set ordinal [expr {($calls-1)%9}]
+    set scenario [expr {$ordinal<5?"cycle":($ordinal<7?"legacy":($ordinal==7?"zero":"cacheonly"))}]
+    set path "/cache/$provider/$scenario"
     set messages {}
-    set history [lindex {{} {one} {one} {one three} {one three four} {} {}} $ordinal]
+    set history [lindex {{} {one} {one} {one three} {one three four} {} {} {} {}} $ordinal]
     foreach text $history {lappend messages [format {{"role":"user","content":"%s"}} $text] {{"role":"assistant","content":"ok"}}}
-    set prompt [lindex {one two three four five legacy legacy} $ordinal]
+    set prompt [lindex {one two three four five legacy legacy zero cacheonly} $ordinal]
     lappend messages [format {{"role":"user","content":"%s"}} $prompt]
     set want [format {{"model":"abc","messages":[%s],"stream":false}} [join $messages ,]]
     set status "400 Bad Request";set body {}
-    if {$calls<=14 && [string match "POST $path *" $buffers($ch)] && $payload eq $want} {
+    if {$calls<=18 && [string match "POST $path *" $buffers($ch)] && $payload eq $want} {
         set status "200 OK"
-        set cache [lindex {40 101 0 absent 30 101 101} $ordinal]
+        set cache [lindex {40 101 0 absent 30 101 101 0 30} $ordinal]
+        set input [expr {$ordinal==7?0:100}]
         if {$provider eq "ollama"} {
             set fields {"message":{"content":"ok"},"done":true,"eval_count":7}
-            if {$ordinal!=4} {append fields {,"prompt_eval_count":100}}
+            if {$ordinal ni {4 8}} {append fields [format {,"prompt_eval_count":%s} $input]}
             if {$cache ne "absent"} {append fields [format {,"prompt_eval_cached_count":%s} $cache]}
             set body [format {{%s}} $fields]
         } else {
             set fields {"completion_tokens":7}
-            if {$ordinal!=4} {append fields {,"prompt_tokens":100}}
+            if {$ordinal ni {4 8}} {append fields [format {,"prompt_tokens":%s} $input]}
             if {$cache ne "absent"} {append fields [format {,"prompt_tokens_details":{"cached_tokens":%s}} $cache]}
             set body [format {{"choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{%s}}} $fields]
         }
@@ -58,5 +60,5 @@ set timeout [after 30000 {set ::result 1}]
 vwait ::result
 after cancel $timeout
 close $server
-if {$calls!=14 || $unexpected} {puts stderr "Cache wire expected 14 valid requests, received $calls ($unexpected invalid)";exit 1}
+if {$calls!=18 || $unexpected} {puts stderr "Cache wire expected 18 valid requests, received $calls ($unexpected invalid)";exit 1}
 exit $::result
