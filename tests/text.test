@@ -730,6 +730,67 @@ test terminal-draft-undo-failed-send {Failed send retains exact history; discard
         [regexp -all {No draft replacement to undo} $out] [regexp -all {No draft replacement to redo} $out] \
         [regexp -all {reply:} $out] [expr {[string first {reply:new} $out] >= 0}]
 } -result {1 1 1 1 1 1 1 1 1}
+test terminal-draft-line-model {Numbered existing lines preserve BOM, LF and CRLF} -body {
+    set text "\ufeffč $emoji\r\nold\n\r\nlast"
+    list [::agent::terminalDraftReplaceLine $text 1 {}] \
+        [::agent::terminalDraftReplaceLine $text 2 {[$literal]}] \
+        [::agent::terminalDraftReplaceLine $text 3 x] \
+        [::agent::terminalDraftReplaceLine $text 4 new] \
+        [::agent::terminalDraftReplaceLine $text 5 new] \
+        [::agent::terminalDraftReplaceLine "a\n" 2 new] \
+        [::agent::terminalDraftReplaceLine "\n" 1 x] \
+        [::agent::terminalDraftReplaceLine "a\r" 1 x] \
+        [::agent::terminalDraftReplaceLine "\ufeff\r\n" 1 x]
+} -result [list [list ready 1 "\ufeff\r\nold\n\r\nlast"] \
+    [list ready 1 "\ufeffč $emoji\r\n\[\$literal\]\n\r\nlast"] \
+    [list ready 1 "\ufeffč $emoji\r\nold\nx\r\nlast"] \
+    [list ready 1 "\ufeffč $emoji\r\nold\n\r\nnew"] \
+    [list missing 0 "\ufeffč $emoji\r\nold\n\r\nlast"] \
+    [list missing 0 "a\n"] [list ready 1 "x\n"] \
+    [list ready 1 x] [list ready 1 "\ufeffx\r\n"]]
+test terminal-draft-line-validate {Refuse invalid numbers and text, exact limits and no-op} -body {
+    set out {}
+    foreach n [list 0 -1 +1 001 0x1 1e1 1.0 "1\n" 10000000] {
+        lappend out [::agent::terminalDraftReplaceLine x $n y]
+    }
+    set edge "[string repeat x 1048573]\na"
+    set fits [::agent::terminalDraftReplaceLine $edge 2 é]
+    set tooLarge [::agent::terminalDraftReplaceLine $edge 2 €]
+    list [expr {$out eq [lrepeat 9 {line 0 x}]}] \
+        [::agent::terminalDraftReplaceLine x 1 x] \
+        [::agent::terminalDraftReplaceLine x 1 {}] \
+        [::agent::terminalDraftReplaceLine x 1 "a\nb"] \
+        [::agent::terminalDraftReplaceLine x 1 "a\rb"] \
+        [::agent::terminalDraftReplaceLine x 1 "a\u0000b"] \
+        [lindex [::agent::terminalDraftReplaceLine x 1 [string repeat é 2048]] 0] \
+        [lindex [::agent::terminalDraftReplaceLine x 1 [string repeat é 2049]] 0] \
+        [lindex $fits 0] [::agent::utf8Bytes [lindex $fits 2]] \
+        [lindex $tooLarge 0] [expr {[lindex $tooLarge 2] eq $edge}]
+} -result {1 {unchanged 0 x} {empty-result 0 x} {invalid 0 x} {invalid 0 x} {invalid 0 x} ready replacement ready 1048576 over 1}
+test terminal-draft-line-entry {Actual command, file round-trip, invalid replacement retains undo, explicit request only} -constraints utf8locale -setup {
+    close [file tempfile inPath]; file delete -- $inPath
+    close [file tempfile undoPath]; file delete -- $undoPath
+    close [file tempfile redoPath]; file delete -- $redoPath
+    set original "\ufeffč $emoji\r\nold\n"
+    set expected "\ufeffč $emoji\r\n\[\$literal\]\n"
+    ::agent::writeNewDraftFile $inPath $original
+} -body {
+    set commands [list "/draft-load $inPath" {/draft-replace-line 2 {[$literal]}} \
+        {/draft-replace-line 02 missing} {/draft-replace-line 3 missing} \
+        {/draft-replace-line 2 {[$literal]}} {/draft-replace-line 2} \
+        {/draft-replace-line 2 bad\rtext} /draft-undo "/draft-save $undoPath" \
+        /draft-redo "/draft-save $redoPath" /status /draft-send /status /quit]
+    lassign [terminal_run "[join $commands \n]\n"] status out
+    list $status [expr {[::agent::readDraftFile $undoPath] eq $original}] \
+        [expr {[::agent::readDraftFile $redoPath] eq $expected}] \
+        [regexp -all {Replaced line 2; draft staged} $out] \
+        [regexp -all {Draft line not found} $out] \
+        [regexp -all {No draft changes} $out] \
+        [regexp -all {Usage: /draft-replace-line} $out] \
+        [regexp -all {Draft line replacement refused} $out] \
+        [regexp -all {reply:} $out] \
+        [expr {[string first {Session: 0 completed, 0 failed, 0 rejected; exit status so far: 0} $out] >= 0}]
+} -cleanup {file delete -- $inPath $undoPath $redoPath} -result {0 1 1 1 1 1 1 2 1 1}
 ::tcltest::removeFile terminal-mock.tcl
 # Use tclsh deliberately: --help and malformed arguments need no Tk display.
 foreach {name launch} {gui wish terminal tclsh} {

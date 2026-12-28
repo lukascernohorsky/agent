@@ -99,6 +99,7 @@ while {1} {
         puts "Local multiline draft: /draft-begin, /draft-end, /draft-abort, /draft-show, /draft-info, /draft-send, /draft-discard"
         puts "Draft files: /draft-load PATH, /draft-save PATH (new file only). Draft commands never send except /draft-send."
         puts "Draft editing: /draft-find LITERAL, /draft-replace-all QUERY REPLACEMENT (two Tcl list elements, never evaluated)."
+        puts "Draft line editing: /draft-replace-line LINE TEXT (one existing line, literal Tcl list elements)."
         puts "Draft history: /draft-undo, /draft-redo (one local replacement, never sends)."
         puts "Each ordinary prompt starts an independent request; this frontend does not keep conversation history."
         puts "The local transcript retains only successful displayed exchanges for this session; it is never sent with a request."
@@ -254,15 +255,19 @@ while {1} {
     # staged draft may itself be "/help" or another command-looking text:
     # send it as ordinary request data, without interpreting it again.
     set sendStaged 0
-    if {[regexp {^/draft-(begin|end|abort|show|info|send|discard|load|save|find|replace-all|undo|redo)([ \t]|$)} $prompt -> action separator]} {
+    if {[regexp {^/draft-(begin|end|abort|show|info|send|discard|load|save|find|replace-all|replace-line|undo|redo)([ \t]|$)} $prompt -> action separator]} {
         set arg [string range $prompt [string length "/draft-$action$separator"] end]
         if {$action in {load save}} {
             if {$arg eq ""} {puts "Usage: /draft-$action PATH"; continue}
         } elseif {$action eq "find"} {
             if {$arg eq ""} {puts "Usage: /draft-find LITERAL"; continue}
-        } elseif {$action eq "replace-all"} {
+        } elseif {$action in {replace-all replace-line}} {
             if {[string length $arg] > 32768 || [catch {llength $arg} argCount] || $argCount != 2} {
-                puts "Usage: /draft-replace-all QUERY REPLACEMENT"
+                if {$action eq "replace-all"} {
+                    puts "Usage: /draft-replace-all QUERY REPLACEMENT"
+                } else {
+                    puts "Usage: /draft-replace-line LINE TEXT"
+                }
                 continue
             }
         } elseif {$separator ne ""} {
@@ -352,6 +357,26 @@ while {1} {
                         missing - unchanged {puts "No draft changes"}
                         empty-result {puts "Replacement would empty draft; use /draft-discard"}
                         default {puts "Draft replacement refused ($result); draft retained"}
+                    }
+                }
+            }
+            replace-line {
+                if {$draft eq ""} {
+                    puts "No staged draft"
+                } else {
+                    lassign $arg number replacement
+                    lassign [::agent::terminalDraftReplaceLine $draft $number $replacement] result count next
+                    switch -- $result {
+                        ready {
+                            set draftUndo $draft
+                            set draftRedo {}
+                            set draft $next
+                            puts "Replaced line $number; draft staged"
+                        }
+                        unchanged {puts "No draft changes"}
+                        missing {puts "Draft line not found"}
+                        empty-result {puts "Replacement would empty draft; use /draft-discard"}
+                        default {puts "Draft line replacement refused ($result); draft retained"}
                     }
                 }
             }

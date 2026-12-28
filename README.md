@@ -1021,6 +1021,12 @@ remove matches. Matching is case-sensitive and non-overlapping. Neither
 command evaluates the text or sends a request. Replacement preflights the
 1 MiB UTF-8 draft limit, 4096-byte arguments and 1024 matches. A rejected
 replacement retains the original; use `/draft-discard` to empty it explicitly.
+Use /draft-replace-line LINE TEXT to replace one existing numbered line
+(e.g. /draft-replace-line 2 {new text}). The two Tcl-list elements
+are literal, with positive decimal line numbers (as in /draft-find).
+Use {} for an empty line; LF/CRLF and the leading BOM remain unchanged.
+The replacement is limited to 4096 UTF-8 bytes and must contain no line
+break or NUL. The final LF does not create another editable line.
 `/draft-undo` restores the exact text before the last successful replacement,
 and `/draft-redo` restores the replaced text. One local edit is retained;
 a new successful replacement clears redo. No-op or refused edits and a failed

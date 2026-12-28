@@ -170,6 +170,53 @@ proc ::agent::terminalDraftReplaceAll {draft query replacement} {
     }
     return [list ready $count $next]
 }
+# Replace one existing LF-delimited logical line, retaining its exact
+# terminator (LF or CRLF), the file's leading BOM, and all other bytes.
+# The displayed numbering excludes the phantom line after a terminal LF.
+proc ::agent::terminalDraftReplaceLine {draft number replacement} {
+    if {![regexp {^[1-9][0-9]{0,6}$} $number]} {
+        return [list line 0 $draft]
+    }
+    if {[string first "\u0000" $replacement] >= 0 ||
+        [string first "\r" $replacement] >= 0 ||
+        [string first "\n" $replacement] >= 0 ||
+        [string first "\u0000" $draft] >= 0} {
+        return [list invalid 0 $draft]
+    }
+    if {[::agent::utf8Bytes $replacement] > 4096} {
+        return [list replacement 0 $draft]
+    }
+    if {$draft eq ""} {return [list missing 0 $draft]}
+    if {[::agent::utf8Bytes $draft] > [::agent::promptByteLimit]} {
+        return [list over 0 $draft]
+    }
+    set start 0
+    for {set line 1} {$line < $number} {incr line} {
+        set nl [string first "\n" $draft $start]
+        if {$nl < 0} {return [list missing 0 $draft]}
+        set start [expr {$nl + 1}]
+    }
+    if {$start == [string length $draft]} {
+        return [list missing 0 $draft]
+    }
+    set nl [string first "\n" $draft $start]
+    set end [expr {$nl < 0 ? [string length $draft] : $nl}]
+    if {$nl >= 0 && $end > $start &&
+        [string index $draft [expr {$end - 1}]] eq "\r"} {incr end -1}
+    if {$start == 0 && [string index $draft 0] eq "\ufeff"} {incr start}
+    if {[string range $draft $start [expr {$end - 1}]] eq $replacement} {
+        return [list unchanged 0 $draft]
+    }
+    set next "[string range $draft 0 [expr {$start - 1}]]${replacement}[string range $draft $end end]"
+    if {$next eq ""} {return [list empty-result 0 $draft]}
+    if {[::agent::utf8Bytes $next] > [::agent::promptByteLimit]} {
+        return [list over 0 $draft]
+    }
+    if {[catch {::agent::draftFileBytes $next}]} {
+        return [list invalid 0 $draft]
+    }
+    return [list ready 1 $next]
+}
 proc ::agent::terminalDraftSummary {text} {
     set lines [expr {$text eq "" ? 0 : 1 + [regexp -all {\n} $text]}]
     return "Lines: $lines; UTF-8 bytes: [::agent::utf8Bytes $text]"

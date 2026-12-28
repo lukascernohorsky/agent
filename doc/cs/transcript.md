@@ -298,6 +298,12 @@ výskyty se nepřekrývají, text se nevyhodnocuje a nic se neodesílá.
 Před nahrazením se ověřuje limit konceptu 1 MiB UTF-8, 4096 bajtů
 na argument a 1024 výskytů. Odmítnutí ponechá původní text;
 k úplnému vymazání slouží `/draft-discard`.
+Příkaz /draft-replace-line LINE TEXT nahradí jeden existující očíslovaný
+řádek, například /draft-replace-line 2 {nový text}. Obě položky seznamu
+Tcl jsou doslovné; číslo řádku je kladné desítkové jako u /draft-find.
+Prázdná náhrada {} ponechá prázdný řádek, zachová LF/CRLF i úvodní BOM.
+Náhrada smí mít nejvýše 4096 bajtů UTF-8 bez konce řádku či nulového
+znaku. Závěrečný LF nevytváří další upravitelný řádek.
 `/draft-undo` obnoví přesný text před posledním úspěšným nahrazením,
 `/draft-redo` změnu znovu provede. Uchovává se jedna lokální změna;
 nové úspěšné nahrazení zruší možnost opakování. Odmítnutá nebo prázdná
