@@ -1064,8 +1064,8 @@ retains the preceding successful measurement; a successful completion
 with absent metrics replaces it. Existing history mutations, archive load,
 model selection and changed/unreported runtime observations invalidate the
 last measurement. Cache metrics and this option are not stored in archives.
-The current dependency pin is libai #102, with atomic detailed results
-after successful completion and the original ABI preserved.
+The libai #102 dependency introduced atomic detailed results
+after successful completion while preserving the original ABI.
 
 With libai #101 or newer, the opt-in display additionally reports process
 lifetime successful detailed completions and the measured cached-token sum,
@@ -1082,3 +1082,23 @@ the number of completions where both observations were available. Missing
 observations are excluded, not estimated; a measured zero denominator
 is explicitly unavailable rather than a percentage. Older compatible
 SDKs retain the measured-sum display.
+
+### Coordinated native qualification
+
+The current CI dependency is libai #105, exact qualified checkout
+`3e75ef5b504db1c3ae2bdf722847e05bc4080414d702385e742690077054cbbf`,
+tree `1a1efce954fddacd8cc17aa4d45a75b8bce002695f8c177c93cf689efdd151a9`.
+Libai Native Make #156 (GNU/BSD) and C17 #262 completed all three
+jobs. The installed archive and public headers are usable without
+changing existing Agent API behavior. The local GNU and BSD make suites
+each passed all 101 Tcl text cases, native C and loopback checks, and
+installed frontend checks against the relocated #105 package. Actual Tk
+and native FreeBSD qualification remain separate.
+
+An explicitly selected push to `tests/agent-linux-native-*` runs the
+native GNU/BSD make and C17 Linux lanes without allocating a FreeBSD VM.
+This is Linux-only evidence, not a successful FreeBSD qualification.
+All regular non-draft branches, ready PRs, and manual runs retain the
+FreeBSD lane with minimum FreeBSD 15.2-RELEASE. The dedicated scope
+allows Linux regressions to be checked without repeating an unavailable
+VM download.

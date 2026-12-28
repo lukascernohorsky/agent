@@ -566,3 +566,19 @@ celkových vstupních tokenů jako dvojici počtů, pouze pro dokončení,
 kde byly oba údaje skutečně změřeny. Součástí je počet těchto dokončení.
 Chybějící údaje se neodhadují a podíl při nulovém změřeném vstupu je
 označen jako nedostupný. Starší kompatibilní SDK zůstává u součtů.
+
+### Koordinované ověření nativního sestavení
+
+Aktuální závislost CI je libai #105, přesný ověřený checkout
+`3e75ef5b504db1c3ae2bdf722847e05bc4080414d702385e742690077054cbbf`,
+strom `1a1efce954fddacd8cc17aa4d45a75b8bce002695f8c177c93cf689efdd151a9`.
+Libai Native Make #156 (GNU/BSD) a C17 #262 prošly všemi třemi úlohami.
+Lokální GNU i BSD make prošly všemi 101 textovými testy Tcl,
+nativními C testy, loopback testy a kontrolou přemístěné instalace
+proti #105; skutečné Tk a FreeBSD ověření jsou samostatné.
+
+Výslovně zvolený push do `tests/agent-linux-native-*` ověřuje nativní
+sestavení GNU/BSD make a C17 v Linuxu bez alokace FreeBSD VM. Nejde o
+kvalifikaci FreeBSD. Ostatní běžné nedraftové větve, připravené PR a
+manuální běhy stále obsahují FreeBSD s minimem 15.2-RELEASE. Samostatný
+režim umožňuje ověřit Linux bez opakování nedostupného stažení VM.
