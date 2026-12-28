@@ -96,6 +96,10 @@ The CLI reads a single prompt until EOF, sends it to the explicit endpoint
 and writes the reply bytes to stdout. Only use trusted endpoints. HTTP
 URLs use plaintext transport; use HTTPS where appropriate. The core limits
 each prompt and reply buffer to 1 MiB and discards failed responses.
+With libai #105 or newer text-output support, the CLI uses the shared
+collector to publish only completed replies after the provider returns
+successfully. The logical byte limit and raw stdout are unchanged;
+older SDKs retain the existing collector.
 No implicit workspace reads, shell access, persistent history, automatic
 fallback or autonomous tools. The output is raw model data.
 

@@ -9,6 +9,9 @@
 # if __has_include("context_session.h")
 #  include "context_session.h"
 # endif
+# if __has_include("text_output.h")
+#  include "text_output.h"
+# endif
 # if __has_include("model_list.h")
 #  include "model_list.h"
 # endif
@@ -450,11 +453,13 @@ static void sampling_report(libai_sampling_options s)
     else fputs("Requested seed: server default\n",stderr);
 }
 #endif
+#ifndef LIBAI_HAVE_TEXT_OUTPUT
 static int receive(ide_provider_event e,ide_provider_text t,void *ctx)
 {
     if(e==IDE_PROVIDER_DONE) return 0;
     return e==IDE_PROVIDER_CONTENT ? agent_append(ctx,t.data,t.len) : -1;
 }
+#endif
 static int ask(void *ctx,const char *text,size_t n,answer *out)
 {
     client *c=ctx;
@@ -482,6 +487,15 @@ static int ask(void *ctx,const char *text,size_t n,answer *out)
     req.usage=&usage;
 #endif
     ide_provider_result r;
+#ifdef LIBAI_HAVE_TEXT_OUTPUT
+    libai_text_output output;
+    if(libai_text_output_init(&output,out->data,AGENT_LIMIT+1,NULL,NULL)) return 1;
+    ide_provider_sink sink=libai_text_output_sink;
+    void *sink_arg=&output;
+#else
+    ide_provider_sink sink=receive;
+    void *sink_arg=out;
+#endif
 #ifdef AGENT_HAVE_CACHE_DETAILS
     libai_completion_details details={0};
     if(c->detailed_ollama || c->detailed_llama) {
@@ -489,13 +503,22 @@ static int ask(void *ctx,const char *text,size_t n,answer *out)
          * into its storage. Commit all counts after successful completion. */
         req.usage=NULL;
         if(c->detailed_ollama)
-            r=libai_ollama_execute_detailed(c->detailed_ollama,&req,&details,receive,out);
+            r=libai_ollama_execute_detailed(c->detailed_ollama,&req,&details,sink,sink_arg);
         else
-            r=libai_llama_execute_detailed(c->detailed_llama,&req,&details,receive,out);
+            r=libai_llama_execute_detailed(c->detailed_llama,&req,&details,sink,sink_arg);
         if(r==IDE_PROVIDER_OK) usage=details.usage;
     } else
 #endif
-        r=ide_provider_execute(&c->provider,&req,receive,out);
+        r=ide_provider_execute(&c->provider,&req,sink,sink_arg);
+#ifdef LIBAI_HAVE_TEXT_OUTPUT
+    libai_text_output_result completed;
+    if(libai_text_output_finish(&output,r,&completed)) {
+        out->len=0;
+        if(r==IDE_PROVIDER_OK) r=IDE_PROVIDER_PROTOCOL;
+    } else {
+        out->len=completed.text.len;
+    }
+#endif
 #ifdef AGENT_ENABLE_TOKEN_USAGE
     if(r==IDE_PROVIDER_OK && c->session) {
         client_observe_usage(c,usage);
@@ -632,7 +655,7 @@ static void history_find(const agent_session *session,const char *query,size_t n
 }
 int main(int argc,char **argv)
 {
-    static char prompt[AGENT_LIMIT+1],response[AGENT_LIMIT];
+    static char prompt[AGENT_LIMIT+1],response[AGENT_LIMIT+1];
     if(argc==2 && !strcmp(argv[1],"--version")) {puts("agent 0.1.0-dev");return 0;}
     if(argc==2 && !strcmp(argv[1],"--help-commands")) {help_topic(stdout,"all",3);return 0;}
     if(argc==2 && !strcmp(argv[1],"--help")) {

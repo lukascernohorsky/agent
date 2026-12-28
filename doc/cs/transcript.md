@@ -582,3 +582,10 @@ sestavení GNU/BSD make a C17 v Linuxu bez alokace FreeBSD VM. Nejde o
 kvalifikaci FreeBSD. Ostatní běžné nedraftové větve, připravené PR a
 manuální běhy stále obsahují FreeBSD s minimem 15.2-RELEASE. Samostatný
 režim umožňuje ověřit Linux bez opakování nedostupného stažení VM.
+
+## Zachycení nativní odpovědi
+
+Nativní CLI při dostupné podpoře textového výstupu v libai #105 používá
+společný sběrač. Odpověď se předá až po dokončení a úspěšném návratu
+poskytovatele; neúspěšná odpověď nezmění historii. Limit zůstává 1 MiB
+a výstup na stdout zůstává nezměněný. Starší SDK používají původní sběrač.

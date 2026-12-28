@@ -158,3 +158,13 @@ check-cache-details:
 	fi
 	$(MAKE) all TOKEN_USAGE_CPPFLAGS=
 .PHONY: check-cache-details
+
+# Production CLI output collection, both compile-time token modes.
+check-output-capture:
+	$(TCLSH) ci/check-native-host.tcl
+	mkdir -p build
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -Isrc -I"$(LIBAI_INCLUDE)" -Dide_provider_execute=agent_output_provider_execute $(AGENT_SOURCES) tests/output_capture_mock.c $(LIBAI_ARCHIVE) $(LDFLAGS) `$(PKG_CONFIG) --libs libcurl` -o build/output-capture-off
+	$(TCLSH) tests/output-capture-mock.tcl ./build/output-capture-off
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -Isrc -I"$(LIBAI_INCLUDE)" -DAGENT_ENABLE_TOKEN_USAGE -Dide_provider_execute=agent_output_provider_execute $(AGENT_SOURCES) tests/output_capture_mock.c $(LIBAI_ARCHIVE) $(LDFLAGS) `$(PKG_CONFIG) --libs libcurl` -o build/output-capture-on
+	$(TCLSH) tests/output-capture-mock.tcl ./build/output-capture-on
+.PHONY: check-output-capture

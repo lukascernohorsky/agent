@@ -50,6 +50,7 @@ if {$libai ne {}} {
     run $make {*}$flags TCLSH=[info nameofexecutable] check-model-info
     run $make {*}$flags TCLSH=[info nameofexecutable] check-session-archive
     run $make {*}$flags TCLSH=[info nameofexecutable] check-history-turn-tools
+    run $make {*}$flags TCLSH=[info nameofexecutable] check-output-capture
     if {$fixture ne {}} {
         set ::env(AGENT_REQUIRE_OPTIONS) 1
         set ::env(AGENT_REQUIRE_RESPONSE_FORMAT) 1
