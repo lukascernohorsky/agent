@@ -38,6 +38,8 @@ set transcriptPageAnchor 0
 set transcriptBookmarks {}
 set bookmarkBase 0
 set draft {}
+set draftUndo {}
+set draftRedo {}
 set draftCapture idle
 set draftBytes 0
 set draftLines 0
@@ -57,6 +59,8 @@ while {1} {
         # explicit delimiter; never reinterpret remaining lines as sends.
         if {$prompt eq "/draft-abort"} {
             set draft {}
+            set draftUndo {}
+            set draftRedo {}
             set draftCapture idle
             puts "Draft capture discarded"
         } elseif {$prompt eq "/draft-end"} {
@@ -95,6 +99,7 @@ while {1} {
         puts "Local multiline draft: /draft-begin, /draft-end, /draft-abort, /draft-show, /draft-info, /draft-send, /draft-discard"
         puts "Draft files: /draft-load PATH, /draft-save PATH (new file only). Draft commands never send except /draft-send."
         puts "Draft editing: /draft-find LITERAL, /draft-replace-all QUERY REPLACEMENT (two Tcl list elements, never evaluated)."
+        puts "Draft history: /draft-undo, /draft-redo (one local replacement, never sends)."
         puts "Each ordinary prompt starts an independent request; this frontend does not keep conversation history."
         puts "The local transcript retains only successful displayed exchanges for this session; it is never sent with a request."
         continue
@@ -249,7 +254,7 @@ while {1} {
     # staged draft may itself be "/help" or another command-looking text:
     # send it as ordinary request data, without interpreting it again.
     set sendStaged 0
-    if {[regexp {^/draft-(begin|end|abort|show|info|send|discard|load|save|find|replace-all)([ \t]|$)} $prompt -> action separator]} {
+    if {[regexp {^/draft-(begin|end|abort|show|info|send|discard|load|save|find|replace-all|undo|redo)([ \t]|$)} $prompt -> action separator]} {
         set arg [string range $prompt [string length "/draft-$action$separator"] end]
         if {$action in {load save}} {
             if {$arg eq ""} {puts "Usage: /draft-$action PATH"; continue}
@@ -269,6 +274,8 @@ while {1} {
                 if {$draft ne ""} {
                     puts "Draft already staged; send or discard it first"
                 } else {
+                    set draftUndo {}
+                    set draftRedo {}
                     set draftCapture collecting
                     set draftBytes 0
                     set draftLines 0
@@ -286,6 +293,8 @@ while {1} {
             }
             discard {
                 set draft {}
+                set draftUndo {}
+                set draftRedo {}
                 puts "Staged draft discarded"
             }
             load {
@@ -297,6 +306,8 @@ while {1} {
                     puts "Draft file is empty"
                 } else {
                     set draft $loaded
+                    set draftUndo {}
+                    set draftRedo {}
                     puts "Draft staged: [::agent::utf8Bytes $draft] UTF-8 bytes"
                 }
             }
@@ -333,6 +344,8 @@ while {1} {
                     lassign [::agent::terminalDraftReplaceAll $draft $query $replacement] result count next
                     switch -- $result {
                         ready {
+                            set draftUndo $draft
+                            set draftRedo {}
                             set draft $next
                             puts "Replaced $count literal matches; draft staged"
                         }
@@ -340,6 +353,26 @@ while {1} {
                         empty-result {puts "Replacement would empty draft; use /draft-discard"}
                         default {puts "Draft replacement refused ($result); draft retained"}
                     }
+                }
+            }
+            undo {
+                if {$draftUndo eq ""} {
+                    puts "No draft replacement to undo"
+                } else {
+                    set draftRedo $draft
+                    set draft $draftUndo
+                    set draftUndo {}
+                    puts "Draft replacement undone"
+                }
+            }
+            redo {
+                if {$draftRedo eq ""} {
+                    puts "No draft replacement to redo"
+                } else {
+                    set draftUndo $draft
+                    set draft $draftRedo
+                    set draftRedo {}
+                    puts "Draft replacement redone"
                 }
             }
             send {
@@ -356,6 +389,11 @@ while {1} {
             }
         }
         if {!$sendStaged} continue
+    } elseif {[string match /draft-* $prompt]} {
+        # The local draft namespace never implicitly dispatches a request.
+        # Literal command-looking text can still be sent as staged data.
+        puts "Unknown local draft command; use /help"
+        continue
     }
     if {[::agent::utf8Bytes $prompt] > [::agent::promptByteLimit] || [string first "\u0000" $prompt] >= 0} {
         puts stderr "Invalid or oversized prompt"
@@ -370,7 +408,11 @@ while {1} {
         if {$status == 0} {set status 1}
     } else {
         incr completed
-        if {$sendStaged} {set draft {}}
+        if {$sendStaged} {
+            set draft {}
+            set draftUndo {}
+            set draftRedo {}
+        }
         set displayReply [::agent::withFinalNewline [safeText $reply]]
         puts -nonewline $displayReply
         append transcript "You: [safeText $prompt]\nAgent: $displayReply"

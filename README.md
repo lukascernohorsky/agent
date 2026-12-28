@@ -1021,6 +1021,11 @@ remove matches. Matching is case-sensitive and non-overlapping. Neither
 command evaluates the text or sends a request. Replacement preflights the
 1 MiB UTF-8 draft limit, 4096-byte arguments and 1024 matches. A rejected
 replacement retains the original; use `/draft-discard` to empty it explicitly.
+`/draft-undo` restores the exact text before the last successful replacement,
+and `/draft-redo` restores the replaced text. One local edit is retained;
+a new successful replacement clears redo. No-op or refused edits and a failed
+send retain history. Discard, a new staged draft, or successful send clears
+history. Unknown `/draft-*` commands are refused locally, never sent.
 
 The failed-prompt recovery candidate is locally qualified against the
 relocated libai #99 SDK (commit

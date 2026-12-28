@@ -298,6 +298,12 @@ výskyty se nepřekrývají, text se nevyhodnocuje a nic se neodesílá.
 Před nahrazením se ověřuje limit konceptu 1 MiB UTF-8, 4096 bajtů
 na argument a 1024 výskytů. Odmítnutí ponechá původní text;
 k úplnému vymazání slouží `/draft-discard`.
+`/draft-undo` obnoví přesný text před posledním úspěšným nahrazením,
+`/draft-redo` změnu znovu provede. Uchovává se jedna lokální změna;
+nové úspěšné nahrazení zruší možnost opakování. Odmítnutá nebo prázdná
+změna a neúspěšné odeslání historii zachovají. Zahození konceptu, nový
+koncept nebo úspěšné odeslání historii smaže. Neznámé příkazy
+`/draft-*` se odmítnou lokálně a nic neodesílají.
 
 ### Výslovné ověření běhového okna Ollama (nativní CLI)
 

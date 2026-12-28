@@ -69,11 +69,15 @@ try {
     puts $fd {puts -nonewline "reply:[read stdin]"}
     close $fd
     set fd ""
-    set output [exec -- [info nameofexecutable] $terminal [info nameofexecutable] $mock unused unused << "/draft-begin\none\n/help\n/draft-end\n/draft-find one\n/draft-replace-all one two\n/status\n/draft-send\n/draft-show\n/status\n/quit\n"]
+    set output [exec -- [info nameofexecutable] $terminal [info nameofexecutable] $mock unused unused << "/draft-begin\none\n/help\n/draft-end\n/draft-find one\n/draft-replace-all one two\n/draft-undo\n/draft-redo\n/draft-unknown\n/status\n/draft-send\n/draft-show\n/draft-undo\n/status\n/quit\n"]
     if {[regexp -all -- {reply:} $output] != 1 ||
         [string first "reply:two\n/help" $output] < 0 ||
         [string first "1: one" $output] < 0 ||
         [string first {Replaced 1 literal matches; draft staged} $output] < 0 ||
+        [string first {Draft replacement undone} $output] < 0 ||
+        [string first {Draft replacement redone} $output] < 0 ||
+        [string first {Unknown local draft command} $output] < 0 ||
+        [string first {No draft replacement to undo} $output] < 0 ||
         [string first {No staged draft} $output] < 0 ||
         [string first {Session: 0 completed, 0 failed, 0 rejected; exit status so far: 0} $output] < 0 ||
         [string first {Session: 1 completed, 0 failed, 0 rejected; exit status so far: 0} $output] < 0} {

@@ -696,6 +696,40 @@ test terminal-draft-find-bounds {Limit matches and sanitize terminal control tex
         [expr {[string first "Only first 100 matching lines shown" $out] >= 0}] \
         [expr {[string first "\x1b" $out] < 0}] [regexp -all {reply:} $out]
 } -result {0 1 1 1 1 0}
+test terminal-draft-undo-redo {Restore exact BOM/CRLF Unicode, refuse invalid edits without losing undo, never send implicitly} -constraints utf8locale -setup {
+    close [file tempfile inPath]; file delete -- $inPath
+    close [file tempfile undoPath]; file delete -- $undoPath
+    close [file tempfile redoPath]; file delete -- $redoPath
+    close [file tempfile finalPath]; file delete -- $finalPath
+    set original "\ufeffč $emoji old\r\nold\n"
+    set expected "\ufeffč $emoji new\r\nnew\n"
+    set final "\ufeffč $emoji last\r\nlast\n"
+    ::agent::writeNewDraftFile $inPath $original
+} -body {
+    set commands [list "/draft-load $inPath" {/draft-replace-all old new} \
+        {/draft-replace-all new new} {/draft-replace-all missing x} \
+        {/draft-replace-all {} Z} {/draft-undo extra} /draft-undo "/draft-save $undoPath" \
+        /draft-undo /draft-redo "/draft-save $redoPath" /draft-undo \
+        {/draft-replace-all old last} /draft-redo "/draft-save $finalPath" \
+        /draft-unknown /status /draft-send /draft-undo /draft-redo /status /quit]
+    lassign [terminal_run "[join $commands \n]\n"] status out
+    list $status [expr {[::agent::readDraftFile $undoPath] eq $original}] \
+        [expr {[::agent::readDraftFile $redoPath] eq $expected}] \
+        [expr {[::agent::readDraftFile $finalPath] eq $final}] \
+        [regexp -all {Draft replacement undone} $out] \
+        [regexp -all {Draft replacement redone} $out] \
+        [regexp -all {No draft replacement to redo} $out] \
+        [regexp -all {Usage: /draft-undo} $out] \
+        [regexp -all {Unknown local draft command} $out] [regexp -all {reply:} $out] \
+        [expr {[string first {Session: 0 completed, 0 failed, 0 rejected; exit status so far: 0} $out] >= 0}]
+} -cleanup {file delete -- $inPath $undoPath $redoPath $finalPath} -result {0 1 1 1 2 1 2 1 1 1 1}
+test terminal-draft-undo-failed-send {Failed send retains exact history; discard and new capture clear it} -body {
+    lassign [terminal_run "/draft-begin\nold\n/draft-end\n/draft-replace-all old fail\n/draft-send\n/draft-undo\n/draft-show\n/draft-redo\n/draft-discard\n/draft-undo\n/draft-begin\nnew\n/draft-end\n/draft-redo\n/draft-send\n/status\n/quit\n"] status out
+    list $status [regexp -all {Request failed} $out] [regexp -all {Staged draft retained} $out] \
+        [regexp -all {Draft replacement undone} $out] [regexp -all {Draft replacement redone} $out] \
+        [regexp -all {No draft replacement to undo} $out] [regexp -all {No draft replacement to redo} $out] \
+        [regexp -all {reply:} $out] [expr {[string first {reply:new} $out] >= 0}]
+} -result {1 1 1 1 1 1 1 1 1}
 ::tcltest::removeFile terminal-mock.tcl
 # Use tclsh deliberately: --help and malformed arguments need no Tk display.
 foreach {name launch} {gui wish terminal tclsh} {
