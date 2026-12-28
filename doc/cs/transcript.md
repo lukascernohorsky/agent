@@ -304,9 +304,17 @@ Tcl jsou doslovné; číslo řádku je kladné desítkové jako u /draft-find.
 Prázdná náhrada {} ponechá prázdný řádek, zachová LF/CRLF i úvodní BOM.
 Náhrada smí mít nejvýše 4096 bajtů UTF-8 bez konce řádku či nulového
 znaku. Závěrečný LF nevytváří další upravitelný řádek.
-`/draft-undo` obnoví přesný text před posledním úspěšným nahrazením,
+Příkaz `/draft-insert-line LINE TEXT` vloží řádek před existující,
+`/draft-delete-line LINE` jej odstraní včetně jeho oddělovače a
+`/draft-append-line TEXT` přidá neprázdný řádek na konec. Vložení použije
+oddělovač cílového řádku, u neukončeného řádku předchozí; přidání
+zachová přítomnost koncového LF a použije poslední oddělovač (jinak LF).
+Úvodní BOM a ostatní text zůstanou beze změny. Vymazání celého konceptu
+nebo ponechání pouze BOM se odmítne; použijte `/draft-discard`. Všechny
+úpravy jsou lokální a mají stejné limity.
+`/draft-undo` obnoví přesný text před poslední úspěšnou úpravou,
 `/draft-redo` změnu znovu provede. Uchovává se jedna lokální změna;
-nové úspěšné nahrazení zruší možnost opakování. Odmítnutá nebo prázdná
+nová úspěšná úprava zruší možnost opakování. Odmítnutá nebo prázdná
 změna a neúspěšné odeslání historii zachovají. Zahození konceptu, nový
 koncept nebo úspěšné odeslání historii smaže. Neznámé příkazy
 `/draft-*` se odmítnou lokálně a nic neodesílají.

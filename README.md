@@ -1027,9 +1027,17 @@ are literal, with positive decimal line numbers (as in /draft-find).
 Use {} for an empty line; LF/CRLF and the leading BOM remain unchanged.
 The replacement is limited to 4096 UTF-8 bytes and must contain no line
 break or NUL. The final LF does not create another editable line.
-`/draft-undo` restores the exact text before the last successful replacement,
+Use `/draft-insert-line LINE TEXT` to insert before an existing line,
+`/draft-delete-line LINE` to remove that line (with its separator), and
+`/draft-append-line TEXT` to append a nonempty line. Insertion uses the
+selected line separator, or the nearest preceding one for an unterminated
+line; append preserves whether the draft ended in LF and uses its last
+separator (LF if absent). The leading BOM and all unaffected text remain
+unchanged. Deleting the entire draft or leaving only its BOM is refused;
+use `/draft-discard` instead. All edits are local and obey the same limits.
+`/draft-undo` restores the exact text before the last successful edit,
 and `/draft-redo` restores the replaced text. One local edit is retained;
-a new successful replacement clears redo. No-op or refused edits and a failed
+a new successful edit clears redo. No-op or refused edits and a failed
 send retain history. Discard, a new staged draft, or successful send clears
 history. Unknown `/draft-*` commands are refused locally, never sent.
 

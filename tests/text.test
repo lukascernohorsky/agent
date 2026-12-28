@@ -791,6 +791,61 @@ test terminal-draft-line-entry {Actual command, file round-trip, invalid replace
         [regexp -all {reply:} $out] \
         [expr {[string first {Session: 0 completed, 0 failed, 0 rejected; exit status so far: 0} $out] >= 0}]
 } -cleanup {file delete -- $inPath $undoPath $redoPath} -result {0 1 1 1 1 1 1 2 1 1}
+test terminal-draft-row-model {Insert/delete/append preserve BOM and mixed separators} -body {
+    set text "\ufeffč\r\nold\nlast"
+    list [::agent::terminalDraftEditLine $text insert 1 {[$literal]}] \
+        [::agent::terminalDraftEditLine $text insert 2 {}] \
+        [::agent::terminalDraftEditLine $text insert 3 mid] \
+        [::agent::terminalDraftEditLine $text delete 1 {}] \
+        [::agent::terminalDraftEditLine $text delete 2 {}] \
+        [::agent::terminalDraftEditLine $text delete 3 {}] \
+        [::agent::terminalDraftEditLine $text append {} end] \
+        [::agent::terminalDraftEditLine "a\r\n" append {} end] \
+        [::agent::terminalDraftEditLine "a" append {} end]
+} -result [list [list ready 1 "\ufeff\[\$literal\]\r\nč\r\nold\nlast"] \
+    [list ready 1 "\ufeffč\r\n\nold\nlast"] \
+    [list ready 1 "\ufeffč\r\nold\nmid\nlast"] \
+    [list ready 1 "\ufeffold\nlast"] [list ready 1 "\ufeffč\r\nlast"] \
+    [list ready 1 "\ufeffč\r\nold\n"] [list ready 1 "\ufeffč\r\nold\nlast\nend"] \
+    [list ready 1 "a\r\nend\r\n"] [list ready 1 "a\nend"]]
+test terminal-draft-row-validation {Missing, malformed, empty and exact byte limits} -body {
+    set edge [string repeat x 1048573]
+    set fits [::agent::terminalDraftEditLine $edge append {} é]
+    set over [::agent::terminalDraftEditLine $edge append {} €]
+    list [::agent::terminalDraftEditLine x insert 01 new] \
+        [::agent::terminalDraftEditLine "a\n" delete 2 {}] \
+        [::agent::terminalDraftEditLine "\ufeffa\r\n" delete 1 {}] \
+        [::agent::terminalDraftEditLine x append {} {}] \
+        [::agent::terminalDraftEditLine x insert 1 "a\r\nb"] \
+        [::agent::terminalDraftEditLine x insert 1 "a\u0000b"] \
+        [lindex [::agent::terminalDraftEditLine x append {} [string repeat é 2048]] 0] \
+        [lindex [::agent::terminalDraftEditLine x append {} [string repeat é 2049]] 0] \
+        [lindex $fits 0] [::agent::utf8Bytes [lindex $fits 2]] [lindex $over 0] \
+        [expr {[lindex $over 2] eq $edge}]
+} -result [list {line 0 x} [list missing 0 "a\n"] [list empty-result 0 "\ufeffa\r\n"] \
+    {invalid 0 x} {invalid 0 x} {invalid 0 x} ready replacement ready 1048576 over 1]
+test terminal-draft-row-entry {Actual local line edits and undo, no implicit request} -constraints utf8locale -setup {
+    close [file tempfile inPath]; file delete -- $inPath
+    close [file tempfile savedPath]; file delete -- $savedPath
+    close [file tempfile undoPath]; file delete -- $undoPath
+    set original "\ufeffč\r\nold\nlast"
+    set expected "\ufeffč\r\n\[\$literal\]\nlast\nend"
+    ::agent::writeNewDraftFile $inPath $original
+} -body {
+    set commands [list "/draft-load $inPath" {/draft-insert-line 2 {[$literal]}} \
+        {/draft-delete-line 3} {/draft-append-line end} {/draft-delete-line 99} \
+        {/draft-delete-line 01} {/draft-insert-line 2} {/draft-append-line {}} \
+        /draft-undo "/draft-save $undoPath" /draft-redo "/draft-save $savedPath" \
+        /status /draft-send /status /quit]
+    lassign [terminal_run "[join $commands \n]\n"] status out
+    list $status [expr {[::agent::readDraftFile $savedPath] eq $expected}] \
+        [expr {[::agent::readDraftFile $undoPath] eq "\ufeffč\r\n\[\$literal\]\nlast"}] \
+        [regexp -all {Draft line edit staged} $out] \
+        [regexp -all {Draft line not found} $out] \
+        [regexp -all {Usage: /draft-insert-line} $out] \
+        [regexp -all {Draft line edit refused} $out] [regexp -all {reply:} $out] \
+        [expr {[string first {Session: 0 completed, 0 failed, 0 rejected; exit status so far: 0} $out] >= 0}]
+} -cleanup {file delete -- $inPath $savedPath $undoPath} -result {0 1 1 3 1 1 2 1 1}
 ::tcltest::removeFile terminal-mock.tcl
 # Use tclsh deliberately: --help and malformed arguments need no Tk display.
 foreach {name launch} {gui wish terminal tclsh} {

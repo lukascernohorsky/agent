@@ -217,6 +217,75 @@ proc ::agent::terminalDraftReplaceLine {draft number replacement} {
     }
     return [list ready 1 $next]
 }
+# Edit one logical line without normalizing the surrounding text.
+# Insert before an existing line; append follows the last available
+# separator style and preserves whether the draft was LF-terminated.
+proc ::agent::terminalDraftEditLine {draft action number text} {
+    if {$action ni {insert delete append}} {return [list invalid 0 $draft]}
+    if {$action ne "append" && ![regexp {^[1-9][0-9]{0,6}$} $number]} {
+        return [list line 0 $draft]
+    }
+    if {[string first "\u0000" $draft] >= 0 ||
+        [string first "\u0000" $text] >= 0 ||
+        [string first "\r" $text] >= 0 || [string first "\n" $text] >= 0} {
+        return [list invalid 0 $draft]
+    }
+    if {[::agent::utf8Bytes $text] > 4096} {
+        return [list replacement 0 $draft]
+    }
+    if {$draft eq "" || $draft eq "\ufeff"} {return [list missing 0 $draft]}
+    if {[::agent::utf8Bytes $draft] > [::agent::promptByteLimit]} {
+        return [list over 0 $draft]
+    }
+    if {$action eq "append"} {
+        if {$text eq ""} {return [list invalid 0 $draft]}
+        set last [string last "\n" $draft]
+        set sep "\n"
+        if {$last > 0 && [string index $draft [expr {$last-1}]] eq "\r"} {
+            set sep "\r\n"
+        }
+        if {[string index $draft end] eq "\n"} {
+            set next "${draft}${text}${sep}"
+        } else {
+            set next "${draft}${sep}${text}"
+        }
+    } else {
+        set start 0
+        set previous -1
+        for {set line 1} {$line < $number} {incr line} {
+            set previous [string first "\n" $draft $start]
+            if {$previous < 0} {return [list missing 0 $draft]}
+            set start [expr {$previous+1}]
+        }
+        set length [string length $draft]
+        if {$start == $length} {return [list missing 0 $draft]}
+        set nl [string first "\n" $draft $start]
+        set after [expr {$nl < 0 ? $length : $nl+1}]
+        # A leading BOM is file metadata, not content of the first row.
+        if {$start == 0 && [string index $draft 0] eq "\ufeff"} {incr start}
+        set prefix [string range $draft 0 [expr {$start-1}]]
+        if {$action eq "delete"} {
+            set next "${prefix}[string range $draft $after end]"
+        } else {
+            set last [expr {$nl < 0 ? $previous : $nl}]
+            set sep "\n"
+            if {$last > 0 && [string index $draft [expr {$last-1}]] eq "\r"} {
+                set sep "\r\n"
+            }
+            set next "${prefix}${text}${sep}[string range $draft $start end]"
+        }
+    }
+    if {$next eq "" || $next eq "\ufeff"} {
+        return [list empty-result 0 $draft]
+    }
+    if {[::agent::utf8Bytes $next] > [::agent::promptByteLimit]} {
+        return [list over 0 $draft]
+    }
+    if {[catch {::agent::draftFileBytes $next}]} {
+        return [list invalid 0 $draft]
+    }
+    return [list ready 1 $next]
+}
 proc ::agent::terminalDraftSummary {text} {
     set lines [expr {$text eq "" ? 0 : 1 + [regexp -all {\n} $text]}]
     return "Lines: $lines; UTF-8 bytes: [::agent::utf8Bytes $text]"
