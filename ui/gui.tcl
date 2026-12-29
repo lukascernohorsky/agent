@@ -888,6 +888,36 @@ proc restoreDraftEditorOriginal {} {
     focus $body
     return 1
 }
+# Explicit line ending conversion is local to the expanded editor only.
+proc convertDraftEditorEol {} {
+    set body .draftEditor.body
+    if {![winfo exists $body]} {return 0}
+    draftEditorModified
+    set mode [.draftEditor.range.eolMode get]
+    lassign [::agent::draftEolPlan [$body get 1.0 end-1c] $mode] state next
+    if {$state ne "ready"} {
+        .draftEditor.range.feedback configure -text [dict get {mode "Choose lf or crlf" unchanged "No changes" over "Draft exceeds prompt byte limit" invalid "Invalid draft text" ambiguous "Bare CR; cannot convert line endings"} $state]
+        return 0
+    }
+    set separators [$body cget -autoseparators]
+    $body edit separator
+    $body configure -autoseparators 0
+    try {
+        $body replace 1.0 end-1c $next
+    } finally {
+        $body configure -autoseparators $separators
+        $body edit separator
+    }
+    $body tag remove sel 1.0 end
+    $body mark set insert 1.0
+    $body see 1.0
+    draftEditorModified
+    resetDraftEditorFind
+    updateDraftEditorLine
+    .draftEditor.range.feedback configure -text "Line endings converted to [string toupper $mode]"
+    focus $body
+    return 1
+}
 proc requestDraftEditorClose {} {
     if {[draftEditorDirty]} {
         .draftEditor.status configure -text "Unapplied edits; use Apply or Discard edits"
@@ -1412,6 +1442,9 @@ proc openDraftEditor {{scope current}} {
     ttk::combobox .draftEditor.range.orderMode -state readonly -width 12 -values {ascending descending reverse}
     .draftEditor.range.orderMode current 0
     ttk::button .draftEditor.range.order -text {Order rows} -command [list editDraftEditorRange order]
+    ttk::combobox .draftEditor.range.eolMode -state readonly -width 6 -values {lf crlf}
+    .draftEditor.range.eolMode current 0
+    ttk::button .draftEditor.range.eol -text {Convert line endings} -command convertDraftEditorEol
     ttk::label .draftEditor.range.rows -text ""
     ttk::label .draftEditor.range.feedback -text "" -wraplength 360
     grid .draftEditor.range.lfirst .draftEditor.range.first .draftEditor.range.llast .draftEditor.range.last .draftEditor.range.lbefore .draftEditor.range.before .draftEditor.range.delete .draftEditor.range.move -sticky w
@@ -1423,6 +1456,8 @@ proc openDraftEditor {{scope current}} {
     grid .draftEditor.range.replace -row 2 -column 4 -columnspan 4 -sticky w
     grid .draftEditor.range.orderMode -row 3 -column 0 -columnspan 3 -sticky w
     grid .draftEditor.range.order -row 3 -column 3 -columnspan 3 -sticky w
+    grid .draftEditor.range.eolMode -row 4 -column 0 -columnspan 2 -sticky w
+    grid .draftEditor.range.eol -row 4 -column 2 -columnspan 4 -sticky w
     ttk::frame .draftEditor.files
     ttk::button .draftEditor.files.insert -text "Insert text file..." -command insertDraftFile
     ttk::button .draftEditor.files.save -text "Save draft copy..." -command saveDraftCopy

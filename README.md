@@ -1012,6 +1012,14 @@ highlighted for native selection/copy. A deletion-only region has no current
 rows to select. The report contains no draft text and is cleared by another
 edit. Reviewing never edits, applies or sends the draft.
 
+Use **Convert line endings** with the adjacent lf or crlf choice in the
+expanded editor, or /draft-eol lf or /draft-eol crlf in the terminal.
+The explicit conversion changes only existing LF/CRLF separators, preserving
+the BOM, Unicode, blank rows and whether the last row is terminated.
+A bare CR, invalid text or oversized result is refused. A changed draft
+creates one undo step; a no-op preserves history. Neither action applies,
+sends, or changes the original baseline.
+
 **Restore original** explicitly restores the exact opening snapshot of
 the expanded current or parked draft, including a leading BOM, mixed
 LF/CRLF and an unterminated final row. It is a single local native Undo

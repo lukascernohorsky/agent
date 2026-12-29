@@ -107,6 +107,7 @@ while {1} {
         puts "Read-only range extraction: /draft-show-lines FIRST LAST, /draft-save-lines FIRST LAST PATH (new file only; literal Tcl list elements)."
         puts "Replace within original rows: /draft-replace-in-lines FIRST LAST QUERY REPLACEMENT (case-sensitive, one line per match)."
         puts "Draft history: /draft-undo, /draft-redo (up to 32 changes / 4 MiB per direction, never sends)."
+        puts "Draft line endings: /draft-eol lf|crlf (one undo step, never sends)."
         puts "Draft review: /draft-changes (compare against initial stage, no requests)."
         puts "Restore staged original: /draft-restore (one local undo step, never sends)."
         puts "Row ordering: /draft-order-lines FIRST LAST ascending|descending|reverse (literal, case-sensitive)."
@@ -264,12 +265,14 @@ while {1} {
     # staged draft may itself be "/help" or another command-looking text:
     # send it as ordinary request data, without interpreting it again.
     set sendStaged 0
-    if {[regexp {^/draft-(begin|end|abort|show|info|send|discard|load|save|find|replace-all|replace-line|insert-line|delete-line|append-line|delete-lines|move-lines|copy-lines|replace-in-lines|order-lines|show-lines|save-lines|changes|restore|undo|redo)([ \t]|$)} $prompt -> action separator]} {
+    if {[regexp {^/draft-(begin|end|abort|show|info|send|discard|load|save|find|replace-all|replace-line|insert-line|delete-line|append-line|delete-lines|move-lines|copy-lines|replace-in-lines|order-lines|show-lines|save-lines|changes|restore|eol|undo|redo)([ \t]|$)} $prompt -> action separator]} {
         set arg [string range $prompt [string length "/draft-$action$separator"] end]
         if {$action in {load save}} {
             if {$arg eq ""} {puts "Usage: /draft-$action PATH"; continue}
         } elseif {$action eq "find"} {
             if {$arg eq ""} {puts "Usage: /draft-find LITERAL"; continue}
+        } elseif {$action eq "eol"} {
+            if {$arg ni {lf crlf}} {puts "Usage: /draft-eol lf|crlf"; continue}
         } elseif {$action eq "order-lines"} {
             if {[string length $arg] > 32768 || [catch {llength $arg} argCount] || $argCount != 3} {
                 puts "Usage: /draft-order-lines FIRST LAST ascending|descending|reverse"
@@ -547,6 +550,23 @@ while {1} {
                         missing {puts "Draft line not found"}
                         empty-result {puts "Edit would empty draft; use /draft-discard"}
                         default {puts "Draft range edit refused ($result); draft retained"}
+                    }
+                }
+            }
+            eol {
+                if {$draft eq ""} {
+                    puts "No staged draft"
+                } else {
+                    lassign [::agent::draftEolPlan $draft $arg] state next
+                    switch -- $state {
+                        ready {
+                            set draftUndo [::agent::draftHistoryPush $draftUndo $draft]
+                            set draftRedo {}
+                            set draft $next
+                            puts "Draft line endings converted to [string toupper $arg]"
+                        }
+                        unchanged {puts "No draft changes"}
+                        default {puts "Draft line ending conversion refused ($state); draft retained"}
                     }
                 }
             }

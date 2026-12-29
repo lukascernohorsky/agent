@@ -242,6 +242,13 @@ mezi oddělenými úpravami. Aktuální řádky tohoto rozsahu označí k výbě
 neobsahuje text konceptu a další úprava jej smaže. Kontrola koncept
 nemění, nepotvrzuje ani neodesílá.
 
+Volba **Convert line endings** s režimem lf či crlf v rozšířeném
+editoru nebo terminálový příkaz /draft-eol lf či /draft-eol crlf
+explicitně sjednotí stávající LF/CRLF. BOM, Unicode, prázdné řádky
+a ukončení posledního řádku zůstávají zachovány. Osamocené CR,
+neplatný text či překročení limitu se odmítnou. Změna je jeden krok
+undo, shoda zachová historii. Nic se neaplikuje ani neodesílá.
+
 **Restore original** výslovně obnoví přesný snímek při otevření
 rozšířeného aktuálního nebo odloženého konceptu, včetně úvodního BOM,
 smíšených LF/CRLF a neukončeného konce. Je to jediný nativní krok Undo:

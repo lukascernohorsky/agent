@@ -3025,5 +3025,26 @@ test agent-gui-135 {Editor body handles Escape before native class can consume i
     closeDraftEditor; .prompt delete 0 end
 } -result {.draftEditor.body 1 1 .draftEditor.body 1 0 1}
 
+test agent-gui-136 {Native parked draft converts separators as one undo step without Apply or send} -setup {
+    closeDraftEditor; .prompt delete 0 end; .prompt insert 0 current
+    set before [promptSnapshot]; set original "\ufeffč $emoji\r\n\nlast"
+    set parkedPrompt [list $original 2 {} {}]; set savedParked $parkedPrompt
+    set counts [list $completed $failedRequests $rejected]; openDraftEditor parked; update
+} -body {
+    .draftEditor.range.eolMode current 0
+    .draftEditor.range.eol invoke; update
+    set changed [expr {[.draftEditor.body get 1.0 end-1c] eq "\ufeffč $emoji\n\nlast"}]
+    .draftEditor.range.eol invoke; update
+    set noop [.draftEditor.range.feedback cget -text]
+    .draftEditor.body edit undo; update
+    set undo [expr {[.draftEditor.body get 1.0 end-1c] eq $original}]
+    .draftEditor.body edit redo; update
+    set redo [expr {[.draftEditor.body get 1.0 end-1c] eq "\ufeffč $emoji\n\nlast"}]
+    .draftEditor.range.eolMode current 1
+    .draftEditor.range.eol invoke; update
+    list $changed $noop $undo $redo \
+        [expr {[.draftEditor.body get 1.0 end-1c] eq "\ufeffč $emoji\r\n\r\nlast"}] \
+        [expr {$parkedPrompt eq $savedParked && [promptSnapshot] eq $before && [list $completed $failedRequests $rejected] eq $counts && $channel eq {}}]
+} -cleanup {closeDraftEditor; .prompt delete 0 end; set parkedPrompt {}} -result {1 {No changes} 1 1 1 1}
 source [file join $root tests gui-test-finish.tcl]
 finishGuiTests

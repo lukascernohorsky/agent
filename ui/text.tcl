@@ -599,6 +599,19 @@ proc ::agent::draftRestorePlan {original current} {
     if {$original eq $current} {return [list unchanged $current]}
     return [list ready $original]
 }
+# Convert recognized LF/CRLF separators, never a literal bare CR.
+proc ::agent::draftEolPlan {draft mode} {
+    if {$mode ni {lf crlf}} {return [list mode $draft]}
+    if {[string length $draft] > [::agent::promptByteLimit] ||
+        [::agent::utf8Bytes $draft] > [::agent::promptByteLimit]} {return [list over $draft]}
+    if {[catch {::agent::draftFileBytes $draft}]} {return [list invalid $draft]}
+    set next [string map [list "\r\n" "\n"] $draft]
+    if {[string first "\r" $next] >= 0} {return [list ambiguous $draft]}
+    if {$mode eq "crlf"} {set next [string map [list "\n" "\r\n"] $next]}
+    if {[::agent::utf8Bytes $next] > [::agent::promptByteLimit]} {return [list over $draft]}
+    if {$next eq $draft} {return [list unchanged $draft]}
+    return [list ready $next]
+}
 proc ::agent::terminalDraftSummary {text} {
     set lines [expr {$text eq "" ? 0 : 1 + [regexp -all {\n} $text]}]
     return "Lines: $lines; UTF-8 bytes: [::agent::utf8Bytes $text]"
