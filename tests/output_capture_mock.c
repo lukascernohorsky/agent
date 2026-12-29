@@ -30,6 +30,11 @@ ide_provider_result agent_output_provider_execute(const ide_provider *provider,
             emit(sink,ctx,payload+AGENT_LIMIT,1)) return IDE_PROVIDER_SINK;
         assert(0);
     } else if (prompt.len==7 && !memcmp(prompt.data,"metrics",7)) {
+#ifdef LIBAI_HAVE_TEXT_SUMMARY
+        fputs("fixture output summary: enabled\n",stderr);
+#else
+        fputs("fixture output summary: legacy\n",stderr);
+#endif
         if (emit(sink,ctx,"A\r",2) || emit(sink,ctx,"\n\xc3\xa9\nZ",5)) return IDE_PROVIDER_SINK;
     } else if (prompt.len==5 && !memcmp(prompt.data,"lines",5)) {
         if (emit(sink,ctx,"a\n\xc3\xa9\n",5)) return IDE_PROVIDER_SINK;

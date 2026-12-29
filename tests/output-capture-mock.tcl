@@ -59,6 +59,17 @@ try {
             format {Process visible output: %d completed replies; %d bytes; %d logical lines; %d LF breaks} $n $bytes $lines $breaks
         }]
         require {$reports eq $expected} "cumulative successful response totals differ: $reports"
+        set boundaries [regexp -all -inline {Process visible reply boundaries: [0-9]+ empty; [0-9]+ final LF; [0-9]+ nonempty without final LF} $diagnostics]
+        if {[string first "fixture output summary: enabled" $diagnostics]>=0} {
+            set expectedBoundaries [lmap {empty terminated unterminated} {0 0 0 0 0 1 0 1 1 1 1 1 1 1 1 1 1 2 1 1 2 1 1 2} {
+                format {Process visible reply boundaries: %d empty; %d final LF; %d nonempty without final LF} $empty $terminated $unterminated
+            }]
+            require {$boundaries eq $expectedBoundaries} "completed-response boundaries differ: $boundaries"
+            puts "PASS native libai text-summary: exact empty/final-LF/unterminated periods"
+        } else {
+            require {[string first "fixture output summary: legacy" $diagnostics]>=0 && $boundaries eq {}} "legacy SDK unexpectedly reports new summary"
+            puts "PASS native legacy text-output totals unchanged"
+        }
     }
     lassign [invoke "exact\n/output\n/output-total\n/clear\n/output\n/output-total\n/quit\n" 1] rc bytes diagnostics
     require {$rc==0 && [string length $bytes]==1048577 && [string index $bytes end] eq "\n"} "output query exact limit changed"

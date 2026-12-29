@@ -38,7 +38,11 @@ typedef struct {ide_provider provider; const char *model; agent_session *session
 #ifdef LIBAI_HAVE_TEXT_OUTPUT
     libai_text_metrics last_output;
     int last_output_known;
+#ifdef LIBAI_HAVE_TEXT_SUMMARY
+    libai_text_summary output_summary;
+#else
     size_t output_replies,output_bytes,output_lines,output_breaks;
+#endif
     int output_total_failed;
 #endif
     int runtime_observed, runtime_loaded;
@@ -149,6 +153,12 @@ static void client_show_output(const client *c)
 static void client_add_output(client *c,const libai_text_metrics *m)
 {
     if(!c->session || c->output_total_failed) return;
+#ifdef LIBAI_HAVE_TEXT_SUMMARY
+    /* Called only on a successful completed-output finish. Failed and
+     * incomplete attempts never reach this accounting path. */
+    if(libai_text_summary_add(&c->output_summary,0,m))
+        c->output_total_failed=1;
+#else
     if(c->output_replies==SIZE_MAX || m->bytes>SIZE_MAX-c->output_bytes ||
        m->lines>SIZE_MAX-c->output_lines || m->line_breaks>SIZE_MAX-c->output_breaks) {
         c->output_total_failed=1;
@@ -158,6 +168,7 @@ static void client_add_output(client *c,const libai_text_metrics *m)
     c->output_bytes+=m->bytes;
     c->output_lines+=m->lines;
     c->output_breaks+=m->line_breaks;
+#endif
 }
 #endif
 static void client_show_output_total(const client *c)
@@ -167,8 +178,16 @@ static void client_show_output_total(const client *c)
         fputs("Process visible output: unavailable (accounting limit exceeded)\n",stderr);
         return;
     }
+#ifdef LIBAI_HAVE_TEXT_SUMMARY
+    const libai_text_summary *s=&c->output_summary;
+    fprintf(stderr,"Process visible output: %zu completed replies; %zu bytes; %zu logical lines; %zu LF breaks\n",
+        s->completions,s->bytes,s->lines,s->line_breaks);
+    fprintf(stderr,"Process visible reply boundaries: %zu empty; %zu final LF; %zu nonempty without final LF\n",
+        s->empty_completions,s->lf_terminated,s->completions-s->empty_completions-s->lf_terminated);
+#else
     fprintf(stderr,"Process visible output: %zu completed replies; %zu bytes; %zu logical lines; %zu LF breaks\n",
         c->output_replies,c->output_bytes,c->output_lines,c->output_breaks);
+#endif
 #else
     (void)c;
     fputs("Process visible output: unavailable (requires newer libai text-output support)\n",stderr);

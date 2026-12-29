@@ -114,6 +114,10 @@ do not. Successful replies count even if history could not retain them.
 History edits, loading an archive, model changes and `/clear` do not rewind
 this total; restarting resets it. Accounting overflow reports unavailable.
 The query uses stderr only and is neither tokens nor terminal screen rows.
+With newer libai text-summary support it also reports empty completed
+replies, replies ending in LF and nonempty replies without a final LF.
+These count reply boundaries, not a concatenated transcript; older SDKs
+retain their previous totals and report format.
 No implicit workspace reads, shell access, persistent history, automatic
 fallback or autonomous tools. The output is raw model data.
 

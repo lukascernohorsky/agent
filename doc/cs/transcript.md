@@ -733,3 +733,8 @@ historie, načtení archivu, změna modelu ani `/clear` součet nesnižují;
 nový proces ho vynuluje. Při překročení limitu se ohlásí nedostupnost.
 Výstup je pouze na stderr a nejde o tokeny ani řádky obrazovky. Starší SDK
 měření nepodporují.
+
+Novější libai s podporou text-summary navíc uvádí počet prázdných
+dokončených odpovědí, odpovědí končících LF a neprázdných odpovědí bez
+koncového LF. Jde o hranice jednotlivých odpovědí, nikoli spojený přepis.
+Starší SDK zachovává dosavadní podporované součty a formát výpisu.
