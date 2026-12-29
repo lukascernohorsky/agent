@@ -69,13 +69,14 @@ try {
     puts $fd {puts -nonewline "reply:[read stdin]"}
     close $fd
     set fd ""
-    set output [exec -- [info nameofexecutable] $terminal [info nameofexecutable] $mock unused unused << "/draft-begin\none\n/help\n/draft-end\n/draft-find one\n/draft-replace-all one two\n/draft-replace-line 2 {/help literal}\n/draft-insert-line 2 temporary\n/draft-delete-line 2\n/draft-append-line tail\n/draft-undo\n/draft-redo\n/draft-unknown\n/status\n/draft-send\n/draft-show\n/draft-undo\n/status\n/quit\n"]
+    set output [exec -- [info nameofexecutable] $terminal [info nameofexecutable] $mock unused unused << "/draft-begin\none\n/help\n/draft-end\n/draft-find one\n/draft-replace-all one two\n/draft-replace-line 2 {/help literal}\n/draft-insert-line 2 temporary\n/draft-delete-line 2\n/draft-append-line tail\n/draft-move-lines 3 3 1\n/draft-delete-lines 1 1\n/draft-undo\n/draft-redo\n/draft-unknown\n/status\n/draft-send\n/draft-show\n/draft-undo\n/status\n/quit\n"]
     if {[regexp -all -- {reply:} $output] != 1 ||
-        [string first "reply:two\n/help literal\ntail" $output] < 0 ||
+        [string first "reply:two\n/help literal" $output] < 0 ||
         [string first "1: one" $output] < 0 ||
         [string first {Replaced 1 literal matches; draft staged} $output] < 0 ||
         [string first {Replaced line 2; draft staged} $output] < 0 ||
         [regexp -all -- {Draft line edit staged} $output] != 3 ||
+        [regexp -all -- {Draft range edit staged} $output] != 2 ||
         [string first {Draft replacement undone} $output] < 0 ||
         [string first {Draft replacement redone} $output] < 0 ||
         [string first {Unknown local draft command} $output] < 0 ||

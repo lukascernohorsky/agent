@@ -846,6 +846,98 @@ test terminal-draft-row-entry {Actual local line edits and undo, no implicit req
         [regexp -all {Draft line edit refused} $out] [regexp -all {reply:} $out] \
         [expr {[string first {Session: 0 completed, 0 failed, 0 rejected; exit status so far: 0} $out] >= 0}]
 } -cleanup {file delete -- $inPath $savedPath $undoPath} -result {0 1 1 3 1 1 2 1 1}
+test terminal-draft-range-model {Inclusive range deletion and original-index movement preserve mixed separators and BOM} -body {
+    set text "\ufeffč\r\nold\nlast"
+    list [::agent::terminalDraftRangeEdit $text move 3 3 1] \
+        [::agent::terminalDraftRangeEdit $text move 1 2 4] \
+        [::agent::terminalDraftRangeEdit $text move 1 1 3] \
+        [::agent::terminalDraftRangeEdit $text delete 2 3] \
+        [::agent::terminalDraftRangeEdit $text delete 1 2] \
+        [::agent::terminalDraftRangeEdit "a\r\nb\n" move 1 1 3] \
+        [::agent::terminalDraftRangeEdit "x\ny\nz\n" move 1 2 3]
+} -result [list [list ready 1 "\ufefflast\nč\r\nold"] [list ready 2 "\ufefflast\nč\r\nold"] \
+    [list ready 1 "\ufeffold\nč\r\nlast"] [list ready 2 "\ufeffč\r\n"] \
+    [list ready 2 "\ufefflast"] [list ready 1 "b\na\r\n"] [list unchanged 0 "x\ny\nz\n"]]
+test terminal-draft-range-validate {Refuse nonexistent, malformed, empty and ambiguous ranges without changing bytes} -body {
+    set text "\ufeffa\r\nb"
+    set edge "[string repeat x 1048573]\na\n"
+    set moved [::agent::terminalDraftRangeEdit $edge move 2 2 1]
+    list [::agent::terminalDraftRangeEdit "a\n" delete 1 2] \
+        [::agent::terminalDraftRangeEdit $text delete 2 1] \
+        [::agent::terminalDraftRangeEdit $text move 01 1 2] \
+        [::agent::terminalDraftRangeEdit $text delete 1 2] \
+        [::agent::terminalDraftRangeEdit "\nlast" move 1 1 3] \
+        [::agent::terminalDraftRangeEdit "a\nb\r" move 1 1 3] \
+        [::agent::terminalDraftRangeEdit "a\n\ufeffb" move 2 2 1] \
+        [lindex $moved 0] [::agent::utf8Bytes [lindex $moved 2]] \
+        [expr {[lindex $moved 2] eq "a\n[string repeat x 1048573]\n"}]
+} -result [list [list missing 0 "a\n"] [list line 0 "\ufeffa\r\nb"] [list line 0 "\ufeffa\r\nb"] \
+    [list empty-result 0 "\ufeffa\r\nb"] [list ambiguous 0 "\nlast"] \
+    [list ambiguous 0 "a\nb\r"] [list ambiguous 0 "a\n\ufeffb"] ready 1048576 1]
+test terminal-draft-range-permutations {All inclusive moves for four mixed-separator rows preserve exact invariants} -body {
+    set rows {first č middle last}
+    set cases 0
+    foreach bom {{} \ufeff} {
+        foreach terminal {0 1} {
+            for {set mask 0} {$mask<16} {incr mask} {
+                set source $bom
+                for {set i 0} {$i<4} {incr i} {
+                    append source [lindex $rows $i]
+                    if {$i < 3 || $terminal} {append source [expr {$mask & (1<<$i) ? "\r\n" : "\n"}]}
+                }
+                for {set first 1} {$first<=4} {incr first} {
+                    for {set last $first} {$last<=4} {incr last} {
+                        for {set before 1} {$before<=5} {incr before} {
+                            incr cases
+                            lassign [::agent::terminalDraftRangeEdit $source move $first $last $before] result count moved
+                            if {$before >= $first && $before <= $last+1} {
+                                if {$result ne "unchanged" || $count != 0 || $moved ne $source} {error "no-op changed range"}
+                                continue
+                            }
+                            set block [lrange $rows [expr {$first-1}] [expr {$last-1}]]
+                            set remain [lreplace $rows [expr {$first-1}] [expr {$last-1}]]
+                            set at [expr {$before-1-($before>$last+1 ? $last-$first+1 : 0)}]
+                            set expected [linsert $remain $at {*}$block]
+                            set content [string range $moved [string length $bom] end]
+                            set parts [split $content \n]
+                            if {$terminal} {set parts [lrange $parts 0 end-1]}
+                            set actual [lmap part $parts {string trimright $part \r}]
+                            if {$result ne "ready" || $count != $last-$first+1 || $actual ne $expected ||
+                                [::agent::utf8Bytes $moved] != [::agent::utf8Bytes $source] ||
+                                [regexp -all {\r\n} $moved] != [regexp -all {\r\n} $source] ||
+                                [regexp -all {\n} $moved] != [regexp -all {\n} $source] ||
+                                ([string index $moved end] eq "\n") != $terminal ||
+                                ([string index $moved 0] eq "\ufeff") != ($bom ne {})} {
+                                error "range permutation differs: $mask $terminal $first $last $before"
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    set cases
+} -result 3200
+test terminal-draft-range-entry {Actual range commands, undo/redo and file bytes; no implicit call} -constraints utf8locale -setup {
+    close [file tempfile inPath]; file delete -- $inPath
+    close [file tempfile undoPath]; file delete -- $undoPath
+    close [file tempfile redoPath]; file delete -- $redoPath
+    set original "\ufeffč\r\nold\nlast"
+    ::agent::writeNewDraftFile $inPath $original
+} -body {
+    set commands [list "/draft-load $inPath" {/draft-move-lines 3 3 1} {/draft-delete-lines 2 2} \
+        {/draft-move-lines 1 1 2} {/draft-delete-lines 1 2} {/draft-move-lines 01 1 2} \
+        {/draft-move-lines 3 3 1} {/draft-move-lines 1 1} /draft-undo "/draft-save $undoPath" \
+        /draft-redo "/draft-save $redoPath" /status /draft-send /status /quit]
+    lassign [terminal_run "[join $commands \n]\n"] status out
+    list $status [expr {[::agent::readDraftFile $undoPath] eq "\ufefflast\nč\r\nold"}] \
+        [expr {[::agent::readDraftFile $redoPath] eq "\ufefflast\nold"}] \
+        [regexp -all {Draft range edit staged} $out] [regexp -all {No draft changes} $out] \
+        [regexp -all {Edit would empty draft} $out] [regexp -all {Draft range edit refused} $out] \
+        [regexp -all {Draft line not found} $out] [regexp -all {Usage: /draft-move-lines} $out] \
+        [regexp -all {reply:} $out] \
+        [expr {[string first {Session: 0 completed, 0 failed, 0 rejected; exit status so far: 0} $out] >= 0}]
+} -cleanup {file delete -- $inPath $undoPath $redoPath} -result {0 1 1 2 1 1 1 1 1 1 1}
 ::tcltest::removeFile terminal-mock.tcl
 # Use tclsh deliberately: --help and malformed arguments need no Tk display.
 foreach {name launch} {gui wish terminal tclsh} {

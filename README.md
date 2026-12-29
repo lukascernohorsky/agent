@@ -1053,6 +1053,15 @@ line; append preserves whether the draft ended in LF and uses its last
 separator (LF if absent). The leading BOM and all unaffected text remain
 unchanged. Deleting the entire draft or leaving only its BOM is refused;
 use `/draft-discard` instead. All edits are local and obey the same limits.
+`/draft-delete-lines FIRST LAST` removes an inclusive range of existing
+rows. `/draft-move-lines FIRST LAST BEFORE` moves the range before the
+specified original row; one past the last existing row means EOF. A
+position inside or immediately after the range is a no-op. Movement
+keeps the byte count, BOM, LF/CRLF counts and final-newline state; for
+an unterminated EOF it relocates the boundary separator, and refuses
+ambiguous empty final rows or bare-CR boundaries instead of normalizing
+content. All successful range edits are single undo steps. Deletion of
+the entire draft is refused, as above; no command sends a request.
 `/draft-undo` restores the exact text before the last successful edit,
 and `/draft-redo` restores the replaced text. One local edit is retained;
 a new successful edit clears redo. No-op or refused edits and a failed

@@ -312,6 +312,15 @@ zachová přítomnost koncového LF a použije poslední oddělovač (jinak LF).
 Úvodní BOM a ostatní text zůstanou beze změny. Vymazání celého konceptu
 nebo ponechání pouze BOM se odmítne; použijte `/draft-discard`. Všechny
 úpravy jsou lokální a mají stejné limity.
+`/draft-delete-lines FIRST LAST` odstraní rozsah existujících řádků
+včetně krajních. `/draft-move-lines FIRST LAST BEFORE` přesune rozsah
+před uvedený původní řádek; číslo o jedna větší než poslední existující
+řádek znamená konec konceptu. Pozice uvnitř rozsahu nebo bezprostředně za
+ním nic nezmění. Přesun zachová počet bajtů, BOM, počty LF/CRLF i koncový
+LF. U neukončeného konce přesune hraniční oddělovač; nejednoznačný prázdný
+poslední řádek či hranici se samostatným CR odmítne namísto normalizace.
+Každá úspěšná úprava rozsahu má jeden krok undo. Celé vymazání je
+odmítnuto jako dříve; žádný z příkazů neodesílá požadavek.
 `/draft-undo` obnoví přesný text před poslední úspěšnou úpravou,
 `/draft-redo` změnu znovu provede. Uchovává se jedna lokální změna;
 nová úspěšná úprava zruší možnost opakování. Odmítnutá nebo prázdná

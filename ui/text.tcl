@@ -286,6 +286,62 @@ proc ::agent::terminalDraftEditLine {draft action number text} {
     }
     return [list ready 1 $next]
 }
+# Move or delete an inclusive original row range. Move rotates adjacent
+# spans without normalizing unrelated bytes. EOF has no phantom data row.
+proc ::agent::terminalDraftRangeEdit {draft action first last {before {}}} {
+    if {$action ni {delete move}} {return [list invalid 0 $draft]}
+    foreach n [list $first $last] {
+        if {![regexp {^[1-9][0-9]{0,6}$} $n]} {return [list line 0 $draft]}
+    }
+    if {$first > $last || ($action eq "move" &&
+        ![regexp {^[1-9][0-9]{0,6}$} $before])} {return [list line 0 $draft]}
+    if {[string first "\u0000" $draft] >= 0} {return [list invalid 0 $draft]}
+    if {$draft eq "" || $draft eq "\ufeff"} {return [list missing 0 $draft]}
+    if {[::agent::utf8Bytes $draft] > [::agent::promptByteLimit]} {return [list over 0 $draft]}
+    set bom [expr {[string index $draft 0] eq "\ufeff"}]
+    set length [string length $draft]
+    set after [expr {$last+1}]
+    set wanted [expr {$action eq "move" ? max($after,$before) : $after}]
+    set start $bom
+    set row 1
+    while {1} {
+        if {$row == $first && $start < $length} {set left $start}
+        if {$row == $after} {set right $start}
+        if {$action eq "move" && $row == $before} {set dest $start}
+        if {$row == $wanted || $start == $length} break
+        set nl [string first "\n" $draft $start]
+        set start [expr {$nl < 0 ? $length : $nl+1}]
+        incr row
+    }
+    if {![info exists left] || ![info exists right] ||
+        ($action eq "move" && ![info exists dest])} {return [list missing 0 $draft]}
+    if {$action eq "delete"} {
+        set next "[string range $draft 0 [expr {$left-1}]][string range $draft $right end]"
+    } else {
+        if {$before >= $first && $before <= $after} {return [list unchanged 0 $draft]}
+        # Rotate two adjacent ranges. When final row is unterminated,
+        # relocate the earlier range's final separator to the new boundary.
+        lassign [expr {$before < $first ? [list $dest $left $right] :
+            [list $left $right $dest]}] lo mid hi
+        set a [string range $draft $lo [expr {$mid-1}]]
+        set b [string range $draft $mid [expr {$hi-1}]]
+        if {$hi == $length && [string index $draft end] ne "\n"} {
+            set sep "\n"
+            if {[string range $a end-1 end] eq "\r\n"} {set sep "\r\n"}
+            set a [string range $a 0 end-[string length $sep]]
+            # Refuse unrepresentable final empty row or ambiguous bare CR.
+            if {$a eq "" || [string index $a end] eq "\n" ||
+                ($sep eq "\n" && [string index $b end] eq "\r")} {return [list ambiguous 0 $draft]}
+            append b $sep
+        }
+        set next "[string range $draft 0 [expr {$lo-1}]]$b$a[string range $draft $hi end]"
+    }
+    if {$next eq "" || $next eq "\ufeff"} {return [list empty-result 0 $draft]}
+    if {!$bom && [string index $next 0] eq "\ufeff"} {return [list ambiguous 0 $draft]}
+    if {$next eq $draft} {return [list unchanged 0 $draft]}
+    if {[catch {::agent::draftFileBytes $next}]} {return [list invalid 0 $draft]}
+    return [list ready [expr {$last-$first+1}] $next]
+}
 proc ::agent::terminalDraftSummary {text} {
     set lines [expr {$text eq "" ? 0 : 1 + [regexp -all {\n} $text]}]
     return "Lines: $lines; UTF-8 bytes: [::agent::utf8Bytes $text]"
