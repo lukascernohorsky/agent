@@ -464,6 +464,55 @@ proc ::agent::draftRangeReplace {draft first last query replacement} {
     if {[catch {::agent::draftFileBytes $next}]} {return [list invalid 0 $draft]}
     return [list ready $count $next]
 }
+# Compare exact original logical rows, including their LF/CRLF or EOF
+# boundaries. Report the single enclosing changed region, not a minimal
+# edit script; disjoint edits intentionally include intermediate rows.
+# No raw draft contents appear in the report.
+proc ::agent::draftComparison {before after} {
+    if {[catch {::agent::draftFileBytes $before} oldBytes] ||
+        [catch {::agent::draftFileBytes $after} newBytes]} {
+        return [list invalid {} {} {}]
+    }
+    foreach {side value} [list old $before new $after] {
+        set ${side}Bom [expr {[string index $value 0] eq "\ufeff"}]
+        if {[set ${side}Bom]} {set value [string range $value 1 end]}
+        set ${side}Term [expr {[string index $value end] eq "\n"}]
+        set ${side}Rows [split $value "\n"]
+        if {[set ${side}Term]} {set ${side}Rows [lrange [set ${side}Rows] 0 end-1]}
+        set ${side}Count [llength [set ${side}Rows]]
+    }
+    set prefix 0
+    set common [expr {min($oldCount,$newCount)}]
+    while {$prefix < $common &&
+        [lindex $oldRows $prefix] eq [lindex $newRows $prefix] &&
+        ($prefix < $oldCount-1 || $oldTerm) == ($prefix < $newCount-1 || $newTerm)} {
+        incr prefix
+    }
+    set suffix 0
+    while {$suffix < $common-$prefix} {
+        set oi [expr {$oldCount-$suffix-1}]
+        set ni [expr {$newCount-$suffix-1}]
+        if {[lindex $oldRows $oi] ne [lindex $newRows $ni] ||
+            ($oi < $oldCount-1 || $oldTerm) != ($ni < $newCount-1 || $newTerm)} {break}
+        incr suffix
+    }
+    set oldRange {}
+    set newRange {}
+    foreach side {old new} {
+        set last [expr {[set ${side}Count]-$suffix}]
+        if {$last > $prefix} {set ${side}Range [list [expr {$prefix+1}] $last]}
+    }
+    set report "Before: $oldCount rows, [string length $oldBytes] UTF-8 bytes; BOM [expr {$oldBom ? {yes} : {no}}]\nAfter: $newCount rows, [string length $newBytes] UTF-8 bytes; BOM [expr {$newBom ? {yes} : {no}}]"
+    if {$before eq $after} {
+        append report "\nNo changes"
+    } elseif {$oldRange eq {} && $newRange eq {}} {
+        append report "\nOnly leading BOM changed"
+    } else {
+        append report "\nChanged region: before [expr {$oldRange eq {} ? {none} : [join $oldRange -]}]; after [expr {$newRange eq {} ? {none} : [join $newRange -]}]"
+        append report "\nUnchanged leading rows: $prefix; trailing rows: $suffix"
+    }
+    return [list ready $oldRange $newRange $report]
+}
 proc ::agent::terminalDraftSummary {text} {
     set lines [expr {$text eq "" ? 0 : 1 + [regexp -all {\n} $text]}]
     return "Lines: $lines; UTF-8 bytes: [::agent::utf8Bytes $text]"

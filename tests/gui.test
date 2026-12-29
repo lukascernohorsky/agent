@@ -2878,5 +2878,26 @@ test agent-gui-129 {Parked range replacement refuses ambiguous final row and cha
 } -cleanup {closeDraftEditor; .prompt delete 0 end; set parkedPrompt {}} \
 -result [list [list {Cannot preserve exact row boundaries} 1 "a\nb\nc"] 1 1 1]
 
+test agent-gui-130 {Actual native review highlights exact changed rows and preserves parked draft and undo} -setup {
+    closeDraftEditor; .prompt delete 0 end; .prompt insert 0 current
+    set before [promptSnapshot]; set original "\ufeffa\r\nb $emoji\nc"
+    set parkedPrompt [list $original 2 {} {}]; set savedParked $parkedPrompt
+    set counts [list $completed $failedRequests $rejected]; openDraftEditor parked
+    .draftEditor.body edit reset; update
+} -body {
+    .draftEditor.files.review invoke; update
+    set unchanged [string match "*No changes" [.draftEditor.status cget -text]]
+    .draftEditor.body replace 2.0 2.end "B $emoji"; update
+    .draftEditor.files.review invoke; update
+    set reviewed [string match "*Changed region: before 2-2; after 2-2*" [.draftEditor.status cget -text]]
+    set selection [.draftEditor.body get sel.first sel.last]
+    .draftEditor.body edit undo; update
+    set cleared [expr {[.draftEditor.status cget -text] eq ""}]
+    set restored [expr {[.draftEditor.body get 1.0 end-1c] eq $original}]
+    .draftEditor.body edit redo; update
+    set redone [expr {[.draftEditor.body get 1.0 end-1c] eq "\ufeffa\r\nB $emoji\nc"}]
+    list $unchanged $reviewed [expr {$selection eq "B $emoji\n"}] $cleared $restored $redone \
+        [expr {$parkedPrompt eq $savedParked && [promptSnapshot] eq $before && [list $completed $failedRequests $rejected] eq $counts && $channel eq {}}]
+} -cleanup {closeDraftEditor; .prompt delete 0 end; set parkedPrompt {}} -result {1 1 1 1 1 1 1}
 source [file join $root tests gui-test-finish.tcl]
 finishGuiTests

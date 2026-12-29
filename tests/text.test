@@ -1152,6 +1152,55 @@ test terminal-draft-range-replace-entry {Actual command applies one exact local 
         [regexp -all {No draft changes} $out] [regexp -all {Usage: /draft-replace-in-lines} $out] \
         [regexp -all {reply:} $out]
 } -cleanup {file delete -- $inPath $undoPath $redoPath} -result {0 1 1 1 1 1 0}
+test draft-comparison-exact {Enclosing region distinguishes delimiters, EOF, BOM and insert/delete} -body {
+    set result {}
+    foreach {old new} [list {} {} a a "\ufeff" {} "\ufeffa\n" "a\n" "a\r\nb\nc" "a\nb\nc" \
+        "a\nb\nc" "a\nx\nb\nc" "a\nx\nb\nc" "a\nb\nc" "a\nb\nc" "A\nb\nC" \
+        "a\n" a "a\r\n" "a\n" "a\n\n" "a\n" {} "\n" "č $emoji\r\n" "Č $emoji\r\n"] {
+        lassign [::agent::draftComparison $old $new] state oldRange newRange report
+        lappend result [list $state $oldRange $newRange]
+    }
+    list $result [lindex [::agent::draftComparison "a\u0000" a] 0] \
+        [lindex [::agent::draftComparison [string repeat x 1048577] x] 0] \
+        [lindex [::agent::draftComparison [string repeat x 1048576] x] 0]
+} -result {{{ready {} {}} {ready {} {}} {ready {} {}} {ready {} {}} {ready {1 1} {1 1}} {ready {} {2 2}} {ready {2 2} {}} {ready {1 3} {1 3}} {ready {1 1} {1 1}} {ready {1 1} {1 1}} {ready {2 2} {}} {ready {} {1 1}} {ready {1 1} {1 1}}} invalid invalid ready}
+test draft-comparison-row-matrix {All 225 row permutations preserve exact changed spans} -body {
+    set variants [list {} a b "a\n" "b\n" "a\r\n" "b\r\n" "a\na" "a\nb" "b\na" "b\nb" "a\na\n" "a\nb\n" "b\na\n" "b\nb\n"]
+    set count 0
+    foreach old $variants {
+        foreach new $variants {
+            lassign [::agent::draftComparison $old $new] state oldSpan newSpan report
+            if {$state ne "ready"} {error "valid comparison refused"}
+            # Check separately with byte-exact regexp row tokens.
+            set a [regexp -all -inline {[^\n]*\n|[^\n]+$} $old]
+            set b [regexp -all -inline {[^\n]*\n|[^\n]+$} $new]
+            set prefix 0; set suffix 0
+            while {$prefix < min([llength $a],[llength $b]) && [lindex $a $prefix] eq [lindex $b $prefix]} {incr prefix}
+            while {$suffix < min([llength $a],[llength $b])-$prefix &&
+                [lindex $a end-$suffix] eq [lindex $b end-$suffix]} {incr suffix}
+            set expected {}
+            foreach rows [list $a $b] {
+                set end [expr {[llength $rows]-$suffix}]
+                lappend expected [expr {$end > $prefix ? [list [expr {$prefix+1}] $end] : {}}]
+            }
+            if {[list $oldSpan $newSpan] ne $expected} {error "incorrect changed rows"}
+            incr count
+        }
+    }
+    set count
+} -result 225
+test terminal-draft-comparison-entry {Actual command compares original stage cumulatively through undo, redo, discard and new capture} -constraints utf8locale -setup {
+    close [file tempfile inPath]; file delete -- $inPath
+    close [file tempfile outPath]; file delete -- $outPath
+    set original "\ufeffa\r\nb\nc"
+    ::agent::writeNewDraftFile $inPath $original
+} -body {
+    lassign [terminal_run "/draft-load $inPath\n/draft-changes\n/draft-replace-line 1 A\n/draft-replace-line 3 C\n/draft-changes\n/draft-undo\n/draft-changes\n/draft-redo\n/draft-changes\n/draft-save $outPath\n/draft-discard\n/draft-changes\n/draft-begin\nnew\n/draft-end\n/draft-changes\n/draft-changes extra\n/status\n/quit\n"] status out
+    list $status [regexp -all {No changes} $out] [regexp -all {before 1-3; after 1-3} $out] \
+        [regexp -all {before 1-1; after 1-1} $out] [regexp -all {No staged draft} $out] \
+        [regexp -all {Usage: /draft-changes} $out] [regexp -all {reply:} $out] \
+        [expr {[::agent::readDraftFile $outPath] eq "\ufeffA\r\nb\nC"}]
+} -cleanup {file delete -- $inPath $outPath} -result {0 2 2 1 1 1 0 1}
 ::tcltest::removeFile terminal-mock.tcl
 # Use tclsh deliberately: --help and malformed arguments need no Tk display.
 foreach {name launch} {gui wish terminal tclsh} {

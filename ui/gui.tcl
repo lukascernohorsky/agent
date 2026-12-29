@@ -837,6 +837,28 @@ proc updateDraftEditorDirty {} {
         }
     }
 }
+# Review the original editor snapshot without changing the text or
+# its undo history. Highlight the enclosing changed rows, when present.
+proc reviewDraftEditorChanges {} {
+    set body .draftEditor.body
+    if {![winfo exists $body]} {return 0}
+    lassign [::agent::draftComparison $::draftEditorOriginal [$body get 1.0 end-1c]] state oldRange newRange report
+    if {$state ne "ready"} {
+        .draftEditor.status configure -text "Cannot review invalid or oversized draft"
+        return 0
+    }
+    .draftEditor.status configure -text "Change review:\n$report"
+    $body tag remove sel 1.0 end
+    if {$newRange ne {}} {
+        lassign $newRange first last
+        set end [$body index "[expr {$last+1}].0"]
+        if {[$body compare $end > end-1c]} {set end [$body index end-1c]}
+        $body tag add sel "$first.0" $end
+        $body see "$first.0"
+        focus $body
+    }
+    return 1
+}
 proc requestDraftEditorClose {} {
     if {[draftEditorDirty]} {
         .draftEditor.status configure -text "Unapplied edits; use Apply or Discard edits"
@@ -866,6 +888,10 @@ proc draftEditorModified {} {
         if {[winfo exists .draftEditor.range.feedback]} {.draftEditor.range.feedback configure -text ""}
         updateDraftEditorLine
         updateDraftEditorDirty
+        if {[string match "Change review:*" [.draftEditor.status cget -text]] ||
+            [.draftEditor.status cget -text] eq "Cannot review invalid or oversized draft"} {
+            .draftEditor.status configure -text ""
+        }
     }
 }
 proc resetDraftEditorFind {args} {
@@ -1360,7 +1386,8 @@ proc openDraftEditor {{scope current}} {
     ttk::frame .draftEditor.files
     ttk::button .draftEditor.files.insert -text "Insert text file..." -command insertDraftFile
     ttk::button .draftEditor.files.save -text "Save draft copy..." -command saveDraftCopy
-    pack .draftEditor.files.insert .draftEditor.files.save -side left
+    ttk::button .draftEditor.files.review -text "Review changes" -command reviewDraftEditorChanges
+    pack .draftEditor.files.insert .draftEditor.files.save .draftEditor.files.review -side left
     ttk::label .draftEditor.files.dirty -text ""
     pack .draftEditor.files.dirty -side right -padx 4
     ttk::label .draftEditor.budget -text ""

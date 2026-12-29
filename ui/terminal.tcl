@@ -38,6 +38,7 @@ set transcriptPageAnchor 0
 set transcriptBookmarks {}
 set bookmarkBase 0
 set draft {}
+set draftOriginal {}
 set draftUndo {}
 set draftRedo {}
 set draftCapture idle
@@ -59,6 +60,7 @@ while {1} {
         # explicit delimiter; never reinterpret remaining lines as sends.
         if {$prompt eq "/draft-abort"} {
             set draft {}
+            set draftOriginal {}
             set draftUndo {}
             set draftRedo {}
             set draftCapture idle
@@ -69,6 +71,7 @@ while {1} {
             } elseif {$draft eq ""} {
                 puts "No draft staged"
             } else {
+                set draftOriginal $draft
                 puts "Draft staged: $draftBytes UTF-8 bytes"
             }
             set draftCapture idle
@@ -104,6 +107,7 @@ while {1} {
         puts "Read-only range extraction: /draft-show-lines FIRST LAST, /draft-save-lines FIRST LAST PATH (new file only; literal Tcl list elements)."
         puts "Replace within original rows: /draft-replace-in-lines FIRST LAST QUERY REPLACEMENT (case-sensitive, one line per match)."
         puts "Draft history: /draft-undo, /draft-redo (one local replacement, never sends)."
+        puts "Draft review: /draft-changes (compare against initial stage, no requests)."
         puts "Each ordinary prompt starts an independent request; this frontend does not keep conversation history."
         puts "The local transcript retains only successful displayed exchanges for this session; it is never sent with a request."
         continue
@@ -258,7 +262,7 @@ while {1} {
     # staged draft may itself be "/help" or another command-looking text:
     # send it as ordinary request data, without interpreting it again.
     set sendStaged 0
-    if {[regexp {^/draft-(begin|end|abort|show|info|send|discard|load|save|find|replace-all|replace-line|insert-line|delete-line|append-line|delete-lines|move-lines|copy-lines|replace-in-lines|show-lines|save-lines|undo|redo)([ \t]|$)} $prompt -> action separator]} {
+    if {[regexp {^/draft-(begin|end|abort|show|info|send|discard|load|save|find|replace-all|replace-line|insert-line|delete-line|append-line|delete-lines|move-lines|copy-lines|replace-in-lines|show-lines|save-lines|changes|undo|redo)([ \t]|$)} $prompt -> action separator]} {
         set arg [string range $prompt [string length "/draft-$action$separator"] end]
         if {$action in {load save}} {
             if {$arg eq ""} {puts "Usage: /draft-$action PATH"; continue}
@@ -308,6 +312,7 @@ while {1} {
                 if {$draft ne ""} {
                     puts "Draft already staged; send or discard it first"
                 } else {
+                    set draftOriginal {}
                     set draftUndo {}
                     set draftRedo {}
                     set draftCapture collecting
@@ -325,8 +330,17 @@ while {1} {
             info {
                 if {$draft eq ""} {puts "No staged draft"} else {puts [::agent::terminalDraftSummary $draft]}
             }
+            changes {
+                if {$draft eq ""} {
+                    puts "No staged draft"
+                } else {
+                    lassign [::agent::draftComparison $draftOriginal $draft] state oldRange newRange report
+                    if {$state eq "ready"} {puts $report} else {puts "Cannot review invalid or oversized draft"}
+                }
+            }
             discard {
                 set draft {}
+                set draftOriginal {}
                 set draftUndo {}
                 set draftRedo {}
                 puts "Staged draft discarded"
@@ -340,6 +354,7 @@ while {1} {
                     puts "Draft file is empty"
                 } else {
                     set draft $loaded
+                    set draftOriginal $draft
                     set draftUndo {}
                     set draftRedo {}
                     puts "Draft staged: [::agent::utf8Bytes $draft] UTF-8 bytes"
@@ -546,6 +561,7 @@ while {1} {
         incr completed
         if {$sendStaged} {
             set draft {}
+            set draftOriginal {}
             set draftUndo {}
             set draftRedo {}
         }

@@ -988,6 +988,16 @@ newly inserted text is never searched again. The existing byte limits
 continue to apply. Before is ignored; the actual current/parked prompt is
 unchanged until Apply, and nothing sends a request.
 
+**Review changes** compares the expanded draft against the snapshot taken
+when the editor opened. It reports exact UTF-8 bytes, logical row counts
+and leading BOM presence before and after the edits. It treats LF/CRLF and
+an unterminated last row as distinct and identifies unchanged leading and
+trailing rows. The enclosing changed region (not a line-by-line diff)
+may include unchanged rows between separate edits; its current rows are
+highlighted for native selection/copy. A deletion-only region has no current
+rows to select. The report contains no draft text and is cleared by another
+edit. Reviewing never edits, applies or sends the draft.
+
 Use the **Replace** field with the existing Find query to replace the
 currently highlighted match or all non-overlapping matches in the expanded
 draft. Both actions are literal and case-insensitive, and an empty
@@ -1121,6 +1131,11 @@ replacement must not contain CR, LF or NUL; an empty replacement deletes
 matches. Arguments are literal Tcl list elements (e.g. `{}` for an empty
 replacement), never evaluated. One successful operation takes one undo
 step and does not send anything.
+`/draft-changes` gives the same read-only comparison against the original
+staged text (from capture or file load), not just the preceding edit. Undo
+and redo affect the reported changes but do not reset this baseline. A
+discard or successful explicit send clears it; a new draft sets its own
+baseline. No text is changed, displayed or sent by the review itself.
 `/draft-undo` restores the exact text before the last successful edit,
 and `/draft-redo` restores the replaced text. One local edit is retained;
 a new successful edit clears redo. No-op or refused edits and a failed
