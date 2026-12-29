@@ -2899,5 +2899,43 @@ test agent-gui-130 {Actual native review highlights exact changed rows and prese
     list $unchanged $reviewed [expr {$selection eq "B $emoji\n"}] $cleared $restored $redone \
         [expr {$parkedPrompt eq $savedParked && [promptSnapshot] eq $before && [list $completed $failedRequests $rejected] eq $counts && $channel eq {}}]
 } -cleanup {closeDraftEditor; .prompt delete 0 end; set parkedPrompt {}} -result {1 1 1 1 1 1 1}
+test agent-gui-131 {Native range order respects row delimiter positions, literal UTF-8 and one undo/redo step} -setup {
+    closeDraftEditor; .prompt delete 0 end; .prompt insert 0 current
+    set before [promptSnapshot]; set original "\ufeffc\r\nA $emoji\nb"
+    set parkedPrompt [list $original 2 {} {}]; set savedParked $parkedPrompt
+    set counts [list $completed $failedRequests $rejected]; openDraftEditor parked
+    .draftEditor.body edit reset; update
+} -body {
+    .draftEditor.range.first insert 0 1; .draftEditor.range.last insert 0 3
+    .draftEditor.range.orderMode current 0
+    .draftEditor.range.order invoke; update
+    set changed [.draftEditor.body get 1.0 end-1c]
+    set feedback [.draftEditor.range.feedback cget -text]
+    .draftEditor.range.order invoke; update
+    set noop [.draftEditor.range.feedback cget -text]
+    .draftEditor.body edit undo; update
+    set restored [expr {[.draftEditor.body get 1.0 end-1c] eq $original}]
+    .draftEditor.body edit redo; update
+    set redone [expr {[.draftEditor.body get 1.0 end-1c] eq $changed}]
+    set stayed [expr {$parkedPrompt eq $savedParked && [promptSnapshot] eq $before && [list $completed $failedRequests $rejected] eq $counts && $channel eq {}}]
+    list [expr {$changed eq "\ufeffA $emoji\r\nb\nc"}] $feedback $noop $restored $redone $stayed
+} -cleanup {closeDraftEditor; .prompt delete 0 end; set parkedPrompt {}} \
+-result {1 {Ordered 3 rows} {No changes} 1 1 1}
+test agent-gui-132 {Native reverse refuses invisible unterminated empty row, then applies explicit valid order} -setup {
+    closeDraftEditor; .prompt delete 0 end; .prompt insert 0 current
+    set before [promptSnapshot]; set parkedPrompt [list "\nb\nc" 2 {} {}]
+    set savedParked $parkedPrompt; set counts [list $completed $failedRequests $rejected]
+    openDraftEditor parked; .draftEditor.body edit reset; update
+} -body {
+    .draftEditor.range.first insert 0 1; .draftEditor.range.last insert 0 3
+    .draftEditor.range.orderMode current 2; .draftEditor.range.order invoke; update
+    set refusal [list [.draftEditor.range.feedback cget -text] [catch {.draftEditor.body edit undo}] [.draftEditor.body get 1.0 end-1c]]
+    .draftEditor.range.first delete 0 end; .draftEditor.range.first insert 0 2
+    .draftEditor.range.order invoke; update
+    set stayed [expr {$parkedPrompt eq $savedParked && [promptSnapshot] eq $before && [.draftEditor.body get 1.0 end-1c] eq "\nc\nb"}]
+    set applied [applyDraftEditor]
+    list $refusal $stayed $applied [expr {[lindex $parkedPrompt 0] eq "\nc\nb" && [promptSnapshot] eq $before && $channel eq {} && [list $completed $failedRequests $rejected] eq $counts}]
+} -cleanup {closeDraftEditor; .prompt delete 0 end; set parkedPrompt {}} \
+-result [list [list {Cannot preserve exact row boundaries} 1 "\nb\nc"] 1 1 1]
 source [file join $root tests gui-test-finish.tcl]
 finishGuiTests

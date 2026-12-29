@@ -988,6 +988,20 @@ newly inserted text is never searched again. The existing byte limits
 continue to apply. Before is ignored; the actual current/parked prompt is
 unchanged until Apply, and nothing sends a request.
 
+**Order rows** rearranges the contents of the inclusive First–Last range
+using the adjacent **ascending**, **descending** or **reverse** choice.
+Ascending/descending use Tcl's literal, case-sensitive ASCII/character
+ordering, not locale-aware or numeric ordering; reverse simply reverses
+the selected contents. The existing LF, CRLF and unterminated EOF
+boundaries stay at their original positions, rather than following the
+reordered text. Any leading BOM remains metadata. Content outside the
+selected range stays exact; Before is ignored. At most 16,384 rows can
+be ordered at once, within the same draft byte limit. Ambiguous new row
+boundaries (e.g. moving an empty row to unterminated EOF or a bare CR
+before LF) are refused. Each changed arrangement is one undo step.
+An unchanged or refused operation leaves both text and history untouched.
+The actual prompt is not changed until Apply and nothing is sent.
+
 **Review changes** compares the expanded draft against the snapshot taken
 when the editor opened. It reports exact UTF-8 bytes, logical row counts
 and leading BOM presence before and after the edits. It treats LF/CRLF and
@@ -1131,6 +1145,11 @@ replacement must not contain CR, LF or NUL; an empty replacement deletes
 matches. Arguments are literal Tcl list elements (e.g. `{}` for an empty
 replacement), never evaluated. One successful operation takes one undo
 step and does not send anything.
+`/draft-order-lines FIRST LAST ascending|descending|reverse` uses the
+same exact row-content ordering, separator positions, validation and
+16,384-row limit as the expanded editor. Arguments are literal Tcl list
+elements and are never evaluated. One changed arrangement is one local
+undo step, while a refusal or no-op preserves history. Nothing sends.
 `/draft-changes` gives the same read-only comparison against the original
 staged text (from capture or file load), not just the preceding edit. Undo
 and redo affect the reported changes but do not reset this baseline. A

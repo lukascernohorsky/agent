@@ -219,6 +219,19 @@ hranice řádků se odmítne. Nejvýše 1024 původních shod se nahradí v jedi
 kroku undo; nově vložený text se znovu nehledá. Limity bajtů stále platí.
 Before se ignoruje, koncept se změní až po Apply a nic se neodesílá.
 
+**Order rows** přeuspořádá obsah původních řádků v rozsahu First–Last
+podle výběru **ascending**, **descending** nebo **reverse**.
+Vzestupné/sestupné řazení používá doslovné pořadí znaků Tcl s rozlišením
+velikosti písmen, nikoli jazykové či číselné řazení; reverse jednoduše
+obrátí pořadí obsahů. Hranice LF, CRLF i neukončeného konce souboru zůstanou
+na původních pozicích, nepřesouvají se s textem. Případný úvodní BOM
+zůstává metadaty; text mimo rozsah zůstane přesný a Before se ignoruje.
+Najednou lze seřadit nejvýše 16 384 řádků v dosavadním limitu bajtů.
+Nejednoznačné nové hranice (např. přesun prázdného řádku na neukončený
+konec či samostatného CR před LF) se odmítnou. Úspěšná změna je jediný
+krok undo, shodná či odmítnutá úprava nemění text ani historii.
+Skutečný koncept se nezmění až do Apply a nic se neodesílá.
+
 **Review changes** porovnává rozšířený koncept se snímkem při otevření
 editoru. Ukáže přesné počty bajtů UTF-8 a logických řádků a přítomnost
 úvodního BOM před úpravou i po ní. Rozlišuje LF, CRLF a neukončený poslední
@@ -388,6 +401,11 @@ limit 1024 shod a bajtů UTF-8 jako v rozšířeném editoru. Dotaz a náhrada
 nesmí obsahovat CR, LF ani NUL. Prázdná náhrada smaže shody. Argumenty
 jsou doslovné prvky seznamu Tcl (např. `{}` pro prázdnou náhradu), bez
 vyhodnocení. Úspěšná změna je jediný krok undo a nic se neodesílá.
+`/draft-order-lines FIRST LAST ascending|descending|reverse` provádí
+stejné řazení obsahů, zachovává pozice oddělovačů, kontroluje nejednoznačné
+hranice a limit 16 384 řádků jako rozšířený editor. Argumenty jsou doslovné
+prvky seznamu Tcl bez vyhodnocení. Úspěšná změna je jeden lokální krok
+undo, odmítnutí či shoda zachová historii. Nic se neodesílá.
 `/draft-changes` poskytne stejný přehled pouze ke čtení vůči původnímu
 konceptu po jeho zachycení či načtení souboru, nikoli pouze vůči předchozí
 úpravě. Undo a redo se v přehledu projeví, ale výchozí snímek nezmění.

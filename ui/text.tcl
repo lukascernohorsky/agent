@@ -464,6 +464,59 @@ proc ::agent::draftRangeReplace {draft first last query replacement} {
     if {[catch {::agent::draftFileBytes $next}]} {return [list invalid 0 $draft]}
     return [list ready $count $next]
 }
+# Reorder row *contents*, keeping the original separators at their
+# positions. Unlike moving a block, this keeps each slot's LF/CRLF/EOF
+# boundary. BOM is metadata, never a sortable character.
+proc ::agent::draftRangeOrder {draft first last mode} {
+    if {$mode ni {ascending descending reverse}} {return [list mode 0 $draft]}
+    lassign [::agent::draftRangeBounds $draft $first $last] result count left right
+    if {$result ne "ready"} {return [list $result 0 $draft]}
+    # Bound list allocation independently of the byte budget to keep the
+    # GUI responsive for drafts containing huge numbers of empty rows.
+    if {$count > 16384} {return [list count 0 $draft]}
+    if {$count == 1} {return [list unchanged 0 $draft]}
+    set bom [expr {[string index $draft 0] eq "\ufeff"}]
+    set start $left
+    if {$start == 0 && $bom} {incr start}
+    set rows {}
+    set seps {}
+    while {$start < $right} {
+        set nl [string first "\n" $draft $start]
+        set end [expr {$nl < 0 ? $right : $nl}]
+        set sep {}
+        if {$nl >= 0} {
+            set sep "\n"
+            if {$end > $start && [string index $draft [expr {$end-1}]] eq "\r"} {
+                incr end -1
+                set sep "\r\n"
+            }
+        }
+        lappend rows [string range $draft $start [expr {$end-1}]]
+        lappend seps $sep
+        set start [expr {$nl < 0 ? $right : $nl+1}]
+    }
+    if {[llength $rows] != $count} {return [list invalid 0 $draft]}
+    switch -- $mode {
+        ascending {set ordered [lsort -ascii -increasing $rows]}
+        descending {set ordered [lsort -ascii -decreasing $rows]}
+        reverse {set ordered [lreverse $rows]}
+    }
+    if {$ordered eq $rows} {return [list unchanged 0 $draft]}
+    set updated {}
+    if {$left == 0 && $bom} {append updated "\ufeff"}
+    foreach row $ordered sep $seps {
+        if {($sep eq "" && $row eq "") ||
+            ($sep eq "\n" && [string index $row end] eq "\r")} {
+            return [list ambiguous 0 $draft]
+        }
+        append updated $row $sep
+    }
+    set next "[string range $draft 0 [expr {$left-1}]]$updated[string range $draft $right end]"
+    if {!$bom && [string index $next 0] eq "\ufeff"} {return [list ambiguous 0 $draft]}
+    if {$next eq $draft} {return [list unchanged 0 $draft]}
+    if {[catch {::agent::draftFileBytes $next}]} {return [list invalid 0 $draft]}
+    return [list ready $count $next]
+}
 # Compare exact original logical rows, including their LF/CRLF or EOF
 # boundaries. Report the single enclosing changed region, not a minimal
 # edit script; disjoint edits intentionally include intermediate rows.

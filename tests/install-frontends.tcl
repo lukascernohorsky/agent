@@ -40,6 +40,16 @@ if {[string first {Local commands: /help, /status, /quit} $output] < 0 ||
     [string first {Session: 0 completed, 0 failed, 0 rejected; exit status so far: 0} $output] < 0} {
     error "Installed terminal local commands differ"
 }
+# Exercise installed row ordering with an absent agent executable. Any
+# unintended request would fail and change the session exit status.
+set output [exec -- [info nameofexecutable] $terminal $absent ollama unused unused << "/draft-begin\nc\na\nb\n/draft-end\n/draft-order-lines 1 3 ascending\n/draft-show\n/draft-undo\n/draft-show\n/draft-redo\n/draft-show\n/status\n/quit\n"]
+if {[regexp -all -- {Ordered 3 draft rows} $output] != 1 ||
+    [regexp -all -- "a\nb\nc\n" $output] != 2 ||
+    [regexp -all -- "c\na\nb\n" $output] != 1 ||
+    [string first {Session: 0 completed, 0 failed, 0 rejected; exit status so far: 0} $output] < 0} {
+    error "Installed terminal local row ordering differs"
+}
+puts "PASS: installed terminal exact local row ordering, undo and redo"
 # Reopen the installed script against an ordinary inert local echo fixture
 # to confirm that its sibling helper serves populated pages as well.
 set fd [file tempfile mock]

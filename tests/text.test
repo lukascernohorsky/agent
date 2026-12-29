@@ -1201,6 +1201,77 @@ test terminal-draft-comparison-entry {Actual command compares original stage cum
         [regexp -all {Usage: /draft-changes} $out] [regexp -all {reply:} $out] \
         [expr {[::agent::readDraftFile $outPath] eq "\ufeffA\r\nb\nC"}]
 } -cleanup {file delete -- $inPath $outPath} -result {0 2 2 1 1 1 0 1}
+test draft-row-order-modes {Exact row contents move into unchanged delimiter positions; BOM and unrelated rows remain} -body {
+    set draft "\ufeffprefix\r\nc\nA $emoji\r\nb\nlast"
+    list [::agent::draftRangeOrder $draft 2 4 ascending] \
+        [::agent::draftRangeOrder $draft 2 4 descending] \
+        [::agent::draftRangeOrder $draft 2 4 reverse] \
+        [::agent::draftRangeOrder "\ufeffc\r\nb\na" 1 3 ascending] \
+        [::agent::draftRangeOrder "b\nA\na\n" 1 3 ascending]
+} -result [list [list ready 3 "\ufeffprefix\r\nA $emoji\nb\r\nc\nlast"] \
+    [list ready 3 "\ufeffprefix\r\nc\nb\r\nA $emoji\nlast"] \
+    [list ready 3 "\ufeffprefix\r\nb\nA $emoji\r\nc\nlast"] \
+    [list ready 3 "\ufeffa\r\nb\nc"] [list ready 3 "A\na\nb\n"]]
+test draft-row-order-validation {Invalid ranges, unsupported mode, ambiguous EOF/CR/BOM, NUL and exact budget} -body {
+    set result {}
+    foreach {draft first last mode} [list "a\nb" 0 2 reverse "a\nb" 1 3 ascending "a\nb" 2 1 ascending \
+        "a\nb" 1 2 {reverse; puts bad} "\nb" 1 2 reverse "a\nb\r" 1 2 reverse \
+        "b\n\ufeffa" 1 2 reverse "a\u0000\nb" 1 2 ascending "a\n" 1 2 reverse \
+        "\ufeff" 1 1 reverse "a\na\n" 1 2 reverse "b\na" 1 1 ascending \
+        [string repeat x 1048577] 1 1 reverse [string repeat "\n" 16385] 1 16385 reverse] {
+        lassign [::agent::draftRangeOrder $draft $first $last $mode] state count actual
+        if {$actual ne $draft || $count != 0} {error "refusal mutated original"}
+        lappend result $state
+    }
+    set limit "b\n[string repeat "a\n" 16383]"
+    lassign [::agent::draftRangeOrder $limit 1 16384 ascending] state count content
+    list $result $state $count [expr {$content eq "[string repeat "a\n" 16383]b\n"}]
+} -result {{line missing line mode ambiguous ambiguous ambiguous invalid missing missing unchanged unchanged over count} ready 16384 1}
+test draft-row-order-matrix {768 selected row arrangements with mixed exact separators and preserved surrounding rows} -body {
+    set checked 0
+    foreach a {A b c D} {
+        foreach b {A b c D} {
+            foreach c {A b c D} {
+                foreach sep1 [list "\n" "\r\n"] {
+                    foreach sep2 [list "\n" "\r\n"] {
+                        foreach mode {ascending descending reverse} {
+                            set text "\ufeffprefix\r\n$a$sep1$b$sep2$c\nend"
+                            switch -- $mode {
+                                ascending {set expect [lsort -ascii [list $a $b $c]]}
+                                descending {set expect [lsort -ascii -decreasing [list $a $b $c]]}
+                                reverse {set expect [list $c $b $a]}
+                            }
+                            lassign $expect x y z
+                            set wanted "\ufeffprefix\r\n$x$sep1$y$sep2$z\nend"
+                            lassign [::agent::draftRangeOrder $text 2 4 $mode] state count actual
+                            if {$actual ne $wanted || [expr {$wanted eq $text ? $state ne "unchanged" || $count != 0 : $state ne "ready" || $count != 3}]} {
+                                error "incorrect range ordering or result"
+                            }
+                            incr checked
+                        }
+                    }
+                }
+            }
+        }
+    }
+    set checked
+} -result 768
+test terminal-draft-order-entry {Actual order command preserves byte-exact history through no-op/refusal, no requests} -constraints utf8locale -setup {
+    close [file tempfile inPath]; file delete -- $inPath
+    close [file tempfile undoPath]; file delete -- $undoPath
+    close [file tempfile redoPath]; file delete -- $redoPath
+    set original "\ufeffc\r\nA $emoji\nb"
+    ::agent::writeNewDraftFile $inPath $original
+} -body {
+    set commands [list "/draft-load $inPath" {/draft-order-lines 1 3 ascending} {/draft-order-lines 1 3 ascending} \
+        {/draft-order-lines 1 4 reverse} {/draft-order-lines 1 3} {/draft-order-lines 1 3 nope} /draft-undo \
+        "/draft-save $undoPath" /draft-redo "/draft-save $redoPath" /draft-changes /status /quit]
+    lassign [terminal_run "[join $commands \n]\n"] status out
+    list $status [regexp -all {Ordered 3 draft rows} $out] [regexp -all {No draft changes} $out] \
+        [regexp -all {Draft row ordering refused} $out] [regexp -all {Usage: /draft-order-lines} $out] \
+        [regexp -all {reply:} $out] [expr {[::agent::readDraftFile $undoPath] eq $original}] \
+        [expr {[::agent::readDraftFile $redoPath] eq "\ufeffA $emoji\r\nb\nc"}]
+} -cleanup {file delete -- $inPath $undoPath $redoPath} -result {0 1 1 2 1 0 1 1}
 ::tcltest::removeFile terminal-mock.tcl
 # Use tclsh deliberately: --help and malformed arguments need no Tk display.
 foreach {name launch} {gui wish terminal tclsh} {
