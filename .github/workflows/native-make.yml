@@ -26,15 +26,15 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: lukascernohorsky/libai
-          ref: a666e693619041b93a74425c7c201ec1acafa43d1a4a82960e8db9f23a9bfef7
+          ref: fe661da93bf80e23ed9ec10591a0047ab578a746076500974f4c1d899aefa477
           path: .ci-libai
           persist-credentials: false
       - name: Verify actual qualified libai checkout
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C .ci-libai rev-parse HEAD)" = a666e693619041b93a74425c7c201ec1acafa43d1a4a82960e8db9f23a9bfef7
-          test "$(git -C .ci-libai rev-parse 'HEAD^{tree}')" = 8d84af80bc9fca7212feb71fcc796debd05aa50469c99f9b1e897e55cd45cb81
+          test "$(git -C .ci-libai rev-parse HEAD)" = fe661da93bf80e23ed9ec10591a0047ab578a746076500974f4c1d899aefa477
+          test "$(git -C .ci-libai rev-parse 'HEAD^{tree}')" = 5899f79cfe837b0327edf30cdde118c207554013d64b8bda9b62d92e70ebd9b7
           git -C .ci-libai rev-parse HEAD
           git -C .ci-libai rev-parse 'HEAD^{tree}'
       - name: Build libai
@@ -66,7 +66,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: lukascernohorsky/libai
-          ref: a666e693619041b93a74425c7c201ec1acafa43d1a4a82960e8db9f23a9bfef7
+          ref: fe661da93bf80e23ed9ec10591a0047ab578a746076500974f4c1d899aefa477
           path: .ci-libai
           persist-credentials: false
       - name: Verify actual qualified libai checkout
@@ -74,8 +74,8 @@ jobs:
         run: |
           set -euo pipefail
           git rev-parse HEAD
-          test "$(git -C .ci-libai rev-parse HEAD)" = a666e693619041b93a74425c7c201ec1acafa43d1a4a82960e8db9f23a9bfef7
-          test "$(git -C .ci-libai rev-parse 'HEAD^{tree}')" = 8d84af80bc9fca7212feb71fcc796debd05aa50469c99f9b1e897e55cd45cb81
+          test "$(git -C .ci-libai rev-parse HEAD)" = fe661da93bf80e23ed9ec10591a0047ab578a746076500974f4c1d899aefa477
+          test "$(git -C .ci-libai rev-parse 'HEAD^{tree}')" = 5899f79cfe837b0327edf30cdde118c207554013d64b8bda9b62d92e70ebd9b7
       - name: Native build and GUI qualification on FreeBSD 15.2
         uses: vmactions/freebsd-vm@ce0e1b31d546d0c27ad43c9ec18f10bca2487915 # v1.6.1
         with:

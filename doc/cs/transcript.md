@@ -751,3 +751,11 @@ Novější libai s podporou text-summary navíc uvádí počet prázdných
 dokončených odpovědí, odpovědí končících LF a neprázdných odpovědí bez
 koncového LF. Jde o hranice jednotlivých odpovědí, nikoli spojený přepis.
 Starší SDK zachovává dosavadní podporované součty a formát výpisu.
+
+S libai #107 používá sestavení s tokeny společný souhrn dokončených
+odpovědí pro `/output-total` a volitelný souhrn cache v `/usage`.
+Textové metriky a naměřené tokeny/cache se zapíší společně. Chyba
+dokončení ani přetečení neposune jen jednu část. Neznámé údaje
+zůstávají neznámé; žádné nové požadavky na poskytovatele ani archivní
+údaje se nepřidávají. Starší SDK a sestavení bez tokenů zachovávají
+původní postup.

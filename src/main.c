@@ -28,6 +28,9 @@
 #if defined(AGENT_ENABLE_TOKEN_USAGE) && defined(LIBAI_HAVE_COMPLETION_CACHE_DETAILS) && defined(LIBAI_HAVE_STOP_SEQUENCES)
 #define AGENT_HAVE_CACHE_DETAILS 1
 #endif
+#if defined(AGENT_HAVE_CACHE_DETAILS) && defined(LIBAI_HAVE_TEXT_OUTPUT) && defined(LIBAI_HAVE_RESPONSE_SUMMARY)
+#define AGENT_HAVE_RESPONSE_SUMMARY 1
+#endif
 typedef struct {ide_provider provider; const char *model; agent_session *session; int history_incomplete; size_t context_capacity, context_reserve;
     const char *runtime_url; /* explicitly configured full endpoint, never derived */
     const char *models_url;
@@ -38,7 +41,9 @@ typedef struct {ide_provider provider; const char *model; agent_session *session
 #ifdef LIBAI_HAVE_TEXT_OUTPUT
     libai_text_metrics last_output;
     int last_output_known;
-#ifdef LIBAI_HAVE_TEXT_SUMMARY
+#ifdef AGENT_HAVE_RESPONSE_SUMMARY
+    libai_response_summary response_summary;
+#elif defined(LIBAI_HAVE_TEXT_SUMMARY)
     libai_text_summary output_summary;
 #else
     size_t output_replies,output_bytes,output_lines,output_breaks;
@@ -56,7 +61,7 @@ typedef struct {ide_provider provider; const char *model; agent_session *session
     const libai_ollama_stop_config *detailed_ollama;
     const libai_llama_stop_config *detailed_llama;
     libai_completion_details last_details;
-#ifdef LIBAI_HAVE_CACHE_SUMMARY
+#if defined(LIBAI_HAVE_CACHE_SUMMARY) && !defined(AGENT_HAVE_RESPONSE_SUMMARY)
     libai_cache_summary cache_summary;
     int cache_summary_failed;
 #endif
@@ -82,8 +87,13 @@ static void client_observe_usage(client *c,libai_token_usage usage)
 #if defined(AGENT_HAVE_CACHE_DETAILS) && defined(LIBAI_HAVE_CACHE_SUMMARY)
 static void show_cache_summary(const client *c)
 {
+#ifdef AGENT_HAVE_RESPONSE_SUMMARY
+    const libai_cache_summary *s=&c->response_summary.cache;
+    if(c->output_total_failed) {
+#else
     const libai_cache_summary *s=&c->cache_summary;
     if(c->cache_summary_failed) {
+#endif
         fputs("Process cache summary unavailable (accounting limit exceeded)\n",stderr);
         return;
     }
@@ -150,10 +160,19 @@ static void client_show_output(const client *c)
 #endif
 }
 #ifdef LIBAI_HAVE_TEXT_OUTPUT
-static void client_add_output(client *c,const libai_text_metrics *m)
+static void client_add_output(client *c,const libai_text_metrics *m
+#ifdef AGENT_HAVE_RESPONSE_SUMMARY
+    ,const libai_completion_details *details
+#endif
+    )
 {
     if(!c->session || c->output_total_failed) return;
-#ifdef LIBAI_HAVE_TEXT_SUMMARY
+#ifdef AGENT_HAVE_RESPONSE_SUMMARY
+    /* Both reports cover the same completed response. No partial accounting
+     * is published if either text or usage cannot be represented. */
+    if(libai_response_summary_add(&c->response_summary,0,m,details))
+        c->output_total_failed=1;
+#elif defined(LIBAI_HAVE_TEXT_SUMMARY)
     /* Called only on a successful completed-output finish. Failed and
      * incomplete attempts never reach this accounting path. */
     if(libai_text_summary_add(&c->output_summary,0,m))
@@ -179,7 +198,11 @@ static void client_show_output_total(const client *c)
         return;
     }
 #ifdef LIBAI_HAVE_TEXT_SUMMARY
+#ifdef AGENT_HAVE_RESPONSE_SUMMARY
+    const libai_text_summary *s=&c->response_summary.text;
+#else
     const libai_text_summary *s=&c->output_summary;
+#endif
     fprintf(stderr,"Process visible output: %zu completed replies; %zu bytes; %zu logical lines; %zu LF breaks\n",
         s->completions,s->bytes,s->lines,s->line_breaks);
     fprintf(stderr,"Process visible reply boundaries: %zu empty; %zu final LF; %zu nonempty without final LF\n",
@@ -597,7 +620,14 @@ static int ask(void *ctx,const char *text,size_t n,answer *out)
         out->len=completed.text.len;
         c->last_output=completed.metrics;
         c->last_output_known=1;
+#ifdef AGENT_HAVE_RESPONSE_SUMMARY
+        /* On the legacy request path details is initially zero. Take only
+         * actually reported usage, leaving absent cache data unknown. */
+        details.usage=usage;
+        client_add_output(c,&completed.metrics,&details);
+#else
         client_add_output(c,&completed.metrics);
+#endif
     }
 #endif
 #ifdef AGENT_ENABLE_TOKEN_USAGE
@@ -606,7 +636,7 @@ static int ask(void *ctx,const char *text,size_t n,answer *out)
 #ifdef AGENT_HAVE_CACHE_DETAILS
         if(c->detailed_ollama || c->detailed_llama) {
             c->last_details=details;
-#ifdef LIBAI_HAVE_CACHE_SUMMARY
+#if defined(LIBAI_HAVE_CACHE_SUMMARY) && !defined(AGENT_HAVE_RESPONSE_SUMMARY)
             if(!c->cache_summary_failed && libai_cache_summary_add(&c->cache_summary,&details))
                 c->cache_summary_failed=1;
 #endif

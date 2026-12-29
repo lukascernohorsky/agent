@@ -1276,3 +1276,12 @@ Tk modification feedback clearing the successful save status when the
 chooser allowed a local edit. The editor now consumes the pending
 modification before reporting the result. The saved validated snapshot,
 exclusive file creation and original draft behavior are unchanged.
+
+With libai #107, token-enabled builds use the combined response period for
+the existing `/output-total` and opt-in cache summary in `/usage`.
+Successful completed text and measured token/cache coverage are recorded
+together, so a failed finish, invalid accounting or overflow cannot advance
+only one report. Unknown provider measurements remain unknown. No new
+provider request, command, archive data or dependency is required; the
+previous accounting paths remain available for older SDKs and token-off
+builds.
