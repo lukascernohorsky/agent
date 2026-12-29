@@ -938,6 +938,99 @@ test terminal-draft-range-entry {Actual range commands, undo/redo and file bytes
         [regexp -all {reply:} $out] \
         [expr {[string first {Session: 0 completed, 0 failed, 0 rejected; exit status so far: 0} $out] >= 0}]
 } -cleanup {file delete -- $inPath $undoPath $redoPath} -result {0 1 1 2 1 1 1 1 1 1 1}
+test terminal-draft-copy-boundaries {Copy original ranges with exact UTF-8 BOM, LF and CRLF boundaries} -body {
+    set text "\ufeffč\r\nold\nlast"
+    list [::agent::terminalDraftRangeEdit $text copy 1 2 2] \
+        [::agent::terminalDraftRangeEdit $text copy 3 3 1] \
+        [::agent::terminalDraftRangeEdit $text copy 1 1 4] \
+        [::agent::terminalDraftRangeEdit $text copy 2 3 4] \
+        [::agent::terminalDraftRangeEdit "a\r\nb\n" copy 1 2 3] \
+        [::agent::terminalDraftRangeEdit "\ufeffonly" copy 1 1 2] \
+        [::agent::terminalDraftRangeEdit "\nlast" copy 1 1 3] \
+        [::agent::terminalDraftRangeEdit "a\nb\r" copy 1 1 3] \
+        [::agent::terminalDraftRangeEdit "a\nb\r" copy 2 2 1] \
+        [::agent::terminalDraftRangeEdit "a\n\ufeffb" copy 2 2 1] \
+        [::agent::terminalDraftRangeEdit $text copy 01 1 2] \
+        [::agent::terminalDraftRangeEdit $text copy 1 2 5] \
+        [::agent::terminalDraftRangeEdit "a\n" copy 1 2 1]
+} -result [list [list ready 2 "\ufeffč\r\nč\r\nold\nold\nlast"] \
+    [list ready 1 "\ufefflast\nč\r\nold\nlast"] [list ready 1 "\ufeffč\r\nold\nlast\r\nč"] \
+    [list ready 2 "\ufeffč\r\nold\nlast\nold\nlast"] [list ready 2 "a\r\nb\na\r\nb\n"] \
+    [list ready 1 "\ufeffonly\nonly"] [list ambiguous 0 "\nlast"] [list ambiguous 0 "a\nb\r"] \
+    [list ambiguous 0 "a\nb\r"] [list ambiguous 0 "a\n\ufeffb"] [list line 0 "\ufeffč\r\nold\nlast"] \
+    [list missing 0 "\ufeffč\r\nold\nlast"] [list missing 0 "a\n"]]
+test terminal-draft-copy-budget {Exact external UTF-8 byte limit permits fit and refuses overflow} -body {
+    set exact "[string repeat x 1048569]\nč\n"
+    set over "x$exact"
+    lassign [::agent::terminalDraftRangeEdit $exact copy 2 2 3] ok count copied
+    list $ok $count [::agent::utf8Bytes $copied] [string range $copied end-2 end] \
+        [expr {[::agent::terminalDraftRangeEdit $over copy 2 2 3] eq [list over 0 $over]}]
+} -result [list ready 1 1048576 "\nč\n" 1]
+test terminal-draft-copy-permutations {All inclusive copies across mixed separators preserve originals and exact added bytes} -body {
+    set rows {first č middle last}
+    set cases 0
+    foreach bom {{} \ufeff} {
+        foreach terminal {0 1} {
+            for {set mask 0} {$mask<16} {incr mask} {
+                set source $bom
+                set seps {}
+                for {set i 0} {$i<4} {incr i} {
+                    set sep [expr {$i < 3 || $terminal ? (($mask & (1<<$i)) ? "\r\n" : "\n") : ""}]
+                    lappend seps $sep
+                    append source [lindex $rows $i]$sep
+                }
+                for {set first 1} {$first<=4} {incr first} {
+                    for {set last $first} {$last<=4} {incr last} {
+                        for {set before 1} {$before<=5} {incr before} {
+                            incr cases
+                            set a [expr {$first-1}]; set b [expr {$last-1}]; set d [expr {$before-1}]
+                            set block [lrange $rows $a $b]
+                            set bs [lrange $seps $a $b]
+                            set sep [lindex $bs end]
+                            if {$sep eq ""} {set sep [lindex $seps 2]}
+                            if {$before==5 && !$terminal} {
+                                # Original EOF row gains the copied boundary;
+                                # the new final row inherits original EOF state.
+                                set expectedSeps [lreplace $seps 3 3 $sep]
+                                set bs [lreplace $bs end end ""]
+                            } else {
+                                set expectedSeps $seps
+                                set bs [lreplace $bs end end $sep]
+                            }
+                            set expectedRows [linsert $rows $d {*}$block]
+                            set expectedSeps [linsert $expectedSeps $d {*}$bs]
+                            set expected $bom
+                            foreach row $expectedRows boundary $expectedSeps {append expected $row$boundary}
+                            lassign [::agent::terminalDraftRangeEdit $source copy $first $last $before] result count copied
+                            if {$result ne "ready" || $count != $last-$first+1 || $copied ne $expected} {
+                                error "copy permutation differs: $mask $terminal $first $last $before"
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    set cases
+} -result 3200
+test terminal-draft-copy-entry {Actual local copy command, undo/redo and explicit send only} -constraints utf8locale -setup {
+    close [file tempfile inPath]; file delete -- $inPath
+    close [file tempfile undoPath]; file delete -- $undoPath
+    close [file tempfile redoPath]; file delete -- $redoPath
+    set original "\ufeffč\r\nlast"
+    ::agent::writeNewDraftFile $inPath $original
+} -body {
+    set commands [list "/draft-load $inPath" {/draft-copy-lines 1 2 2} {/draft-copy-lines 1 2 6} \
+        {/draft-copy-lines 01 2 1} {/draft-copy-lines 1 2} /draft-undo "/draft-save $undoPath" \
+        /draft-redo "/draft-save $redoPath" /status /draft-send /status /quit]
+    lassign [terminal_run "[join $commands \n]\n"] status out
+    list $status [expr {[::agent::readDraftFile $undoPath] eq $original}] \
+        [expr {[::agent::readDraftFile $redoPath] eq "\ufeffč\r\nč\r\nlast\r\nlast"}] \
+        [regexp -all {Draft range edit staged} $out] [regexp -all {Draft line not found} $out] \
+        [regexp -all {Draft range edit refused} $out] [regexp -all {Usage: /draft-copy-lines} $out] \
+        [regexp -all {reply:} $out] \
+        [expr {[string first {Session: 0 completed, 0 failed, 0 rejected; exit status so far: 0} $out] >= 0}]
+} -cleanup {file delete -- $inPath $undoPath $redoPath} -result {0 1 1 1 1 1 1 1 1}
 ::tcltest::removeFile terminal-mock.tcl
 # Use tclsh deliberately: --help and malformed arguments need no Tk display.
 foreach {name launch} {gui wish terminal tclsh} {

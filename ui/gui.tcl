@@ -995,13 +995,13 @@ proc replaceDraftEditor {scope} {
 # Commit as one native Tk replacement, without touching either real draft.
 proc editDraftEditorRange {operation} {
     set body .draftEditor.body
-    if {$operation ni {delete move} || ![winfo exists $body]} {return 0}
+    if {$operation ni {delete move copy} || ![winfo exists $body]} {return 0}
     draftEditorModified
     set draft [$body get 1.0 end-1c]
     set first [.draftEditor.range.first get]
     set last [.draftEditor.range.last get]
     set before {}
-    if {$operation eq "move"} {set before [.draftEditor.range.before get]}
+    if {$operation in {move copy}} {set before [.draftEditor.range.before get]}
     lassign [::agent::terminalDraftRangeEdit $draft $operation $first $last $before] result count next
     if {$result ne "ready"} {
         set messages [dict create unchanged "No changes" line "Enter positive row numbers in order (no leading zeroes)" \
@@ -1022,6 +1022,8 @@ proc editDraftEditorRange {operation} {
     }
     if {$operation eq "move"} {
         set target [expr {$before > $last ? $before-$count : $before}]
+    } elseif {$operation eq "copy"} {
+        set target $before
     } else {
         set target [expr {min($first,[::agent::transcriptLineCount $next])}]
     }
@@ -1031,7 +1033,8 @@ proc editDraftEditorRange {operation} {
     draftEditorModified
     resetDraftEditorFind
     updateDraftEditorLine
-    .draftEditor.range.feedback configure -text [expr {$operation eq "move" ? "Moved $count rows" : "Deleted $count rows"}]
+    set verb [dict get {move Moved delete Deleted copy Copied} $operation]
+    .draftEditor.range.feedback configure -text "$verb $count rows"
     focus $body
     return $count
 }
@@ -1286,11 +1289,13 @@ proc openDraftEditor {{scope current}} {
     }
     ttk::button .draftEditor.range.delete -text {Delete rows} -command [list editDraftEditorRange delete]
     ttk::button .draftEditor.range.move -text {Move rows} -command [list editDraftEditorRange move]
+    ttk::button .draftEditor.range.copy -text {Copy rows} -command [list editDraftEditorRange copy]
     ttk::label .draftEditor.range.rows -text ""
     ttk::label .draftEditor.range.feedback -text "" -wraplength 360
     grid .draftEditor.range.lfirst .draftEditor.range.first .draftEditor.range.llast .draftEditor.range.last .draftEditor.range.lbefore .draftEditor.range.before .draftEditor.range.delete .draftEditor.range.move -sticky w
     grid .draftEditor.range.rows -row 1 -column 0 -columnspan 4 -sticky w
-    grid .draftEditor.range.feedback -row 1 -column 4 -columnspan 4 -sticky ew
+    grid .draftEditor.range.copy -row 1 -column 4 -sticky w
+    grid .draftEditor.range.feedback -row 1 -column 5 -columnspan 3 -sticky ew
     ttk::frame .draftEditor.files
     ttk::button .draftEditor.files.insert -text "Insert text file..." -command insertDraftFile
     ttk::button .draftEditor.files.save -text "Save draft copy..." -command saveDraftCopy

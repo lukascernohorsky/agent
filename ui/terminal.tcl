@@ -100,7 +100,7 @@ while {1} {
         puts "Draft files: /draft-load PATH, /draft-save PATH (new file only). Draft commands never send except /draft-send."
         puts "Draft editing: /draft-find LITERAL, /draft-replace-all QUERY REPLACEMENT (two Tcl list elements, never evaluated)."
         puts "Draft line editing: /draft-replace-line LINE TEXT, /draft-insert-line LINE TEXT, /draft-delete-line LINE, /draft-append-line TEXT (literal Tcl list elements)."
-        puts "Draft range editing: /draft-delete-lines FIRST LAST, /draft-move-lines FIRST LAST BEFORE (original row numbers; one past the last row = EOF)."
+        puts "Draft range editing: /draft-delete-lines FIRST LAST, /draft-move-lines FIRST LAST BEFORE, /draft-copy-lines FIRST LAST BEFORE (original row numbers; one past the last row = EOF)."
         puts "Draft history: /draft-undo, /draft-redo (one local replacement, never sends)."
         puts "Each ordinary prompt starts an independent request; this frontend does not keep conversation history."
         puts "The local transcript retains only successful displayed exchanges for this session; it is never sent with a request."
@@ -256,19 +256,19 @@ while {1} {
     # staged draft may itself be "/help" or another command-looking text:
     # send it as ordinary request data, without interpreting it again.
     set sendStaged 0
-    if {[regexp {^/draft-(begin|end|abort|show|info|send|discard|load|save|find|replace-all|replace-line|insert-line|delete-line|append-line|delete-lines|move-lines|undo|redo)([ \t]|$)} $prompt -> action separator]} {
+    if {[regexp {^/draft-(begin|end|abort|show|info|send|discard|load|save|find|replace-all|replace-line|insert-line|delete-line|append-line|delete-lines|move-lines|copy-lines|undo|redo)([ \t]|$)} $prompt -> action separator]} {
         set arg [string range $prompt [string length "/draft-$action$separator"] end]
         if {$action in {load save}} {
             if {$arg eq ""} {puts "Usage: /draft-$action PATH"; continue}
         } elseif {$action eq "find"} {
             if {$arg eq ""} {puts "Usage: /draft-find LITERAL"; continue}
-        } elseif {$action in {delete-lines move-lines}} {
+        } elseif {$action in {delete-lines move-lines copy-lines}} {
             set expected [expr {$action eq "delete-lines" ? 2 : 3}]
             if {[string length $arg] > 32768 || [catch {llength $arg} argCount] || $argCount != $expected} {
                 if {$action eq "delete-lines"} {
                     puts "Usage: /draft-delete-lines FIRST LAST"
                 } else {
-                    puts "Usage: /draft-move-lines FIRST LAST BEFORE"
+                    puts "Usage: /draft-$action FIRST LAST BEFORE"
                 }
                 continue
             }
@@ -421,7 +421,7 @@ while {1} {
                     }
                 }
             }
-            delete-lines - move-lines {
+            delete-lines - move-lines - copy-lines {
                 if {$draft eq ""} {
                     puts "No staged draft"
                 } else {

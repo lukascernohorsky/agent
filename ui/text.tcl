@@ -286,14 +286,15 @@ proc ::agent::terminalDraftEditLine {draft action number text} {
     }
     return [list ready 1 $next]
 }
-# Move or delete an inclusive original row range. Move rotates adjacent
-# spans without normalizing unrelated bytes. EOF has no phantom data row.
+# Move, copy or delete an inclusive original row range. Movement rotates
+# adjacent spans; copying inserts at an original row boundary. The leading
+# BOM is metadata, and EOF has no phantom data row.
 proc ::agent::terminalDraftRangeEdit {draft action first last {before {}}} {
-    if {$action ni {delete move}} {return [list invalid 0 $draft]}
+    if {$action ni {delete move copy}} {return [list invalid 0 $draft]}
     foreach n [list $first $last] {
         if {![regexp {^[1-9][0-9]{0,6}$} $n]} {return [list line 0 $draft]}
     }
-    if {$first > $last || ($action eq "move" &&
+    if {$first > $last || ($action in {move copy} &&
         ![regexp {^[1-9][0-9]{0,6}$} $before])} {return [list line 0 $draft]}
     if {[string first "\u0000" $draft] >= 0} {return [list invalid 0 $draft]}
     if {$draft eq "" || $draft eq "\ufeff"} {return [list missing 0 $draft]}
@@ -301,22 +302,53 @@ proc ::agent::terminalDraftRangeEdit {draft action first last {before {}}} {
     set bom [expr {[string index $draft 0] eq "\ufeff"}]
     set length [string length $draft]
     set after [expr {$last+1}]
-    set wanted [expr {$action eq "move" ? max($after,$before) : $after}]
+    set wanted [expr {$action in {move copy} ? max($after,$before) : $after}]
     set start $bom
     set row 1
     while {1} {
         if {$row == $first && $start < $length} {set left $start}
         if {$row == $after} {set right $start}
-        if {$action eq "move" && $row == $before} {set dest $start}
+        if {$action in {move copy} && $row == $before} {set dest $start}
         if {$row == $wanted || $start == $length} break
         set nl [string first "\n" $draft $start]
         set start [expr {$nl < 0 ? $length : $nl+1}]
         incr row
     }
     if {![info exists left] || ![info exists right] ||
-        ($action eq "move" && ![info exists dest])} {return [list missing 0 $draft]}
+        ($action in {move copy} && ![info exists dest])} {return [list missing 0 $draft]}
     if {$action eq "delete"} {
         set next "[string range $draft 0 [expr {$left-1}]][string range $draft $right end]"
+    } elseif {$action eq "copy"} {
+        # The source range is read from the original draft, even when the
+        # destination is inside it. Retain its own separators.
+        set block [string range $draft $left [expr {$right-1}]]
+        set terminated [expr {[string index $block end] eq "\n"}]
+        set sep "\n"
+        set nl [string last "\n" $draft [expr {$right-1}]]
+        if {$nl > 0 && [string index $draft [expr {$nl-1}]] eq "\r"} {
+            set sep "\r\n"
+        }
+        if {$dest == $length && [string index $draft end] ne "\n"} {
+            # EOF was unterminated: the inserted copy must not change
+            # that property. Relocate a copied trailing separator (if
+            # present), otherwise synthesize one using the source style.
+            if {$terminated} {
+                set block [string range $block 0 end-[string length $sep]]
+            }
+            if {$block eq "" || [string index $block end] eq "\n" ||
+                ($sep eq "\n" && [string index $draft end] eq "\r")} {
+                return [list ambiguous 0 $draft]
+            }
+            set block "$sep$block"
+        } elseif {!$terminated} {
+            if {$sep eq "\n" && [string index $block end] eq "\r"} {
+                return [list ambiguous 0 $draft]
+            }
+            append block $sep
+        }
+        if {[::agent::utf8Bytes $draft]+[::agent::utf8Bytes $block] >
+            [::agent::promptByteLimit]} {return [list over 0 $draft]}
+        set next "[string range $draft 0 [expr {$dest-1}]]$block[string range $draft $dest end]"
     } else {
         if {$before >= $first && $before <= $after} {return [list unchanged 0 $draft]}
         # Rotate two adjacent ranges. When final row is unterminated,

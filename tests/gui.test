@@ -2738,5 +2738,47 @@ test agent-gui-123 {Invalid, empty, ambiguous and no-op ranges preserve native s
 } -cleanup {closeDraftEditor; .prompt delete 0 end} \
 -result {{1 {Enter positive row numbers in order (no leading zeroes)} 1 {Draft row not found} 1 {Range would empty draft; use explicit editing or discard} 1 {Cannot preserve exact row boundaries} 1 {No changes}} 1 old {}}
 
+test agent-gui-124 {Native copy range preserves exact separators, one undo step and local draft} -setup {
+    closeDraftEditor; .prompt delete 0 end; .prompt insert 0 current
+    set before [promptSnapshot]; set parkedPrompt [list parked 2 {} {}]; set savedParked $parkedPrompt
+    set counts [list $completed $failedRequests $rejected]
+    openDraftEditor; .draftEditor.body delete 1.0 end
+    set original "\ufeffč\r\nold\nlast"
+    .draftEditor.body insert 1.0 $original; .draftEditor.body edit reset; update
+} -body {
+    .draftEditor.range.first insert 0 1; .draftEditor.range.last insert 0 1; .draftEditor.range.before insert 0 4
+    .draftEditor.range.copy invoke; update
+    set copied [.draftEditor.body get 1.0 end-1c]; set status [.draftEditor.range.feedback cget -text]
+    set cursor [.draftEditor.body index insert]
+    .draftEditor.body edit undo; update
+    set undone [expr {[.draftEditor.body get 1.0 end-1c] eq $original}]
+    .draftEditor.body edit redo; update
+    set redone [expr {[.draftEditor.body get 1.0 end-1c] eq $copied}]
+    .draftEditor.range.before delete 0 end; .draftEditor.range.before insert 0 9
+    .draftEditor.range.copy invoke; update
+    set invalid [expr {[.draftEditor.body get 1.0 end-1c] eq $copied && [.draftEditor.range.feedback cget -text] eq "Draft row not found"}]
+    list [expr {$copied eq "\ufeffč\r\nold\nlast\r\nč"}] $status $cursor $undone $redone $invalid \
+        [expr {[promptSnapshot] eq $before && $parkedPrompt eq $savedParked && [list $completed $failedRequests $rejected] eq $counts && $channel eq {}}]
+} -cleanup {closeDraftEditor; .prompt delete 0 end; set parkedPrompt {}} \
+-result {1 {Copied 1 rows} 4.0 1 1 1 1}
+
+test agent-gui-125 {Parked draft duplicates only on Apply, refuses byte limit} -setup {
+    closeDraftEditor; .prompt delete 0 end; .prompt insert 0 current
+    set before [promptSnapshot]; set parkedPrompt [list "a\nb\nc\n" 2 {} {}]; set savedParked $parkedPrompt
+    set counts [list $completed $failedRequests $rejected]; openDraftEditor parked; update
+} -body {
+    .draftEditor.range.first insert 0 1; .draftEditor.range.last insert 0 2; .draftEditor.range.before insert 0 2
+    .draftEditor.range.copy invoke; update
+    set local [expr {$parkedPrompt eq $savedParked && [promptSnapshot] eq $before && [.draftEditor.body get 1.0 end-1c] eq "a\na\nb\nb\nc\n"}]
+    set exact [string repeat x [::agent::promptByteLimit]]
+    .draftEditor.body replace 1.0 end-1c $exact; .draftEditor.body edit reset; update
+    .draftEditor.range.last delete 0 end; .draftEditor.range.last insert 0 1
+    .draftEditor.range.copy invoke; update
+    set refused [expr {[.draftEditor.body get 1.0 end-1c] eq $exact && [.draftEditor.range.feedback cget -text] eq "Draft exceeds prompt byte limit" && [catch {.draftEditor.body edit undo}]}]
+    .draftEditor.body replace 1.0 end-1c "a\na\nb\nb\nc\n"; update
+    set applied [applyDraftEditor]
+    list $local $refused $applied [expr {[lindex $parkedPrompt 0] eq "a\na\nb\nb\nc\n" && [promptSnapshot] eq $before && ![winfo exists .draftEditor] && $channel eq {} && [list $completed $failedRequests $rejected] eq $counts}]
+} -cleanup {closeDraftEditor; .prompt delete 0 end; set parkedPrompt {}} -result {1 1 1 1}
+
 source [file join $root tests gui-test-finish.tcl]
 finishGuiTests

@@ -951,7 +951,7 @@ selection. A trailing newline creates a real blank line, not an extra
 Tk sentinel line. Navigation stays local until Apply; it never sends text.
 
 Use **Range first**, **Last** and **Before** with **Delete rows** or
-**Move rows** for inclusive existing rows. Move uses the original row
+**Move rows** or **Copy rows** for inclusive existing rows. Move and copy use the original row
 numbering; Before one past the last existing row means the end.
 The range's Rows indicator excludes the phantom row after a terminal LF
 (unlike Go to line, which can navigate to that blank insertion position).
@@ -960,7 +960,10 @@ or immediately following the selected range is a no-op. Each successful
 edit is a single native Undo/Redo step and preserves UTF-8 BOM, LF/CRLF
 and trailing newline for moved text. Ambiguous boundaries, empty-result
 deletion and invalid ranges are refused without modifying the draft.
-These controls work on both expanded current and parked editors; the
+Copy duplicates the original range before the selected row (even inside
+that range); source rows remain. It preserves the BOM, source separators
+and final-newline state, refuses ambiguous boundaries and obeys the prompt
+byte limit. These controls work on both expanded current and parked editors; the
 actual prompt remains unchanged until Apply, and nothing sends a request.
 
 Use the **Replace** field with the existing Find query to replace the
@@ -1074,7 +1077,11 @@ keeps the byte count, BOM, LF/CRLF counts and final-newline state; for
 an unterminated EOF it relocates the boundary separator, and refuses
 ambiguous empty final rows or bare-CR boundaries instead of normalizing
 content. All successful range edits are single undo steps. Deletion of
-the entire draft is refused, as above; no command sends a request.
+the entire draft is refused, as above. `/draft-copy-lines FIRST LAST BEFORE`
+duplicates the original range at that original boundary, including within
+the source range, without removing source rows. It retains source LF/CRLF
+and BOM, preserves the final-newline state, refuses ambiguous boundaries
+and over-limit results, and is one undo step. No command sends a request.
 `/draft-undo` restores the exact text before the last successful edit,
 and `/draft-redo` restores the replaced text. One local edit is retained;
 a new successful edit clears redo. No-op or refused edits and a failed
