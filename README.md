@@ -950,6 +950,19 @@ rejects invalid or out-of-range input without moving the caret or
 selection. A trailing newline creates a real blank line, not an extra
 Tk sentinel line. Navigation stays local until Apply; it never sends text.
 
+Use **Range first**, **Last** and **Before** with **Delete rows** or
+**Move rows** for inclusive existing rows. Move uses the original row
+numbering; Before one past the last existing row means the end.
+The range's Rows indicator excludes the phantom row after a terminal LF
+(unlike Go to line, which can navigate to that blank insertion position).
+Use positive decimal row numbers without leading zeroes. A move inside
+or immediately following the selected range is a no-op. Each successful
+edit is a single native Undo/Redo step and preserves UTF-8 BOM, LF/CRLF
+and trailing newline for moved text. Ambiguous boundaries, empty-result
+deletion and invalid ranges are refused without modifying the draft.
+These controls work on both expanded current and parked editors; the
+actual prompt remains unchanged until Apply, and nothing sends a request.
+
 Use the **Replace** field with the existing Find query to replace the
 currently highlighted match or all non-overlapping matches in the expanded
 draft. Both actions are literal and case-insensitive, and an empty

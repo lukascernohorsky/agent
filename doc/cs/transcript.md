@@ -182,6 +182,20 @@ včetně úvodních nul; neplatná čísla či čísla mimo rozsah odmítne bez
 změny kurzoru a výběru. Koncový nový řádek tvoří skutečný prázdný
 řádek, interní koncový znak Tk se nepočítá. Navigace nic neodesílá.
 
+Položky **Range first**, **Last** a **Before** slouží s tlačítky
+**Delete rows** a **Move rows** k úpravě uzavřeného rozsahu existujících
+řádků. Přesun používá původní číslování; Before o jedna větší než
+poslední existující řádek znamená konec konceptu. Počet Rows nezahrnuje
+pomyslný řádek za posledním LF (Go to line na tuto prázdnou pozici
+kurzoru přejít může). Zadávej kladná desetinná čísla bez úvodních nul.
+Přesun dovnitř rozsahu nebo bezprostředně za něj nic nezmění.
+Každá platná úprava je jeden nativní krok Undo/Redo, při přesunu
+se zachová UTF-8 BOM, LF/CRLF i koncový nový řádek. Nejednoznačné
+hranice, odstranění celého obsahu a neplatné rozsahy se odmítnou.
+U aktuálního i odloženého konceptu se změny projeví až po Apply;
+nic se neposílá modelu.
+
+
 Pole **Replace** používá stávající dotaz Find. Tlačítka Replace match a
 Replace all nahradí zvýrazněný nález nebo všechny nepřekrývající se
 nálezy v rozšířeném konceptu. Hledání je doslovné, bez rozlišení velikosti

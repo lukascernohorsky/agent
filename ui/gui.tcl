@@ -849,15 +849,21 @@ proc requestDraftEditorClose {} {
 }
 proc updateDraftEditorBudget {} {
     if {![winfo exists .draftEditor.body]} {return}
-    set budget [::agent::composerByteBudget [.draftEditor.body get 1.0 end-1c] {}]
+    set draft [.draftEditor.body get 1.0 end-1c]
+    set budget [::agent::composerByteBudget $draft {}]
     if {$::draftEditorScope eq "parked"} {set budget [string replace $budget 0 6 "Parked draft:"]}
     .draftEditor.budget configure -text $budget
+    if {[winfo exists .draftEditor.range.rows]} {
+        set rows [expr {$draft eq "\ufeff" ? 0 : [::agent::transcriptLineCount $draft]}]
+        .draftEditor.range.rows configure -text "Rows: $rows; Before [expr {$rows+1}] = end"
+    }
 }
 proc draftEditorModified {} {
     if {[winfo exists .draftEditor.body] && [.draftEditor.body edit modified]} {
         .draftEditor.body edit modified 0
         updateDraftEditorBudget
         resetDraftEditorFind
+        if {[winfo exists .draftEditor.range.feedback]} {.draftEditor.range.feedback configure -text ""}
         updateDraftEditorLine
         updateDraftEditorDirty
     }
@@ -982,6 +988,50 @@ proc replaceDraftEditor {scope} {
     resetDraftEditorFind
     updateDraftEditorLine
     .draftEditor.replace.status configure -text "Replaced $count"
+    focus $body
+    return $count
+}
+# Range edits reuse the terminal's validated logical-line contract.
+# Commit as one native Tk replacement, without touching either real draft.
+proc editDraftEditorRange {operation} {
+    set body .draftEditor.body
+    if {$operation ni {delete move} || ![winfo exists $body]} {return 0}
+    draftEditorModified
+    set draft [$body get 1.0 end-1c]
+    set first [.draftEditor.range.first get]
+    set last [.draftEditor.range.last get]
+    set before {}
+    if {$operation eq "move"} {set before [.draftEditor.range.before get]}
+    lassign [::agent::terminalDraftRangeEdit $draft $operation $first $last $before] result count next
+    if {$result ne "ready"} {
+        set messages [dict create unchanged "No changes" line "Enter positive row numbers in order (no leading zeroes)" \
+            missing "Draft row not found" over "Draft exceeds prompt byte limit" \
+            empty-result "Range would empty draft; use explicit editing or discard" \
+            ambiguous "Cannot preserve exact row boundaries" invalid "Invalid draft text"]
+        .draftEditor.range.feedback configure -text [dict get $messages $result]
+        return 0
+    }
+    set separators [$body cget -autoseparators]
+    $body edit separator
+    $body configure -autoseparators 0
+    try {
+        $body replace 1.0 end-1c $next
+    } finally {
+        $body configure -autoseparators $separators
+        $body edit separator
+    }
+    if {$operation eq "move"} {
+        set target [expr {$before > $last ? $before-$count : $before}]
+    } else {
+        set target [expr {min($first,[::agent::transcriptLineCount $next])}]
+    }
+    $body tag remove sel 1.0 end
+    $body mark set insert $target.0
+    $body see $target.0
+    draftEditorModified
+    resetDraftEditorFind
+    updateDraftEditorLine
+    .draftEditor.range.feedback configure -text [expr {$operation eq "move" ? "Moved $count rows" : "Deleted $count rows"}]
     focus $body
     return $count
 }
@@ -1229,6 +1279,18 @@ proc openDraftEditor {{scope current}} {
     ttk::label .draftEditor.line.position -text ""
     ttk::label .draftEditor.line.feedback -text ""
     grid .draftEditor.line.label .draftEditor.line.number .draftEditor.line.go .draftEditor.line.position .draftEditor.line.feedback -sticky w
+    ttk::frame .draftEditor.range
+    foreach {field label} {first {Range first} last Last before Before} {
+        ttk::label .draftEditor.range.l$field -text $label
+        ttk::entry .draftEditor.range.$field -width 7
+    }
+    ttk::button .draftEditor.range.delete -text {Delete rows} -command [list editDraftEditorRange delete]
+    ttk::button .draftEditor.range.move -text {Move rows} -command [list editDraftEditorRange move]
+    ttk::label .draftEditor.range.rows -text ""
+    ttk::label .draftEditor.range.feedback -text "" -wraplength 360
+    grid .draftEditor.range.lfirst .draftEditor.range.first .draftEditor.range.llast .draftEditor.range.last .draftEditor.range.lbefore .draftEditor.range.before .draftEditor.range.delete .draftEditor.range.move -sticky w
+    grid .draftEditor.range.rows -row 1 -column 0 -columnspan 4 -sticky w
+    grid .draftEditor.range.feedback -row 1 -column 4 -columnspan 4 -sticky ew
     ttk::frame .draftEditor.files
     ttk::button .draftEditor.files.insert -text "Insert text file..." -command insertDraftFile
     ttk::button .draftEditor.files.save -text "Save draft copy..." -command saveDraftCopy
@@ -1247,11 +1309,12 @@ proc openDraftEditor {{scope current}} {
     grid .draftEditor.find -row 1 -column 0 -columnspan 3 -sticky ew
     grid .draftEditor.replace -row 2 -column 0 -columnspan 3 -sticky ew
     grid .draftEditor.line -row 3 -column 0 -columnspan 3 -sticky ew
-    grid .draftEditor.files -row 4 -column 0 -columnspan 3 -sticky ew
-    grid .draftEditor.budget -row 5 -column 0 -columnspan 3 -sticky w
-    grid .draftEditor.status -row 6 -column 0 -columnspan 3 -sticky ew
-    grid .draftEditor.apply -row 7 -column 0 -sticky ew
-    grid .draftEditor.cancel -row 7 -column 1 -sticky ew
+    grid .draftEditor.range -row 4 -column 0 -columnspan 3 -sticky ew
+    grid .draftEditor.files -row 5 -column 0 -columnspan 3 -sticky ew
+    grid .draftEditor.budget -row 6 -column 0 -columnspan 3 -sticky w
+    grid .draftEditor.status -row 7 -column 0 -columnspan 3 -sticky ew
+    grid .draftEditor.apply -row 8 -column 0 -sticky ew
+    grid .draftEditor.cancel -row 8 -column 1 -sticky ew
     grid rowconfigure .draftEditor 0 -weight 1
     grid columnconfigure .draftEditor 0 -weight 1
     grid columnconfigure .draftEditor 1 -weight 1
