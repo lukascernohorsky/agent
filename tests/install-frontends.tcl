@@ -160,5 +160,15 @@ if {[file executable $agent]} {
         if {$reply ne {} || [string first {Lines: 2; bytes: 9} $report]<0 || [string first {Draft (escaped bytes): one\x0A/help} $report]<0 || [string first {Staged draft discarded} $report]<0} {error "Installed native draft controls differ"}
     } finally {close $fd; file delete -- $diagnostic}
     puts "PASS: installed native multiline draft controls remain local"
+    set fd [file tempfile diagnostic]
+    try {
+        set reply [exec -keepnewline -- $agent ollama http://127.0.0.1:1/no-chat initial --interactive << "/help output\n/output\n/output extra\n/quit\n" 2>@ $fd]
+        flush $fd; seek $fd 0; set report [read $fd]
+        if {$reply ne {} || [string first {/output: show measured visible reply} $report]<0 ||
+            [string first {Visible output: unavailable} $report]<0 || [string first {Usage: /output} $report]<0} {
+            error "Installed native visible output query differs"
+        }
+    } finally {close $fd; file delete -- $diagnostic}
+    puts "PASS: installed native visible output query remains local"
 }
 puts "PASS: installed frontend files, headless help, invalid argv and local terminal commands"

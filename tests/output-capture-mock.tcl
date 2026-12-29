@@ -34,5 +34,25 @@ try {
     } else {
         require {[string first "fixture completion check: legacy" $diagnostics]>=0 && $rc==0 && $bytes eq "temporary"} "legacy SDK behavior changed"
     }
+    # New local query emits diagnostics only; an unexpected provider request
+    # would fail the fixture, including invalid command arguments.
+    lassign [invoke "/help output\n/output\nmetrics\n/output\n/output extra\nlines\n/output\nempty\n/output\nfail\n/output\nmetrics\n/output\ncancel\n/output\n/clear\n/output\n/quit\n" 1] rc bytes diagnostics
+    require {$rc==1 && $bytes eq "A\r\n\xc3\xa9\nZ\na\n\xc3\xa9\n\n\nA\r\n\xc3\xa9\nZ\n"} "local output query changed raw response or sent input"
+    require {[string first "/output: show measured visible reply" $diagnostics]>=0} "local help missing"
+    require {[string first "Usage: /output" $diagnostics]>=0} "unexpected query argument not refused"
+    if {[string first "requires newer libai text-output support" $diagnostics]>=0} {
+        require {[regexp -all {requires newer libai text-output support} $diagnostics]==8} "legacy SDK local query changed"
+    } else {
+        require {[string first "Visible output: 7 bytes; 3 logical lines; 2 LF breaks; final LF: no" $diagnostics]>=0 &&
+            [string first "Visible output: 5 bytes; 2 logical lines; 2 LF breaks; final LF: yes" $diagnostics]>=0 &&
+            [string first "Visible output: 0 bytes; 0 logical lines; 0 LF breaks; final LF: no" $diagnostics]>=0} "completed visible metrics incorrect"
+        require {[regexp -all {Visible output: unavailable} $diagnostics]==4} "missing initial, failed, cancelled or cleared observation"
+    }
+    lassign [invoke "exact\n/output\n/clear\n/output\n/quit\n" 1] rc bytes diagnostics
+    require {$rc==0 && [string length $bytes]==1048577 && [string index $bytes end] eq "\n"} "output query exact limit changed"
+    if {[string first "requires newer libai text-output support" $diagnostics]<0} {
+        require {[string first "Visible output: 1048576 bytes; 2 logical lines; 1 LF breaks; final LF: no" $diagnostics]>=0} "exact limit measurement or unsaved reply lost"
+    }
+    puts "PASS native output report: local help, exact bytes/LF/lines, failures, reset and old SDK"
     puts "PASS native output capture: exact limit, bytes, empty, overflow, transport, successful history, completion"
 } finally {file delete -force $tmpPath $rawPath}

@@ -35,6 +35,10 @@ typedef struct {ide_provider provider; const char *model; agent_session *session
     ide_provider models_provider;
     int model_info_observed;
     size_t model_limit, serving_limit;
+#ifdef LIBAI_HAVE_TEXT_OUTPUT
+    libai_text_metrics last_output;
+    int last_output_known;
+#endif
     int runtime_observed, runtime_loaded;
     size_t runtime_limit;
 #ifdef LIBAI_HAVE_CONTEXT_SESSION
@@ -117,8 +121,31 @@ static void client_invalidate_usage(client *c)
 #endif
 }
 #endif
+static void client_invalidate_output(client *c)
+{
+#ifdef LIBAI_HAVE_TEXT_OUTPUT
+    c->last_output=(libai_text_metrics){0};
+    c->last_output_known=0;
+#else
+    (void)c;
+#endif
+}
+static void client_show_output(const client *c)
+{
+#ifdef LIBAI_HAVE_TEXT_OUTPUT
+    if(c->last_output_known) {
+        const libai_text_metrics *m=&c->last_output;
+        fprintf(stderr,"Visible output: %zu bytes; %zu logical lines; %zu LF breaks; final LF: %s (not tokens or screen rows)\n",
+            m->bytes,m->lines,m->line_breaks,m->ends_with_lf?"yes":"no");
+    } else fputs("Visible output: unavailable (no completed reply for the current observation)\n",stderr);
+#else
+    (void)c;
+    fputs("Visible output: unavailable (requires newer libai text-output support)\n",stderr);
+#endif
+}
 static void client_context_begin(client *c,size_t requested)
 {
+    client_invalidate_output(c);
     c->runtime_observed=0;
     c->runtime_loaded=0;
     c->runtime_limit=0;
@@ -463,6 +490,7 @@ static int receive(ide_provider_event e,ide_provider_text t,void *ctx)
 static int ask(void *ctx,const char *text,size_t n,answer *out)
 {
     client *c=ctx;
+    client_invalidate_output(c);
     ide_provider_message msgs[AGENT_SESSION_MESSAGES+1];
     size_t count=0;
     if(c->session) {
@@ -517,6 +545,8 @@ static int ask(void *ctx,const char *text,size_t n,answer *out)
         if(r==IDE_PROVIDER_OK) r=IDE_PROVIDER_PROTOCOL;
     } else {
         out->len=completed.text.len;
+        c->last_output=completed.metrics;
+        c->last_output_known=1;
     }
 #endif
 #ifdef AGENT_ENABLE_TOKEN_USAGE
@@ -586,6 +616,7 @@ static void help_topic(FILE *stream,const char *topic,size_t length)
         {"draft-send","/draft-send: explicitly send the staged prompt; retain it on failure."},
         {"draft-discard","/draft-discard: discard the staged prompt locally."},
         {"quit","/quit: exit using the cumulative session status."},
+        {"output","/output: show measured visible reply bytes and logical lines locally (not tokens)."},
 #ifdef AGENT_ENABLE_TOKEN_USAGE
         {"usage","/usage: report the last measured token usage, when available."}
 #else
@@ -662,7 +693,7 @@ int main(int argc,char **argv)
         puts("Usage: agent ollama|llama FULL_CHAT_URL MODEL [--interactive] < prompt.txt");
         puts("       agent --help | --help-commands | --version");
         puts("Read a single prompt from stdin, or use --interactive for line-oriented conversations.");
-        puts("Interactive commands: /help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes [N] /keep-turns N /keep-preview N /status /context-refresh /models /models-refresh /model N /model-info /history-save PATH /history-load PATH /history-find LITERAL /history-turn N /history-remove-preview N /history-remove N /draft-begin /draft-end /draft-abort /draft-show /draft-info /draft-send /draft-discard");
+        puts("Interactive commands: /help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes [N] /keep-turns N /keep-preview N /status /context-refresh /models /models-refresh /model N /model-info /history-save PATH /history-load PATH /history-find LITERAL /history-turn N /history-remove-preview N /history-remove N /draft-begin /draft-end /draft-abort /draft-show /draft-info /draft-send /draft-discard /output");
 #ifdef AGENT_ENABLE_TOKEN_USAGE
         puts("                      /usage");
 #endif
@@ -936,7 +967,7 @@ int main(int argc,char **argv)
                 continue;
             }
             if(n==5 && !memcmp(prompt,"/help",5)) {
-                fputs("/help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes [N] /keep-turns N /keep-preview N /status /context-refresh /models /models-refresh /model N /model-info /history-save PATH /history-load PATH /history-find LITERAL /history-turn N /history-remove-preview N /history-remove N /draft-begin /draft-end /draft-abort /draft-show /draft-info /draft-send /draft-discard",stderr);
+                fputs("/help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes [N] /keep-turns N /keep-preview N /status /context-refresh /models /models-refresh /model N /model-info /history-save PATH /history-load PATH /history-find LITERAL /history-turn N /history-remove-preview N /history-remove N /draft-begin /draft-end /draft-abort /draft-show /draft-info /draft-send /draft-discard /output",stderr);
 #ifdef AGENT_ENABLE_TOKEN_USAGE
                 fputs(" /usage",stderr);
 #endif
@@ -949,6 +980,11 @@ int main(int argc,char **argv)
                 continue;
             }
 #endif
+            if(n>=7 && !memcmp(prompt,"/output",7) && (n==7 || prompt[7]==' ' || prompt[7]=='\t')) {
+                if(n!=7) fputs("Usage: /output\n",stderr);
+                else client_show_output(&c);
+                continue;
+            }
             if(n==6 && !memcmp(prompt,"/clear",6)) {
                 agent_session_clear(&session);c.history_incomplete=0;
                 client_context_begin(&c,requested_ctx);

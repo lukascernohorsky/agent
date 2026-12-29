@@ -100,6 +100,13 @@ With libai #105 or newer text-output support, the CLI uses the shared
 collector to publish only completed replies after the provider returns
 successfully. The logical byte limit and raw stdout are unchanged;
 older SDKs retain the existing collector.
+The interactive `/output` command reports exact visible bytes, LF breaks,
+logical lines and final-LF state after the latest attempted reply completed.
+It makes no provider request, reports unavailable before success or after
+a failed attempt, and resets on clear, model change or archive load.
+Removing stored history turns does not change the live reply observation.
+Local query output is on stderr only, not tokens or wrapped screen rows;
+raw stdout stays unchanged. Older SDKs report the measurement unavailable.
 No implicit workspace reads, shell access, persistent history, automatic
 fallback or autonomous tools. The output is raw model data.
 

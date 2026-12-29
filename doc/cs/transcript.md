@@ -589,3 +589,12 @@ Nativní CLI při dostupné podpoře textového výstupu v libai #105 používá
 společný sběrač. Odpověď se předá až po dokončení a úspěšném návratu
 poskytovatele; neúspěšná odpověď nezmění historii. Limit zůstává 1 MiB
 a výstup na stdout zůstává nezměněný. Starší SDK používají původní sběrač.
+
+Příkaz `/output` v interaktivním CLI lokálně vypíše skutečný počet
+viditelných bajtů, LF a logických řádků a informaci o koncovém LF.
+Před první dokončenou odpovědí a po neúspěšném pokusu není měření
+dostupné; resetuje se také při `/clear`, změně modelu nebo načtení
+archivu. Nemění obsah historie ani výstup na stdout, nespouští dotaz
+na poskytovatele a neodhaduje tokeny nebo zalomené řádky obrazovky.
+Odstranění dříve uložených tahů historie měření poslední živé odpovědi nemění.
+Starší SDK ohlásí nedostupnost měření.

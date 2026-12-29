@@ -29,11 +29,18 @@ ide_provider_result agent_output_provider_execute(const ide_provider *provider,
         if (emit(sink,ctx,payload,AGENT_LIMIT) ||
             emit(sink,ctx,payload+AGENT_LIMIT,1)) return IDE_PROVIDER_SINK;
         assert(0);
+    } else if (prompt.len==7 && !memcmp(prompt.data,"metrics",7)) {
+        if (emit(sink,ctx,"A\r",2) || emit(sink,ctx,"\n\xc3\xa9\nZ",5)) return IDE_PROVIDER_SINK;
+    } else if (prompt.len==5 && !memcmp(prompt.data,"lines",5)) {
+        if (emit(sink,ctx,"a\n\xc3\xa9\n",5)) return IDE_PROVIDER_SINK;
     } else if (prompt.len==5 && !memcmp(prompt.data,"empty",5)) {
         /* Empty completion is valid. */
     } else if (prompt.len==4 && !memcmp(prompt.data,"fail",4)) {
         if (emit(sink,ctx,"discard",7)) return IDE_PROVIDER_SINK;
         return IDE_PROVIDER_TRANSPORT;
+    } else if (prompt.len==6 && !memcmp(prompt.data,"cancel",6)) {
+        if (emit(sink,ctx,"discard",7)) return IDE_PROVIDER_SINK;
+        return IDE_PROVIDER_CANCELLED;
     } else if (prompt.len==10 && !memcmp(prompt.data,"incomplete",10)) {
 #ifdef LIBAI_HAVE_TEXT_OUTPUT
         fputs("fixture completion check: strict\n",stderr);
