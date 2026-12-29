@@ -50,6 +50,14 @@ if {[regexp -all -- {Ordered 3 draft rows} $output] != 1 ||
     error "Installed terminal local row ordering differs"
 }
 puts "PASS: installed terminal exact local row ordering, undo and redo"
+set output [exec -- [info nameofexecutable] $terminal $absent ollama unused unused << "/draft-begin\noriginal\n/draft-end\n/draft-replace-line 1 changed\n/draft-restore\n/draft-show\n/draft-undo\n/draft-show\n/draft-redo\n/draft-show\n/status\n/quit\n"]
+if {[regexp -all -- {Original draft restored; draft staged} $output] != 1 ||
+    [regexp -all -- "> original\n" $output] != 2 ||
+    [regexp -all -- "> changed\n" $output] != 1 ||
+    [string first {Session: 0 completed, 0 failed, 0 rejected; exit status so far: 0} $output] < 0} {
+    error "Installed terminal local baseline restore differs"
+}
+puts "PASS: installed terminal exact baseline restore, undo and redo"
 # Reopen the installed script against an ordinary inert local echo fixture
 # to confirm that its sibling helper serves populated pages as well.
 set fd [file tempfile mock]

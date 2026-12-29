@@ -1272,6 +1272,40 @@ test terminal-draft-order-entry {Actual order command preserves byte-exact histo
         [regexp -all {reply:} $out] [expr {[::agent::readDraftFile $undoPath] eq $original}] \
         [expr {[::agent::readDraftFile $redoPath] eq "\ufeffA $emoji\r\nb\nc"}]
 } -cleanup {file delete -- $inPath $undoPath $redoPath} -result {0 1 1 2 1 0 1 1}
+test draft-restore-plan {Exact snapshot restoration handles empty baseline and invalid current data} -body {
+    set base "\ufeffč $emoji\r\nline\nlast"
+    set giant [string repeat x 1048577]
+    set result {}
+    foreach {original current} [list $base changed $base $base {} changed {} {} $base "bad\u0000" $base $giant \
+        "bad\u0000" changed $giant changed [string repeat é 524288] x] {
+        lassign [::agent::draftRestorePlan $original $current] state next
+        lappend result $state [expr {$next eq ($state eq "ready" ? $original : $current)}]
+    }
+    set result
+} -result {ready 1 unchanged 1 ready 1 unchanged 1 ready 1 ready 1 invalid 1 invalid 1 ready 1}
+test terminal-draft-restore-entry {Actual original restore is a single edit; no-op, invalid arguments and no provider dispatch} -constraints utf8locale -setup {
+    close [file tempfile inPath]; file delete -- $inPath
+    close [file tempfile restoredPath]; file delete -- $restoredPath
+    close [file tempfile undoPath]; file delete -- $undoPath
+    close [file tempfile redoPath]; file delete -- $redoPath
+    set original "\ufeffc\r\nA $emoji\nb"
+    ::agent::writeNewDraftFile $inPath $original
+} -body {
+    set commands [list "/draft-load $inPath" {/draft-order-lines 1 3 ascending} {/draft-replace-line 3 changed} \
+        /draft-restore "/draft-save $restoredPath" /draft-restore {/draft-restore extra} \
+        /draft-undo "/draft-save $undoPath" /draft-redo "/draft-save $redoPath" /draft-changes /status /quit]
+    lassign [terminal_run "[join $commands \n]\n"] status out
+    list $status [regexp -all {Original draft restored; draft staged} $out] [regexp -all {No draft changes} $out] \
+        [regexp -all {Usage: /draft-restore} $out] [regexp -all {No changes} $out] [regexp -all {reply:} $out] \
+        [expr {[::agent::readDraftFile $restoredPath] eq $original && [::agent::readDraftFile $redoPath] eq $original}] \
+        [expr {[::agent::readDraftFile $undoPath] eq "\ufeffA $emoji\r\nb\nchanged"}]
+} -cleanup {file delete -- $inPath $restoredPath $undoPath $redoPath} -result {0 1 1 1 1 0 1 1}
+test terminal-draft-restore-send-lifecycle {Failed explicit send retains original snapshot; successful send/discard clear it} -body {
+    lassign [terminal_run "/draft-restore\n/draft-begin\nold\n/draft-end\n/draft-replace-all old fail\n/draft-send\n/draft-restore\n/draft-send\n/draft-restore\n/draft-begin\nnew\n/draft-end\n/draft-replace-all new edited\n/draft-restore\n/draft-show\n/draft-discard\n/draft-restore\n/status\n/quit\n"] status out
+    list $status [regexp -all {No staged draft} $out] [regexp -all {Request failed} $out] \
+        [regexp -all {Original draft restored; draft staged} $out] [regexp -all {reply:old} $out] \
+        [regexp -all {reply:} $out] [expr {[string first "> new\n" $out] >= 0}]
+} -result {1 3 1 2 1 1 1}
 ::tcltest::removeFile terminal-mock.tcl
 # Use tclsh deliberately: --help and malformed arguments need no Tk display.
 foreach {name launch} {gui wish terminal tclsh} {

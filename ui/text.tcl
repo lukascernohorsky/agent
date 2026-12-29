@@ -566,6 +566,15 @@ proc ::agent::draftComparison {before after} {
     }
     return [list ready $oldRange $newRange $report]
 }
+# Restore an exact original snapshot as one ordinary local edit. The
+# current expanded buffer may itself be oversized or invalid (manual
+# typing); only the replacement snapshot must pass the byte/UTF-8 check.
+# An empty original is valid for an expanded current composer.
+proc ::agent::draftRestorePlan {original current} {
+    if {[catch {::agent::draftFileBytes $original}]} {return [list invalid $current]}
+    if {$original eq $current} {return [list unchanged $current]}
+    return [list ready $original]
+}
 proc ::agent::terminalDraftSummary {text} {
     set lines [expr {$text eq "" ? 0 : 1 + [regexp -all {\n} $text]}]
     return "Lines: $lines; UTF-8 bytes: [::agent::utf8Bytes $text]"

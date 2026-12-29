@@ -242,6 +242,17 @@ mezi oddělenými úpravami. Aktuální řádky tohoto rozsahu označí k výbě
 neobsahuje text konceptu a další úprava jej smaže. Kontrola koncept
 nemění, nepotvrzuje ani neodesílá.
 
+**Restore original** výslovně obnoví přesný snímek při otevření
+rozšířeného aktuálního nebo odloženého konceptu, včetně úvodního BOM,
+smíšených LF/CRLF a neukončeného konce. Je to jediný nativní krok Undo:
+Undo obnoví celý dříve upravený text, Redo obnovený originál. Pokud byl
+aktuální koncept při otevření prázdný, bude rozšířený editor po obnově
+prázdný. Platný originál lze obnovit i po ručním zadání neplatného nebo
+nadlimitního textu; neplatný či nadlimitní originál se odmítne.
+Shodná obnova nevytváří krok undo ani neruší redo. Aktuální i
+odložený koncept zůstává beze změny do Apply, nadále se kontroluje revize.
+Nic se neodesílá.
+
 Pole **Replace** používá stávající dotaz Find. Tlačítka Replace match a
 Replace all nahradí zvýrazněný nález nebo všechny nepřekrývající se
 nálezy v rozšířeném konceptu. Hledání je doslovné, bez rozlišení velikosti
@@ -411,6 +422,11 @@ konceptu po jeho zachycení či načtení souboru, nikoli pouze vůči předchoz
 úpravě. Undo a redo se v přehledu projeví, ale výchozí snímek nezmění.
 Zahození konceptu nebo úspěšné výslovné odeslání jej smaže; nový koncept
 má nový snímek. Samotná kontrola text nezmění, nezobrazí ani neodešle.
+`/draft-restore` výslovně obnoví přesný původní koncept po zachycení či
+načtení souboru bez ohledu na počet dalších úprav. Změna je jediným
+lokálním krokem undo, shodná obnova zachovává historii. Neúspěšné odeslání
+snímek zachová; zahození konceptu nebo úspěšné výslovné odeslání jej smaže.
+Příkaz nikdy nic neodesílá.
 `/draft-undo` obnoví přesný text před poslední úspěšnou úpravou,
 `/draft-redo` změnu znovu provede. Uchovává se jedna lokální změna;
 nová úspěšná úprava zruší možnost opakování. Odmítnutá nebo prázdná

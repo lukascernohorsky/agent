@@ -859,6 +859,35 @@ proc reviewDraftEditorChanges {} {
     }
     return 1
 }
+# Restore the snapshot from opening this editor, not the live prompt.
+# Leave the real current/parked revision and Apply guard unchanged.
+proc restoreDraftEditorOriginal {} {
+    set body .draftEditor.body
+    if {![winfo exists $body]} {return 0}
+    draftEditorModified
+    lassign [::agent::draftRestorePlan $::draftEditorOriginal [$body get 1.0 end-1c]] state next
+    if {$state ne "ready"} {
+        .draftEditor.status configure -text [dict get {invalid "Cannot restore invalid original draft" unchanged "No changes"} $state]
+        return 0
+    }
+    set separators [$body cget -autoseparators]
+    $body edit separator
+    $body configure -autoseparators 0
+    try {
+        $body replace 1.0 end-1c $next
+    } finally {
+        $body configure -autoseparators $separators
+        $body edit separator
+    }
+    $body tag remove sel 1.0 end
+    $body mark set insert 1.0
+    $body see 1.0
+    draftEditorModified
+    updateDraftEditorLine
+    .draftEditor.status configure -text "Original draft restored (undo available)"
+    focus $body
+    return 1
+}
 proc requestDraftEditorClose {} {
     if {[draftEditorDirty]} {
         .draftEditor.status configure -text "Unapplied edits; use Apply or Discard edits"
@@ -889,7 +918,7 @@ proc draftEditorModified {} {
         updateDraftEditorLine
         updateDraftEditorDirty
         if {[string match "Change review:*" [.draftEditor.status cget -text]] ||
-            [.draftEditor.status cget -text] eq "Cannot review invalid or oversized draft"} {
+            [.draftEditor.status cget -text] in {"Cannot review invalid or oversized draft" "Original draft restored (undo available)" "Cannot restore invalid original draft" "No changes"}} {
             .draftEditor.status configure -text ""
         }
     }
@@ -1398,7 +1427,8 @@ proc openDraftEditor {{scope current}} {
     ttk::button .draftEditor.files.insert -text "Insert text file..." -command insertDraftFile
     ttk::button .draftEditor.files.save -text "Save draft copy..." -command saveDraftCopy
     ttk::button .draftEditor.files.review -text "Review changes" -command reviewDraftEditorChanges
-    pack .draftEditor.files.insert .draftEditor.files.save .draftEditor.files.review -side left
+    ttk::button .draftEditor.files.restore -text "Restore original" -command restoreDraftEditorOriginal
+    pack .draftEditor.files.insert .draftEditor.files.save .draftEditor.files.review .draftEditor.files.restore -side left
     ttk::label .draftEditor.files.dirty -text ""
     pack .draftEditor.files.dirty -side right -padx 4
     ttk::label .draftEditor.budget -text ""

@@ -1012,6 +1012,18 @@ highlighted for native selection/copy. A deletion-only region has no current
 rows to select. The report contains no draft text and is cleared by another
 edit. Reviewing never edits, applies or sends the draft.
 
+**Restore original** explicitly restores the exact opening snapshot of
+the expanded current or parked draft, including a leading BOM, mixed
+LF/CRLF and an unterminated final row. It is a single local native Undo
+step, so the complete previously edited buffer can be recovered with
+Undo and the restored original with Redo. If the editor opened with an
+empty current prompt, restoring it makes the expanded buffer empty.
+A valid original can also recover from oversized or invalid manually
+typed editing content; an invalid/oversized original is refused.
+An unchanged restore does not create an undo step or clear redo.
+The actual prompt and parked draft remain unchanged until Apply;
+the existing stale-revision check still applies. Nothing is sent.
+
 Use the **Replace** field with the existing Find query to replace the
 currently highlighted match or all non-overlapping matches in the expanded
 draft. Both actions are literal and case-insensitive, and an empty
@@ -1155,6 +1167,11 @@ staged text (from capture or file load), not just the preceding edit. Undo
 and redo affect the reported changes but do not reset this baseline. A
 discard or successful explicit send clears it; a new draft sets its own
 baseline. No text is changed, displayed or sent by the review itself.
+`/draft-restore` explicitly restores the exact original staged text (from
+capture or load), regardless of the number of intervening edits. It
+creates one local undo step if the text changed; a no-op preserves history.
+A failed send retains this baseline, while discard or a successful
+explicit send clears it. This command never sends anything.
 `/draft-undo` restores the exact text before the last successful edit,
 and `/draft-redo` restores the replaced text. One local edit is retained;
 a new successful edit clears redo. No-op or refused edits and a failed
