@@ -2780,5 +2780,58 @@ test agent-gui-125 {Parked draft duplicates only on Apply, refuses byte limit} -
     list $local $refused $applied [expr {[lindex $parkedPrompt 0] eq "a\na\nb\nb\nc\n" && [promptSnapshot] eq $before && ![winfo exists .draftEditor] && $channel eq {} && [list $completed $failedRequests $rejected] eq $counts}]
 } -cleanup {closeDraftEditor; .prompt delete 0 end; set parkedPrompt {}} -result {1 1 1 1}
 
+test agent-gui-126 {Select exact rows in native current editor, invalid selection unchanged, no edit or request} -setup {
+    closeDraftEditor; .prompt delete 0 end; .prompt insert 0 current
+    set before [promptSnapshot]; set parkedPrompt [list parked 2 {} {}]; set savedParked $parkedPrompt
+    set counts [list $completed $failedRequests $rejected]; openDraftEditor
+    .draftEditor.body delete 1.0 end
+    set original "\ufeffč\r\n$emoji\nlast"
+    .draftEditor.body insert 1.0 $original; .draftEditor.body edit reset; update
+} -body {
+    .draftEditor.range.first insert 0 1; .draftEditor.range.last insert 0 2
+    .draftEditor.range.select invoke; update
+    set selected [.draftEditor.body get sel.first sel.last]
+    set first [list [expr {$selected eq "\ufeffč\r\n$emoji\n"}] [.draftEditor.body tag ranges sel] [.draftEditor.body index insert] [.draftEditor.range.feedback cget -text]]
+    .draftEditor.range.last delete 0 end; .draftEditor.range.last insert 0 4
+    .draftEditor.range.select invoke; update
+    set invalid [list [expr {[.draftEditor.body get sel.first sel.last] eq $selected}] [.draftEditor.body index insert] [.draftEditor.range.feedback cget -text]]
+    .draftEditor.range.first delete 0 end; .draftEditor.range.first insert 0 3
+    .draftEditor.range.last delete 0 end; .draftEditor.range.last insert 0 3
+    .draftEditor.range.select invoke; update
+    list $first $invalid [.draftEditor.body get sel.first sel.last] \
+        [catch {.draftEditor.body edit undo}] [expr {[.draftEditor.body get 1.0 end-1c] eq $original && [promptSnapshot] eq $before && $parkedPrompt eq $savedParked && [list $completed $failedRequests $rejected] eq $counts && $channel eq {}}]
+} -cleanup {closeDraftEditor; .prompt delete 0 end; set parkedPrompt {}} \
+-result {{1 {1.0 3.0} 1.0 {Selected 2 rows (12 bytes)}} {1 1.0 {Draft row not found}} last 1 1}
+
+test agent-gui-127 {Save parked extracted snapshot before chooser; invalid and existing outputs refused, no draft apply} -setup {
+    closeDraftEditor; .prompt delete 0 end; .prompt insert 0 current
+    set before [promptSnapshot]; set parkedPrompt [list parked 2 {} {}]; set savedParked $parkedPrompt
+    set counts [list $completed $failedRequests $rejected]; openDraftEditor parked
+    .draftEditor.body delete 1.0 end; .draftEditor.body insert 1.0 "\ufeffč\r\nold\nlast"; update
+    close [file tempfile rangePath]; file delete -- $rangePath
+    set chooserCount 0
+    rename tk_getSaveFile realGetDraftRangeSave
+    proc tk_getSaveFile {args} {
+        incr ::chooserCount
+        if {$::chooserCount == 1} {.draftEditor.body replace 2.0 2.end changed}
+        return $::rangePath
+    }
+} -body {
+    .draftEditor.range.first insert 0 1; .draftEditor.range.last insert 0 4
+    .draftEditor.range.save invoke; update
+    set invalid [list $chooserCount [.draftEditor.range.feedback cget -text] [file exists $rangePath]]
+    .draftEditor.range.last delete 0 end; .draftEditor.range.last insert 0 2
+    .draftEditor.range.save invoke; update
+    set success [.draftEditor.range.feedback cget -text]
+    set saved [::agent::readDraftFile $rangePath]
+    set refused [extractDraftEditorRange save]; update
+    list $invalid $success $refused [.draftEditor.range.feedback cget -text] $chooserCount \
+        [expr {$saved eq "\ufeffč\r\nold\n" && [::agent::readDraftFile $rangePath] eq $saved}] \
+        [expr {[.draftEditor.body get 1.0 end-1c] eq "\ufeffč\r\nchanged\nlast" && [promptSnapshot] eq $before && $parkedPrompt eq $savedParked && [list $completed $failedRequests $rejected] eq $counts && $channel eq {}}]
+} -cleanup {
+    rename tk_getSaveFile {}; rename realGetDraftRangeSave tk_getSaveFile
+    file delete -- $rangePath; closeDraftEditor; .prompt delete 0 end; set parkedPrompt {}
+} -result {{0 {Draft row not found} 0} {Draft range saved (2 rows)} 0 {Unable to save draft range to a new file} 2 1 1}
+
 source [file join $root tests gui-test-finish.tcl]
 finishGuiTests

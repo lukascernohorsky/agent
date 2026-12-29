@@ -199,6 +199,17 @@ U aktuálního i odloženého konceptu se změny projeví až po Apply;
 nic se neposílá modelu.
 
 
+**Select rows** označí přesně zadané původní řádky včetně jejich
+oddělovačů bez změny konceptu; výběr lze zkopírovat běžnou funkcí Copy.
+**Save rows...** uloží stejný rozsah do nového souboru UTF-8. Obě akce
+používají pouze First a Last; Before se ignoruje. Zachovají původní bajty,
+včetně BOM, pokud rozsah začíná řádkem 1, a vybraných LF/CRLF. Pokud
+poslední řádek nemá oddělovač, nedoplní se; za koncovým LF neexistuje
+další řádek rozsahu. Ukládání zachytí snímek před otevřením dialogu,
+existující soubor nepřepíše, neplatný rozsah či neplatný nebo nadlimitní
+text odmítne. Historie úprav, aktuální ani odložený koncept se nezmění
+a žádný požadavek se neodesílá.
+
 Pole **Replace** používá stávající dotaz Find. Tlačítka Replace match a
 Replace all nahradí zvýrazněný nález nebo všechny nepřekrývající se
 nálezy v rozšířeném konceptu. Hledání je doslovné, bez rozlišení velikosti
@@ -342,6 +353,15 @@ původní rozsah před původní řádek, i uvnitř rozsahu. Zdroj zůstává,
 BOM, LF/CRLF a stav koncového LF se zachovají; nejednoznačné hranice
 a překročení limitu se odmítnou. Je to jeden krok undo. Žádný z příkazů
 neodesílá požadavek.
+Příkaz `/draft-show-lines FIRST LAST` zobrazí vybrané existující řádky
+s přesným počtem bajtů UTF-8. Terminálový výstup nahradí řídicí znaky
+bezpečnými znaky a podle potřeby doplní oddělovač pouze pro zobrazení.
+`/draft-save-lines FIRST LAST PATH` uloží přesné původní bajty (BOM jen
+při zahrnutí řádku 1, LF/CRLF i neukončený poslední řádek zachovány) do
+výhradně nového souboru. Argumenty jsou doslovné prvky seznamu Tcl;
+cestu s mezerami uzavřete do jednoho prvku. Obě akce zachovávají koncept,
+historii undo/redo i počet požadavků; neplatná nebo příliš velká data
+ani řádky mimo rozsah se nezpracují.
 `/draft-undo` obnoví přesný text před poslední úspěšnou úpravou,
 `/draft-redo` změnu znovu provede. Uchovává se jedna lokální změna;
 nová úspěšná úprava zruší možnost opakování. Odmítnutá nebo prázdná

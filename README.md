@@ -966,6 +966,17 @@ and final-newline state, refuses ambiguous boundaries and obeys the prompt
 byte limit. These controls work on both expanded current and parked editors; the
 actual prompt remains unchanged until Apply, and nothing sends a request.
 
+**Select rows** highlights the exact original range, including the selected
+line separators, without editing the draft; use native Copy to copy that
+selection. **Save rows...** writes the same range to a new UTF-8 file.
+Both use First and Last only; Before is ignored. The source bytes are
+preserved, including an original leading BOM when row 1 is selected and
+all selected LF/CRLF delimiters. An unterminated final row stays unterminated;
+there is no extra row after a terminal LF. The save captures a snapshot
+before opening the chooser and refuses existing files, invalid ranges or
+invalid/oversized text. No undo history, current prompt or parked draft is
+changed and no provider request is made.
+
 Use the **Replace** field with the existing Find query to replace the
 currently highlighted match or all non-overlapping matches in the expanded
 draft. Both actions are literal and case-insensitive, and an empty
@@ -1082,6 +1093,15 @@ duplicates the original range at that original boundary, including within
 the source range, without removing source rows. It retains source LF/CRLF
 and BOM, preserves the final-newline state, refuses ambiguous boundaries
 and over-limit results, and is one undo step. No command sends a request.
+For read-only extraction, `/draft-show-lines FIRST LAST` displays the
+selected existing rows with an exact external UTF-8 byte count. The
+terminal display sanitizes control characters and adds a display-only
+final newline when needed. `/draft-save-lines FIRST LAST PATH` writes
+exact original bytes (the leading BOM only when row 1 is included; LF,
+CRLF and unterminated EOF preserved) to an exclusively created new file.
+Arguments are literal Tcl list elements, so quote a path with spaces as
+one element. Neither command changes the draft, its undo/redo history or
+request count; invalid/oversized data and out-of-range rows are refused.
 `/draft-undo` restores the exact text before the last successful edit,
 and `/draft-redo` restores the replaced text. One local edit is retained;
 a new successful edit clears redo. No-op or refused edits and a failed

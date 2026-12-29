@@ -1041,6 +1041,48 @@ proc editDraftEditorRange {operation} {
 # Use widget logical indices, independent of wrapping and Tcl's
 # supplementary Unicode character representation. Never include Tk's
 # implicit final newline as an extra logical line.
+proc extractDraftEditorRange {operation} {
+    set body .draftEditor.body
+    if {$operation ni {select save} || ![winfo exists $body]} {return 0}
+    set first [.draftEditor.range.first get]
+    set last [.draftEditor.range.last get]
+    set generation $::draftEditorGeneration
+    lassign [::agent::draftRangeExtract [$body get 1.0 end-1c] $first $last] result count content
+    if {$result ne "ready"} {
+        set messages [dict create line "Enter positive row numbers in order (no leading zeroes)" \
+            missing "Draft row not found" over "Draft exceeds prompt byte limit" invalid "Invalid draft text"]
+        .draftEditor.range.feedback configure -text [dict get $messages $result]
+        return 0
+    }
+    if {$operation eq "select"} {
+        # Logical widget rows, not string offsets; preserve Unicode indices.
+        set low $first.0
+        set high [expr {$last+1}].0
+        if {[$body compare $high > end-1c]} {set high end-1c}
+        if {[$body get $low $high] ne $content} {
+            .draftEditor.range.feedback configure -text "Cannot preserve exact row boundaries"
+            return 0
+        }
+        $body tag remove sel 1.0 end
+        $body tag add sel $low $high
+        $body mark set insert $low
+        $body see $low
+        updateDraftEditorLine
+        .draftEditor.range.feedback configure -text "Selected $count rows ([::agent::utf8Bytes $content] bytes)"
+        focus $body
+        return $count
+    }
+    set path [tk_getSaveFile -parent .draftEditor -title "Save draft row range to new file" \
+        -defaultextension .txt -filetypes {{{Text files} {.txt}} {{All files} {*}}}]
+    if {$path eq "" || ![draftEditorFileStillOpen $generation]} {return 0}
+    # Save the validated snapshot from before the chooser, not later edits.
+    if {[catch {::agent::writeNewDraftFile $path $content}]} {
+        .draftEditor.range.feedback configure -text "Unable to save draft range to a new file"
+        return 0
+    }
+    .draftEditor.range.feedback configure -text "Draft range saved ($count rows)"
+    return $count
+}
 proc updateDraftEditorLine {} {
     if {![winfo exists .draftEditor.body] || ![winfo exists .draftEditor.line.position]} {return}
     set current [lindex [split [.draftEditor.body index insert] .] 0]
@@ -1290,12 +1332,16 @@ proc openDraftEditor {{scope current}} {
     ttk::button .draftEditor.range.delete -text {Delete rows} -command [list editDraftEditorRange delete]
     ttk::button .draftEditor.range.move -text {Move rows} -command [list editDraftEditorRange move]
     ttk::button .draftEditor.range.copy -text {Copy rows} -command [list editDraftEditorRange copy]
+    ttk::button .draftEditor.range.select -text {Select rows} -command [list extractDraftEditorRange select]
+    ttk::button .draftEditor.range.save -text {Save rows...} -command [list extractDraftEditorRange save]
     ttk::label .draftEditor.range.rows -text ""
     ttk::label .draftEditor.range.feedback -text "" -wraplength 360
     grid .draftEditor.range.lfirst .draftEditor.range.first .draftEditor.range.llast .draftEditor.range.last .draftEditor.range.lbefore .draftEditor.range.before .draftEditor.range.delete .draftEditor.range.move -sticky w
     grid .draftEditor.range.rows -row 1 -column 0 -columnspan 4 -sticky w
     grid .draftEditor.range.copy -row 1 -column 4 -sticky w
     grid .draftEditor.range.feedback -row 1 -column 5 -columnspan 3 -sticky ew
+    grid .draftEditor.range.select -row 2 -column 0 -columnspan 2 -sticky w
+    grid .draftEditor.range.save -row 2 -column 2 -columnspan 2 -sticky w
     ttk::frame .draftEditor.files
     ttk::button .draftEditor.files.insert -text "Insert text file..." -command insertDraftFile
     ttk::button .draftEditor.files.save -text "Save draft copy..." -command saveDraftCopy

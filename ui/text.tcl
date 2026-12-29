@@ -374,6 +374,29 @@ proc ::agent::terminalDraftRangeEdit {draft action first last {before {}}} {
     if {[catch {::agent::draftFileBytes $next}]} {return [list invalid 0 $draft]}
     return [list ready [expr {$last-$first+1}] $next]
 }
+# Read an inclusive range of existing draft rows, including their exact
+# separators and the original leading BOM only when row 1 is selected.
+# Like editing, an LF-terminated draft has no trailing phantom row.
+proc ::agent::draftRangeExtract {draft first last} {
+    foreach n [list $first $last] {
+        if {![regexp {^[1-9][0-9]{0,6}$} $n]} {return [list line 0 {}]}
+    }
+    if {$first > $last} {return [list line 0 {}]}
+    if {$draft eq "" || $draft eq "\ufeff"} {return [list missing 0 {}]}
+    if {[::agent::utf8Bytes $draft] > [::agent::promptByteLimit]} {return [list over 0 {}]}
+    if {[catch {::agent::draftFileBytes $draft}]} {return [list invalid 0 {}]}
+    set length [string length $draft]
+    set start 0
+    for {set row 1} {$start < $length && $row <= $last} {incr row} {
+        if {$row == $first} {set left $start}
+        set nl [string first "\n" $draft $start]
+        set start [expr {$nl < 0 ? $length : $nl+1}]
+        if {$row == $last} {
+            return [list ready [expr {$last-$first+1}] [string range $draft $left [expr {$start-1}]]]
+        }
+    }
+    return [list missing 0 {}]
+}
 proc ::agent::terminalDraftSummary {text} {
     set lines [expr {$text eq "" ? 0 : 1 + [regexp -all {\n} $text]}]
     return "Lines: $lines; UTF-8 bytes: [::agent::utf8Bytes $text]"

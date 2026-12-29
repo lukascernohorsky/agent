@@ -1031,6 +1031,64 @@ test terminal-draft-copy-entry {Actual local copy command, undo/redo and explici
         [regexp -all {reply:} $out] \
         [expr {[string first {Session: 0 completed, 0 failed, 0 rejected; exit status so far: 0} $out] >= 0}]
 } -cleanup {file delete -- $inPath $undoPath $redoPath} -result {0 1 1 1 1 1 1 1 1}
+test agent-draft-range-extract-exact {Existing rows include original separators, BOM only with row 1 and no phantom EOF} -body {
+    set cases 0
+    foreach bom {{} \ufeff} {
+        foreach a {"a\n" "a\r\n" "\n" "\r\n"} {
+            foreach b [list "č\n" "$emoji\r\n" "\n"] {
+                foreach c [list "tail" "tail\n" "tail\r" "tail\r\n" "\n"] {
+                    set rows [list "$bom$a" $b $c]
+                    set draft [join $rows {}]
+                    for {set f 1} {$f <= 3} {incr f} {
+                        for {set l $f} {$l <= 3} {incr l} {
+                            set expected [join [lrange $rows [expr {$f-1}] [expr {$l-1}]] {}]
+                            if {[::agent::draftRangeExtract $draft $f $l] ne [list ready [expr {$l-$f+1}] $expected]} {
+                                error "Mismatching exact extracted range $f-$l"
+                            }
+                            incr cases
+                        }
+                    }
+                    if {[::agent::draftRangeExtract $draft 1 4] ne {missing 0 {}}} {error "Phantom row accepted"}
+                }
+            }
+        }
+    }
+    set cases
+} -result 720
+test agent-draft-range-extract-refusal {Refuse malformed rows, absent rows and invalid/over-limit text} -body {
+    set statuses {}
+    foreach {first last} {0 1 01 1 1 0 2 1 1 3 +1 1 1e1 1 {1;puts nope} 2 10000000 10000000} {
+        lappend statuses [lindex [::agent::draftRangeExtract "first\nsecond\n" $first $last] 0]
+    }
+    list $statuses [::agent::draftRangeExtract {} 1 1] \
+        [::agent::draftRangeExtract "\ufeff" 1 1] [::agent::draftRangeExtract "a\u0000" 1 1] \
+        [lindex [::agent::draftRangeExtract [string repeat x 1048577] 1 1] 0] \
+        [lindex [::agent::draftRangeExtract [string repeat é 524288] 1 1] 0]
+} -result {{line line line line missing line line line line} {missing 0 {}} {missing 0 {}} {invalid 0 {}} over ready}
+test terminal-draft-extract-entry {Actual read-only commands take literal row ranges and path elements; history unchanged, no requests} -constraints utf8locale -setup {
+    close [file tempfile inPath]; file delete -- $inPath
+    close [file tempfile tmpPath]; file delete -- $tmpPath
+    set rangePath "$tmpPath selected rows.txt"
+    set undoPath "$tmpPath undo.txt"
+    set redoPath "$tmpPath redo.txt"
+    set absentPath "$tmpPath absent.txt"
+    set original "\ufeffč\r\nold\nlast"
+    ::agent::writeNewDraftFile $inPath $original
+} -body {
+    set commands [list "/draft-load $inPath" {/draft-replace-line 2 new} {/draft-show-lines 2 3} \
+        "/draft-save-lines [list 1 2 $rangePath]" "/draft-save-lines [list 3 3 $rangePath]" \
+        "/draft-save-lines [list 2 4 $absentPath]" {/draft-show-lines 01 1} {/draft-show-lines 1} \
+        /draft-undo "/draft-save $undoPath" /draft-redo "/draft-save $redoPath" /status /quit]
+    lassign [terminal_run "[join $commands \n]\n"] status out
+    list $status [expr {[::agent::readDraftFile $rangePath] eq "\ufeffč\r\nnew\n"}] \
+        [expr {[::agent::readDraftFile $undoPath] eq $original}] \
+        [expr {[::agent::readDraftFile $redoPath] eq "\ufeffč\r\nnew\nlast"}] \
+        [file exists $absentPath] [regexp -all {Draft range saved} $out] \
+        [regexp -all {Unable to save draft range} $out] [regexp -all {Draft range extraction refused} $out] \
+        [regexp -all {Usage: /draft-show-lines} $out] [expr {[string first "Draft rows 2-3: 8 UTF-8 bytes\nnew\nlast" $out] >= 0}] \
+        [regexp -all {reply:} $out] \
+        [expr {[string first {Session: 0 completed, 0 failed, 0 rejected; exit status so far: 0} $out] >= 0}]
+} -cleanup {file delete -- $inPath $rangePath $undoPath $redoPath $absentPath} -result {0 1 1 1 0 1 1 2 1 1 0 1}
 ::tcltest::removeFile terminal-mock.tcl
 # Use tclsh deliberately: --help and malformed arguments need no Tk display.
 foreach {name launch} {gui wish terminal tclsh} {
