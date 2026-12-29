@@ -1169,3 +1169,9 @@ All regular non-draft branches, ready PRs, and manual runs retain the
 FreeBSD lane with minimum FreeBSD 15.2-RELEASE. The dedicated scope
 allows Linux regressions to be checked without repeating an unavailable
 VM download.
+
+Native range-export qualification: the first hosted test exposed queued
+Tk modification feedback clearing the successful save status when the
+chooser allowed a local edit. The editor now consumes the pending
+modification before reporting the result. The saved validated snapshot,
+exclusive file creation and original draft behavior are unchanged.

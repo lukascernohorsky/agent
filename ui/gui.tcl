@@ -1044,6 +1044,7 @@ proc editDraftEditorRange {operation} {
 proc extractDraftEditorRange {operation} {
     set body .draftEditor.body
     if {$operation ni {select save} || ![winfo exists $body]} {return 0}
+    draftEditorModified
     set first [.draftEditor.range.first get]
     set last [.draftEditor.range.last get]
     set generation $::draftEditorGeneration
@@ -1075,6 +1076,10 @@ proc extractDraftEditorRange {operation} {
     set path [tk_getSaveFile -parent .draftEditor -title "Save draft row range to new file" \
         -defaultextension .txt -filetypes {{{Text files} {.txt}} {{All files} {*}}}]
     if {$path eq "" || ![draftEditorFileStillOpen $generation]} {return 0}
+    # A chooser can process edits and leave a modified notification queued.
+    # Refresh the live editor before publishing the save result so that
+    # the pending modification does not immediately clear this feedback.
+    draftEditorModified
     # Save the validated snapshot from before the chooser, not later edits.
     if {[catch {::agent::writeNewDraftFile $path $content}]} {
         .draftEditor.range.feedback configure -text "Unable to save draft range to a new file"
