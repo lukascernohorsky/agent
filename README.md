@@ -107,6 +107,13 @@ a failed attempt, and resets on clear, model change or archive load.
 Removing stored history turns does not change the live reply observation.
 Local query output is on stderr only, not tokens or wrapped screen rows;
 raw stdout stays unchanged. Older SDKs report the measurement unavailable.
+The local `/output-total` query sums completed interactive replies, their
+raw bytes, logical lines per reply and LF breaks within this process.
+Empty successful replies count; incomplete, cancelled and failed replies
+do not. Successful replies count even if history could not retain them.
+History edits, loading an archive, model changes and `/clear` do not rewind
+this total; restarting resets it. Accounting overflow reports unavailable.
+The query uses stderr only and is neither tokens nor terminal screen rows.
 No implicit workspace reads, shell access, persistent history, automatic
 fallback or autonomous tools. The output is raw model data.
 

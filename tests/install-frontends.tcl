@@ -162,13 +162,19 @@ if {[file executable $agent]} {
     puts "PASS: installed native multiline draft controls remain local"
     set fd [file tempfile diagnostic]
     try {
-        set reply [exec -keepnewline -- $agent ollama http://127.0.0.1:1/no-chat initial --interactive << "/help output\n/output\n/output extra\n/quit\n" 2>@ $fd]
+        set reply [exec -keepnewline -- $agent ollama http://127.0.0.1:1/no-chat initial --interactive << "/help output\n/output\n/output extra\n/help output-total\n/output-total\n/output-total extra\n/quit\n" 2>@ $fd]
         flush $fd; seek $fd 0; set report [read $fd]
         if {$reply ne {} || [string first {/output: show measured visible reply} $report]<0 ||
             [string first {Visible output: unavailable} $report]<0 || [string first {Usage: /output} $report]<0} {
             error "Installed native visible output query differs"
         }
+        if {[string first {/output-total: show cumulative completed reply} $report]<0 ||
+            [string first {Usage: /output-total} $report]<0 ||
+            ([string first {Process visible output: 0 completed replies; 0 bytes; 0 logical lines; 0 LF breaks} $report]<0 &&
+             [string first {Process visible output: unavailable (requires newer libai text-output support)} $report]<0)} {
+            error "Installed native cumulative output query differs"
+        }
     } finally {close $fd; file delete -- $diagnostic}
-    puts "PASS: installed native visible output query remains local"
+    puts "PASS: installed native visible output and cumulative query remain local"
 }
 puts "PASS: installed frontend files, headless help, invalid argv and local terminal commands"

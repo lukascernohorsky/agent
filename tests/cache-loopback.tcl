@@ -26,11 +26,18 @@ foreach provider {ollama llama} {
     set ::env(AGENT_CONTEXT_TOKENS) 100
     set fd [file tempfile archive];close $fd;file delete -- $archive
     try {
-        lassign [invoke $provider cycle "/usage\none\n/usage\ntwo\n/usage\nthree\n/usage\nfour\n/usage\nfive\n/usage\n/history-save $archive\n/undo\n/usage\n/history-load $archive\n/usage\n/clear\n/usage\n/quit\n"] rc output report
+        lassign [invoke $provider cycle "/usage\n/output-total\none\n/usage\n/output-total\ntwo\n/usage\n/output-total\nthree\n/usage\n/output-total\nfour\n/usage\n/output-total\nfive\n/usage\n/output-total\n/history-save $archive\n/undo\n/usage\n/output-total\n/history-load $archive\n/usage\n/output-total\n/clear\n/usage\n/output-total\n/quit\n"] rc output report
         set fd [open $archive rb];try {set archived [read $fd]} finally {close $fd}
-        require {[string first {AGENT_CACHE_DETAILS} $archived]<0 && [string first {cached_input} $archived]<0 && [string first {Last cached input tokens} $archived]<0 && [string first {Process successful detailed completions} $archived]<0 && [string first {Measured cached input sum} $archived]<0 && [string first {Measured paired cached fraction} $archived]<0} {Archive stored cache settings or diagnostics}
+        require {[string first {AGENT_CACHE_DETAILS} $archived]<0 && [string first {cached_input} $archived]<0 && [string first {Last cached input tokens} $archived]<0 && [string first {Process successful detailed completions} $archived]<0 && [string first {Measured cached input sum} $archived]<0 && [string first {Measured paired cached fraction} $archived]<0 && [string first {Process visible output:} $archived]<0} {Archive stored cache settings or diagnostics}
     } finally {file delete -- $archive}
     require {$rc==1 && $output eq "ok\nok\nok\nok\n"} {Failure was not isolated from successful transcript}
+    if {[string first {Process visible output: unavailable} $report]>=0} {
+        require {[regexp -all {Process visible output: unavailable} $report]==9} {Legacy cumulative query count differs}
+    } else {
+        set observed [regexp -all -inline {Process visible output: [0-9]+ completed replies; [0-9]+ bytes; [0-9]+ logical lines; [0-9]+ LF breaks} $report]
+        set expected [lmap count {0 1 1 2 3 4 4 4 4} {format {Process visible output: %d completed replies; %d bytes; %d logical lines; 0 LF breaks} $count [expr {$count*2}] $count}]
+        require {$observed eq $expected} {Detailed cumulative output differs}
+    }
     set lines [regexp -all -inline {Last cached input tokens: [0-9]+ \(subset of input\)|Cached input tokens unavailable|Last uncached input tokens: [0-9]+|Uncached input tokens unavailable} $report]
     require {$lines eq [list {Cached input tokens unavailable} {Uncached input tokens unavailable} {Last cached input tokens: 40 (subset of input)} {Last uncached input tokens: 60} {Last cached input tokens: 40 (subset of input)} {Last uncached input tokens: 60} {Last cached input tokens: 0 (subset of input)} {Last uncached input tokens: 100} {Cached input tokens unavailable} {Uncached input tokens unavailable} {Last cached input tokens: 30 (subset of input)} {Uncached input tokens unavailable} {Cached input tokens unavailable} {Uncached input tokens unavailable} {Cached input tokens unavailable} {Uncached input tokens unavailable} {Cached input tokens unavailable} {Uncached input tokens unavailable}]} "Cache known/unknown/failure/history invalidation mismatch: $lines"
     if {$cumulative} {
@@ -70,6 +77,7 @@ foreach provider {ollama llama} {
     }
 }
 puts "PASS: opt-in cache known/zero/unknown/cache-only, failed chat retention, history invalidation, total budget and exact legacy request"
+puts "PASS: detailed providers cumulative visible output, failed reply, archive and clear lifecycle"
 
 if {$cumulative} {puts "PASS: process cumulative cache coverage, paired-only uncached sum, exact failed/empty/clear/archive lifecycle"}
 if {$fraction} {puts "PASS: exact paired cache fraction, zero denominator and missing observations"}

@@ -598,3 +598,12 @@ archivu. Nemění obsah historie ani výstup na stdout, nespouští dotaz
 na poskytovatele a neodhaduje tokeny nebo zalomené řádky obrazovky.
 Odstranění dříve uložených tahů historie měření poslední živé odpovědi nemění.
 Starší SDK ohlásí nedostupnost měření.
+
+Lokální příkaz `/output-total` sčítá dokončené interaktivní odpovědi v
+běžícím procesu, jejich bajty, logické řádky jednotlivých odpovědí a LF.
+Prázdná úspěšná odpověď se počítá, nedokončené, zrušené a neúspěšné nikoli.
+Úspěšné odpovědi se započtou, i pokud je nelze uložit do historie. Úprava
+historie, načtení archivu, změna modelu ani `/clear` součet nesnižují;
+nový proces ho vynuluje. Při překročení limitu se ohlásí nedostupnost.
+Výstup je pouze na stderr a nejde o tokeny ani řádky obrazovky. Starší SDK
+měření nepodporují.

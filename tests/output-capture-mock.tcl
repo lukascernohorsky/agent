@@ -48,11 +48,25 @@ try {
             [string first "Visible output: 0 bytes; 0 logical lines; 0 LF breaks; final LF: no" $diagnostics]>=0} "completed visible metrics incorrect"
         require {[regexp -all {Visible output: unavailable} $diagnostics]==4} "missing initial, failed, cancelled or cleared observation"
     }
-    lassign [invoke "exact\n/output\n/clear\n/output\n/quit\n" 1] rc bytes diagnostics
+    lassign [invoke "/help output-total\n/output-total\n/output-total extra\nmetrics\n/output-total\nlines\n/output-total\nempty\n/output-total\nfail\n/output-total\nmetrics\n/output-total\ncancel\n/output-total\n/clear\n/output-total\n/quit\n" 1] rc bytes diagnostics
+    require {$rc==1 && $bytes eq "A\r\n\xc3\xa9\nZ\na\n\xc3\xa9\n\n\nA\r\n\xc3\xa9\nZ\n"} "cumulative local query changed raw response or sent input"
+    require {[string first "/output-total: show cumulative completed reply" $diagnostics]>=0 && [string first "Usage: /output-total" $diagnostics]>=0} "cumulative local help or argument refusal missing"
+    if {[string first "requires newer libai text-output support" $diagnostics]>=0} {
+        require {[regexp -all {Process visible output: unavailable} $diagnostics]==8} "legacy cumulative query changed"
+    } else {
+        set reports [regexp -all -inline {Process visible output: [0-9]+ completed replies; [0-9]+ bytes; [0-9]+ logical lines; [0-9]+ LF breaks} $diagnostics]
+        set expected [lmap {n bytes lines breaks} {0 0 0 0 1 7 3 2 2 12 5 4 3 12 5 4 3 12 5 4 4 19 8 6 4 19 8 6 4 19 8 6} {
+            format {Process visible output: %d completed replies; %d bytes; %d logical lines; %d LF breaks} $n $bytes $lines $breaks
+        }]
+        require {$reports eq $expected} "cumulative successful response totals differ: $reports"
+    }
+    lassign [invoke "exact\n/output\n/output-total\n/clear\n/output\n/output-total\n/quit\n" 1] rc bytes diagnostics
     require {$rc==0 && [string length $bytes]==1048577 && [string index $bytes end] eq "\n"} "output query exact limit changed"
     if {[string first "requires newer libai text-output support" $diagnostics]<0} {
         require {[string first "Visible output: 1048576 bytes; 2 logical lines; 1 LF breaks; final LF: no" $diagnostics]>=0} "exact limit measurement or unsaved reply lost"
+        require {[regexp -all {Process visible output: 1 completed replies; 1048576 bytes; 2 logical lines; 1 LF breaks} $diagnostics]==2} "unsaved reply or cleared cumulative total lost"
     }
     puts "PASS native output report: local help, exact bytes/LF/lines, failures, reset and old SDK"
+    puts "PASS native cumulative output: exact completed replies, reset boundaries, local query and old SDK"
     puts "PASS native output capture: exact limit, bytes, empty, overflow, transport, successful history, completion"
 } finally {file delete -force $tmpPath $rawPath}
