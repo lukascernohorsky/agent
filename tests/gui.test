@@ -2621,10 +2621,16 @@ test agent-gui-118 {Dirty current draft survives Escape, window close and quit u
     set selection [.draftEditor.body tag ranges sel]
 } -body {
     set indicator [.draftEditor.files.dirty cget -text]
+    # The preceding native selection and geometry changes may themselves
+    # schedule focus work. Require the addressed widget to own focus
+    # immediately before synthesizing the same key a real user presses.
+    focus -force .draftEditor.body; update
+    set escapeFocus [focus]
     event generate .draftEditor.body <KeyPress-Escape>; update
+    set escapeStatus [expr {[winfo exists .draftEditor.status] ? [.draftEditor.status cget -text] : "Editor closed"}]
     set escaped [expr {[winfo exists .draftEditor.body] &&
         [.draftEditor.body get 1.0 end-1c] eq $text &&
-        [.draftEditor.status cget -text] eq "Unapplied edits; use Apply or Discard edits"}]
+        $escapeStatus eq "Unapplied edits; use Apply or Discard edits"}]
     uplevel #0 [wm protocol .draftEditor WM_DELETE_WINDOW]
     set closed [expr {[winfo exists .draftEditor.body] &&
         [.draftEditor.body get 1.0 end-1c] eq $text}]
@@ -2634,11 +2640,11 @@ test agent-gui-118 {Dirty current draft survives Escape, window close and quit u
         [.draftEditor.body index insert] eq $cursor &&
         [.draftEditor.body tag ranges sel] eq $selection}]
     .draftEditor.cancel invoke
-    list $indicator $escaped $closed $kept [expr {![winfo exists .draftEditor]}] \
+    list $indicator $escapeFocus $escapeStatus $escaped $closed $kept [expr {![winfo exists .draftEditor]}] \
         [expr {[promptSnapshot] eq $before && $parkedPrompt eq $savedParked}] \
         [expr {[list $completed $failedRequests $rejected] eq $counts && $channel eq {}}]
 } -cleanup {closeDraftEditor; .prompt delete 0 end; .status configure -text Ready} \
--result {{Unapplied edits} 1 1 1 1 1 1}
+-result {{Unapplied edits} .draftEditor.body {Unapplied edits; use Apply or Discard edits} 1 1 1 1 1 1}
 
 test agent-gui-119 {Undo to exact original permits implicit close; redo restores dirty state} -setup {
     closeDraftEditor; .prompt delete 0 end; .prompt insert 0 "abc"
@@ -2979,5 +2985,45 @@ test agent-gui-134 {Empty original is restorable, and restore never bypasses sta
         [expr {[.draftEditor.body get 1.0 end-1c] eq "" && [promptSnapshot] eq $external && $parkedPrompt eq {} && [list $completed $failedRequests $rejected] eq $counts && $channel eq {}}]
 } -cleanup {closeDraftEditor; .prompt delete 0 end; set parkedPrompt {}} \
 -result {1 1 0 {Current prompt changed; discard editor and reopen} 1}
+test agent-gui-135 {Editor body handles Escape before native class can consume it; dirty and clean delivery} -setup {
+    closeDraftEditor; .prompt delete 0 end; .prompt insert 0 "Původní"
+    set before [promptSnapshot]; set savedParked $parkedPrompt
+    set counts [list $completed $failedRequests $rejected]
+    set savedTextEscape [bind Text <Escape>]
+    set ::draftEscapeClassReached 0
+    # Model a native class handler that consumes Escape. Tk still
+    # generates and routes a real key event; only the class binding is
+    # instrumented. The app must handle it before that class.
+    bind Text <Escape> {set ::draftEscapeClassReached 1; break}
+    openDraftEditor; update
+    .draftEditor.body insert end "\nNové"; update
+    .draftEditor.body mark set insert 1.2
+    .draftEditor.body tag add sel 1.0 1.2
+    set text [.draftEditor.body get 1.0 end-1c]
+    set cursor [.draftEditor.body index insert]
+    set selection [.draftEditor.body tag ranges sel]
+} -body {
+    focus -force .draftEditor.body; update
+    set focused [focus]
+    event generate .draftEditor.body <KeyPress-Escape>; update
+    set dirty [expr {[winfo exists .draftEditor.body] &&
+        [.draftEditor.status cget -text] eq "Unapplied edits; use Apply or Discard edits" &&
+        [.draftEditor.body get 1.0 end-1c] eq $text &&
+        [.draftEditor.body index insert] eq $cursor &&
+        [.draftEditor.body tag ranges sel] eq $selection}]
+    .draftEditor.files.restore invoke; update
+    set unchanged [expr {![draftEditorDirty]}]
+    focus -force .draftEditor.body; update
+    set cleanFocus [focus]
+    event generate .draftEditor.body <KeyPress-Escape>; update
+    list $focused $dirty $unchanged $cleanFocus [expr {![winfo exists .draftEditor]}] $::draftEscapeClassReached \
+        [expr {[promptSnapshot] eq $before && $parkedPrompt eq $savedParked &&
+            [list $completed $failedRequests $rejected] eq $counts && $channel eq {}}]
+} -cleanup {
+    bind Text <Escape> $savedTextEscape
+    unset -nocomplain ::draftEscapeClassReached
+    closeDraftEditor; .prompt delete 0 end
+} -result {.draftEditor.body 1 1 .draftEditor.body 1 0 1}
+
 source [file join $root tests gui-test-finish.tcl]
 finishGuiTests

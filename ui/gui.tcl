@@ -1474,6 +1474,12 @@ proc openDraftEditor {{scope current}} {
         bind $widget <F3> {findDraftEditor; break}
         bind $widget <Shift-F3> {findDraftEditor previous; break}
     }
+    # The body has the editor's close shortcut, not the native Text
+    # class's Escape behavior. Widget bindings run before class bindings,
+    # where a platform/input method may consume Escape (e.g. selection).
+    # Keep the toplevel fallback for the other controls, so comboboxes
+    # can still dismiss their own popup before closing the editor.
+    bind .draftEditor.body <Escape> {requestDraftEditorClose; break}
     bind .draftEditor <Escape> {requestDraftEditorClose; break}
     bind .draftEditor <Destroy> {if {"%W" eq ".draftEditor"} {set ::draftEditorRevision {}; set ::draftEditorScope {}; set ::draftEditorOriginal {}}}
     updateDraftEditorBudget
