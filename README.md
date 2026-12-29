@@ -977,6 +977,17 @@ before opening the chooser and refuses existing files, invalid ranges or
 invalid/oversized text. No undo history, current prompt or parked draft is
 changed and no provider request is made.
 
+**Replace in rows (exact)** limits a literal, case-sensitive replacement to
+the inclusive First–Last range, using the existing Find and Replace fields.
+Unlike whole-draft Replace all, it never searches across an original row
+separator. It preserves the original leading BOM, LF/CRLF and final-row
+termination; neither query nor replacement may contain CR, LF or NUL.
+Empty replacement deletes a match, but an ambiguous new row boundary is
+refused. At most 1024 original matches are replaced in one native undo step;
+newly inserted text is never searched again. The existing byte limits
+continue to apply. Before is ignored; the actual current/parked prompt is
+unchanged until Apply, and nothing sends a request.
+
 Use the **Replace** field with the existing Find query to replace the
 currently highlighted match or all non-overlapping matches in the expanded
 draft. Both actions are literal and case-insensitive, and an empty
@@ -1102,6 +1113,14 @@ CRLF and unterminated EOF preserved) to an exclusively created new file.
 Arguments are literal Tcl list elements, so quote a path with spaces as
 one element. Neither command changes the draft, its undo/redo history or
 request count; invalid/oversized data and out-of-range rows are refused.
+`/draft-replace-in-lines FIRST LAST QUERY REPLACEMENT` applies literal
+case-sensitive matching within each selected original row, with the same
+separator and BOM preservation, ambiguity refusal, 1024-match and UTF-8
+byte limits as the expanded editor's exact range replacement. Query and
+replacement must not contain CR, LF or NUL; an empty replacement deletes
+matches. Arguments are literal Tcl list elements (e.g. `{}` for an empty
+replacement), never evaluated. One successful operation takes one undo
+step and does not send anything.
 `/draft-undo` restores the exact text before the last successful edit,
 and `/draft-redo` restores the replaced text. One local edit is retained;
 a new successful edit clears redo. No-op or refused edits and a failed

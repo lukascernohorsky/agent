@@ -210,6 +210,15 @@ existující soubor nepřepíše, neplatný rozsah či neplatný nebo nadlimitn�
 text odmítne. Historie úprav, aktuální ani odložený koncept se nezmění
 a žádný požadavek se neodesílá.
 
+**Replace in rows (exact)** omezuje doslovnou náhradu s rozlišením velikosti
+písmen na rozsah First–Last a používá stávající pole Find a Replace.
+Na rozdíl od Replace all nehledá přes původní oddělovače řádků. Zachovává
+úvodní BOM, LF/CRLF i ukončení posledního řádku; dotaz ani náhrada nesmí
+obsahovat CR, LF nebo NUL. Prázdná náhrada odstraní shodu, nejednoznačná
+hranice řádků se odmítne. Nejvýše 1024 původních shod se nahradí v jediném
+kroku undo; nově vložený text se znovu nehledá. Limity bajtů stále platí.
+Before se ignoruje, koncept se změní až po Apply a nic se neodesílá.
+
 Pole **Replace** používá stávající dotaz Find. Tlačítka Replace match a
 Replace all nahradí zvýrazněný nález nebo všechny nepřekrývající se
 nálezy v rozšířeném konceptu. Hledání je doslovné, bez rozlišení velikosti
@@ -362,6 +371,13 @@ výhradně nového souboru. Argumenty jsou doslovné prvky seznamu Tcl;
 cestu s mezerami uzavřete do jednoho prvku. Obě akce zachovávají koncept,
 historii undo/redo i počet požadavků; neplatná nebo příliš velká data
 ani řádky mimo rozsah se nezpracují.
+`/draft-replace-in-lines FIRST LAST QUERY REPLACEMENT` provádí doslovnou
+náhradu s rozlišením velikosti písmen uvnitř původních vybraných řádků.
+Zachovává oddělovače i BOM a nejednoznačné hranice odmítá, platí stejný
+limit 1024 shod a bajtů UTF-8 jako v rozšířeném editoru. Dotaz a náhrada
+nesmí obsahovat CR, LF ani NUL. Prázdná náhrada smaže shody. Argumenty
+jsou doslovné prvky seznamu Tcl (např. `{}` pro prázdnou náhradu), bez
+vyhodnocení. Úspěšná změna je jediný krok undo a nic se neodesílá.
 `/draft-undo` obnoví přesný text před poslední úspěšnou úpravou,
 `/draft-redo` změnu znovu provede. Uchovává se jedna lokální změna;
 nová úspěšná úprava zruší možnost opakování. Odmítnutá nebo prázdná

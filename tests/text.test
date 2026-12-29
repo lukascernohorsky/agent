@@ -1089,6 +1089,69 @@ test terminal-draft-extract-entry {Actual read-only commands take literal row ra
         [regexp -all {reply:} $out] \
         [expr {[string first {Session: 0 completed, 0 failed, 0 rejected; exit status so far: 0} $out] >= 0}]
 } -cleanup {file delete -- $inPath $rangePath $undoPath $redoPath $absentPath} -result {0 1 1 1 0 1 1 2 1 1 0 1}
+test agent-draft-range-replace-boundaries {Literal replacements confined to original selected logical rows} -body {
+    set cases 0
+    foreach bom {{} \ufeff} {
+        foreach a {"aA\n" "aA\r\n" "\n" "\r\n"} {
+            foreach b [list "ča\n" "$emoji-a\r\n" "\n"] {
+                foreach c [list "tail-a" "tail-a\n" "tail-a\r" "tail-a\r\n" "\n"] {
+                    set rows [list "$bom$a" $b $c]
+                    set draft [join $rows {}]
+                    for {set f 1} {$f <= 3} {incr f} {
+                        for {set l $f} {$l <= 3} {incr l} {
+                            set expected $rows; set count 0
+                            for {set i [expr {$f-1}]} {$i < $l} {incr i} {
+                                incr count [regexp -all a [lindex $rows $i]]
+                                lset expected $i [string map [list a x] [lindex $rows $i]]
+                            }
+                            set result [::agent::draftRangeReplace $draft $f $l a x]
+                            if {$result ne [list [expr {$count ? "ready" : "missing"}] $count [join $expected {}]]} {
+                                error "Mismatching range replacement $f-$l"
+                            }
+                            incr cases
+                        }
+                    }
+                }
+            }
+        }
+    }
+    set cases
+} -result 720
+test agent-draft-range-replace-refusal {Refuse invalid, ambiguous boundaries, missing/no-op, byte and match limits} -body {
+    set statuses {}
+    foreach {draft f l query replacement} [list "a\nb" 0 1 a x "a\nb" 2 3 a x \
+        "a\nb" 1 1 "a\n" x "a\nb" 1 1 a "x\r" "a\nb" 2 2 b {} \
+        "a\rb\n" 1 1 b {} "a" 1 1 a "\ufeffa" "a" 1 1 a a \
+        "a" 1 1 {} x "a" 1 1 a "\x00" [string repeat x 1025] 1 1 x z \
+        [string repeat x 1048576] 1 1 x zz "a" 1 1 a [string repeat x 4097] \
+        "a" 1 1 [string repeat x 4097] y] {
+        set result [::agent::draftRangeReplace $draft $f $l $query $replacement]
+        if {[lindex $result 2] ne $draft} {error "Refused replacement mutated draft"}
+        lappend statuses [lindex $result 0]
+    }
+    list $statuses [::agent::draftRangeReplace "\ufeffa\nA\nlast" 1 1 a {}] \
+        [::agent::draftRangeReplace "a\na\n" 1 2 a aa] \
+        [::agent::draftRangeReplace "a\n" 1 1 "\ufeff" x]
+} -result [list {line missing invalid invalid ambiguous ambiguous ambiguous unchanged empty invalid count over replacement query} \
+    [list ready 1 "\ufeff\nA\nlast"] [list ready 2 "aa\naa\n"] [list missing 0 "a\n"]]
+test terminal-draft-range-replace-entry {Actual command applies one exact local undo/redo step and literal arguments} -constraints utf8locale -setup {
+    close [file tempfile inPath]; file delete -- $inPath
+    close [file tempfile undoPath]; file delete -- $undoPath
+    close [file tempfile redoPath]; file delete -- $redoPath
+    # Tcl bracket-looking text is data, never evaluated by the frontend.
+    set original "\ufeffa\r\nA \[literal\]\na\r\nlast a"
+    ::agent::writeNewDraftFile $inPath $original
+} -body {
+    set commands [list "/draft-load $inPath" [format {/draft-replace-in-lines %s} [list 2 3 a {$x [literal]}]] \
+        {/draft-replace-in-lines 1 5 a b} {/draft-replace-in-lines 1 1 a} /draft-undo "/draft-save $undoPath" \
+        /draft-redo "/draft-save $redoPath" /status /quit]
+    lassign [terminal_run "[join $commands \n]\n"] status out
+    list $status [expr {[::agent::readDraftFile $undoPath] eq $original}] \
+        [expr {[::agent::readDraftFile $redoPath] eq "\ufeffa\r\nA \[liter\$x \[literal\]l\]\n\$x \[literal\]\r\nlast a"}] \
+        [regexp -all {Replaced 2 literal matches in selected rows} $out] \
+        [regexp -all {No draft changes} $out] [regexp -all {Usage: /draft-replace-in-lines} $out] \
+        [regexp -all {reply:} $out]
+} -cleanup {file delete -- $inPath $undoPath $redoPath} -result {0 1 1 1 1 1 0}
 ::tcltest::removeFile terminal-mock.tcl
 # Use tclsh deliberately: --help and malformed arguments need no Tk display.
 foreach {name launch} {gui wish terminal tclsh} {

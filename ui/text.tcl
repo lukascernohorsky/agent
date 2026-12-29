@@ -377,14 +377,16 @@ proc ::agent::terminalDraftRangeEdit {draft action first last {before {}}} {
 # Read an inclusive range of existing draft rows, including their exact
 # separators and the original leading BOM only when row 1 is selected.
 # Like editing, an LF-terminated draft has no trailing phantom row.
-proc ::agent::draftRangeExtract {draft first last} {
+# Read-only bounds shared by extraction and replacement. Offsets exclude
+# the implicit Tk newline but include each real source row terminator.
+proc ::agent::draftRangeBounds {draft first last} {
     foreach n [list $first $last] {
-        if {![regexp {^[1-9][0-9]{0,6}$} $n]} {return [list line 0 {}]}
+        if {![regexp {^[1-9][0-9]{0,6}$} $n]} {return [list line 0 0 0]}
     }
-    if {$first > $last} {return [list line 0 {}]}
-    if {$draft eq "" || $draft eq "\ufeff"} {return [list missing 0 {}]}
-    if {[::agent::utf8Bytes $draft] > [::agent::promptByteLimit]} {return [list over 0 {}]}
-    if {[catch {::agent::draftFileBytes $draft}]} {return [list invalid 0 {}]}
+    if {$first > $last} {return [list line 0 0 0]}
+    if {$draft eq "" || $draft eq "\ufeff"} {return [list missing 0 0 0]}
+    if {[::agent::utf8Bytes $draft] > [::agent::promptByteLimit]} {return [list over 0 0 0]}
+    if {[catch {::agent::draftFileBytes $draft}]} {return [list invalid 0 0 0]}
     set length [string length $draft]
     set start 0
     for {set row 1} {$start < $length && $row <= $last} {incr row} {
@@ -392,10 +394,75 @@ proc ::agent::draftRangeExtract {draft first last} {
         set nl [string first "\n" $draft $start]
         set start [expr {$nl < 0 ? $length : $nl+1}]
         if {$row == $last} {
-            return [list ready [expr {$last-$first+1}] [string range $draft $left [expr {$start-1}]]]
+            return [list ready [expr {$last-$first+1}] $left $start]
         }
     }
-    return [list missing 0 {}]
+    return [list missing 0 0 0]
+}
+# Exact original bytes, BOM only when the original first row is selected.
+proc ::agent::draftRangeExtract {draft first last} {
+    lassign [::agent::draftRangeBounds $draft $first $last] result count left right
+    if {$result ne "ready"} {return [list $result 0 {}]}
+    return [list ready $count [string range $draft $left [expr {$right-1}]]]
+}
+# Case-sensitive literal replacement within each original selected row.
+# Retain BOM, every original row separator, and all bytes outside the
+# range. Refuse ambiguous new CRLF/empty unterminated EOF boundaries.
+proc ::agent::draftRangeReplace {draft first last query replacement} {
+    foreach value [list $query $replacement] {
+        if {[regexp {[\r\n\x00]} $value]} {return [list invalid 0 $draft]}
+        if {[catch {::agent::draftFileBytes $value}]} {return [list invalid 0 $draft]}
+    }
+    if {$query eq ""} {return [list empty 0 $draft]}
+    if {[::agent::utf8Bytes $query] > 4096} {return [list query 0 $draft]}
+    if {[::agent::utf8Bytes $replacement] > 4096} {return [list replacement 0 $draft]}
+    lassign [::agent::draftRangeBounds $draft $first $last] result rows left right
+    if {$result ne "ready"} {return [list $result 0 $draft]}
+    set bytes [::agent::utf8Bytes $draft]
+    set delta [expr {[::agent::utf8Bytes $replacement]-[::agent::utf8Bytes $query]}]
+    set width [string length $query]
+    set count 0
+    set updated {}
+    set start $left
+    set length [string length $draft]
+    set bom [expr {[string index $draft 0] eq "\ufeff"}]
+    while {$start < $right} {
+        set nl [string first "\n" $draft $start]
+        set end [expr {$nl < 0 ? $length : $nl}]
+        set sep {}
+        if {$nl >= 0} {
+            set sep "\n"
+            if {$end > $start && [string index $draft [expr {$end-1}]] eq "\r"} {
+                incr end -1
+                set sep "\r\n"
+            }
+        }
+        if {$start == 0 && $bom} {append updated "\ufeff"; incr start}
+        set line [string range $draft $start [expr {$end-1}]]
+        set offset 0
+        set next {}
+        while {[set at [string first $query $line $offset]] >= 0} {
+            incr count
+            if {$count > [::agent::draftReplaceLimit]} {return [list count 0 $draft]}
+            incr bytes $delta
+            if {$bytes > [::agent::promptByteLimit]} {return [list over 0 $draft]}
+            append next [string range $line $offset [expr {$at-1}]] $replacement
+            set offset [expr {$at+$width}]
+        }
+        append next [string range $line $offset end]
+        if {($sep eq "" && $next eq "") ||
+            ($sep eq "\n" && [string index $next end] eq "\r")} {
+            return [list ambiguous 0 $draft]
+        }
+        append updated $next $sep
+        set start [expr {$nl < 0 ? $length : $nl+1}]
+    }
+    if {$count == 0} {return [list missing 0 $draft]}
+    set next "[string range $draft 0 [expr {$left-1}]]$updated[string range $draft $right end]"
+    if {$next eq $draft} {return [list unchanged 0 $draft]}
+    if {!$bom && [string index $next 0] eq "\ufeff"} {return [list ambiguous 0 $draft]}
+    if {[catch {::agent::draftFileBytes $next}]} {return [list invalid 0 $draft]}
+    return [list ready $count $next]
 }
 proc ::agent::terminalDraftSummary {text} {
     set lines [expr {$text eq "" ? 0 : 1 + [regexp -all {\n} $text]}]

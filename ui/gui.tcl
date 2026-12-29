@@ -995,19 +995,27 @@ proc replaceDraftEditor {scope} {
 # Commit as one native Tk replacement, without touching either real draft.
 proc editDraftEditorRange {operation} {
     set body .draftEditor.body
-    if {$operation ni {delete move copy} || ![winfo exists $body]} {return 0}
+    if {$operation ni {delete move copy replace} || ![winfo exists $body]} {return 0}
     draftEditorModified
     set draft [$body get 1.0 end-1c]
     set first [.draftEditor.range.first get]
     set last [.draftEditor.range.last get]
     set before {}
     if {$operation in {move copy}} {set before [.draftEditor.range.before get]}
-    lassign [::agent::terminalDraftRangeEdit $draft $operation $first $last $before] result count next
+    if {$operation eq "replace"} {
+        lassign [::agent::draftRangeReplace $draft $first $last $::draftEditorQuery $::draftEditorReplacement] result count next
+    } else {
+        lassign [::agent::terminalDraftRangeEdit $draft $operation $first $last $before] result count next
+    }
     if {$result ne "ready"} {
         set messages [dict create unchanged "No changes" line "Enter positive row numbers in order (no leading zeroes)" \
             missing "Draft row not found" over "Draft exceeds prompt byte limit" \
             empty-result "Range would empty draft; use explicit editing or discard" \
-            ambiguous "Cannot preserve exact row boundaries" invalid "Invalid draft text"]
+            ambiguous "Cannot preserve exact row boundaries" invalid "Invalid draft text or multiline query/replacement" \
+            empty "Enter a find query" query "Query too large" replacement "Replacement too large" \
+            count "More than 1024 matches; narrow the query"]
+        if {$operation eq "replace"} {dict set messages missing "No match or draft row not found"}
+        if {$operation ne "replace"} {dict set messages invalid "Invalid draft text"}
         .draftEditor.range.feedback configure -text [dict get $messages $result]
         return 0
     }
@@ -1033,8 +1041,8 @@ proc editDraftEditorRange {operation} {
     draftEditorModified
     resetDraftEditorFind
     updateDraftEditorLine
-    set verb [dict get {move Moved delete Deleted copy Copied} $operation]
-    .draftEditor.range.feedback configure -text "$verb $count rows"
+    set verb [dict get {move Moved delete Deleted copy Copied replace Replaced} $operation]
+    .draftEditor.range.feedback configure -text "$verb $count [expr {$operation eq "replace" ? "literal matches" : "rows"}]"
     focus $body
     return $count
 }
@@ -1339,6 +1347,7 @@ proc openDraftEditor {{scope current}} {
     ttk::button .draftEditor.range.copy -text {Copy rows} -command [list editDraftEditorRange copy]
     ttk::button .draftEditor.range.select -text {Select rows} -command [list extractDraftEditorRange select]
     ttk::button .draftEditor.range.save -text {Save rows...} -command [list extractDraftEditorRange save]
+    ttk::button .draftEditor.range.replace -text {Replace in rows (exact)} -command [list editDraftEditorRange replace]
     ttk::label .draftEditor.range.rows -text ""
     ttk::label .draftEditor.range.feedback -text "" -wraplength 360
     grid .draftEditor.range.lfirst .draftEditor.range.first .draftEditor.range.llast .draftEditor.range.last .draftEditor.range.lbefore .draftEditor.range.before .draftEditor.range.delete .draftEditor.range.move -sticky w
@@ -1347,6 +1356,7 @@ proc openDraftEditor {{scope current}} {
     grid .draftEditor.range.feedback -row 1 -column 5 -columnspan 3 -sticky ew
     grid .draftEditor.range.select -row 2 -column 0 -columnspan 2 -sticky w
     grid .draftEditor.range.save -row 2 -column 2 -columnspan 2 -sticky w
+    grid .draftEditor.range.replace -row 2 -column 4 -columnspan 4 -sticky w
     ttk::frame .draftEditor.files
     ttk::button .draftEditor.files.insert -text "Insert text file..." -command insertDraftFile
     ttk::button .draftEditor.files.save -text "Save draft copy..." -command saveDraftCopy

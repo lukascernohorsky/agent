@@ -102,6 +102,7 @@ while {1} {
         puts "Draft line editing: /draft-replace-line LINE TEXT, /draft-insert-line LINE TEXT, /draft-delete-line LINE, /draft-append-line TEXT (literal Tcl list elements)."
         puts "Draft range editing: /draft-delete-lines FIRST LAST, /draft-move-lines FIRST LAST BEFORE, /draft-copy-lines FIRST LAST BEFORE (original row numbers; one past the last row = EOF)."
         puts "Read-only range extraction: /draft-show-lines FIRST LAST, /draft-save-lines FIRST LAST PATH (new file only; literal Tcl list elements)."
+        puts "Replace within original rows: /draft-replace-in-lines FIRST LAST QUERY REPLACEMENT (case-sensitive, one line per match)."
         puts "Draft history: /draft-undo, /draft-redo (one local replacement, never sends)."
         puts "Each ordinary prompt starts an independent request; this frontend does not keep conversation history."
         puts "The local transcript retains only successful displayed exchanges for this session; it is never sent with a request."
@@ -257,12 +258,17 @@ while {1} {
     # staged draft may itself be "/help" or another command-looking text:
     # send it as ordinary request data, without interpreting it again.
     set sendStaged 0
-    if {[regexp {^/draft-(begin|end|abort|show|info|send|discard|load|save|find|replace-all|replace-line|insert-line|delete-line|append-line|delete-lines|move-lines|copy-lines|show-lines|save-lines|undo|redo)([ \t]|$)} $prompt -> action separator]} {
+    if {[regexp {^/draft-(begin|end|abort|show|info|send|discard|load|save|find|replace-all|replace-line|insert-line|delete-line|append-line|delete-lines|move-lines|copy-lines|replace-in-lines|show-lines|save-lines|undo|redo)([ \t]|$)} $prompt -> action separator]} {
         set arg [string range $prompt [string length "/draft-$action$separator"] end]
         if {$action in {load save}} {
             if {$arg eq ""} {puts "Usage: /draft-$action PATH"; continue}
         } elseif {$action eq "find"} {
             if {$arg eq ""} {puts "Usage: /draft-find LITERAL"; continue}
+        } elseif {$action eq "replace-in-lines"} {
+            if {[string length $arg] > 32768 || [catch {llength $arg} argCount] || $argCount != 4} {
+                puts "Usage: /draft-replace-in-lines FIRST LAST QUERY REPLACEMENT"
+                continue
+            }
         } elseif {$action in {show-lines save-lines}} {
             set expected [expr {$action eq "show-lines" ? 2 : 3}]
             if {[string length $arg] > 32768 || [catch {llength $arg} argCount] || $argCount != $expected} {
@@ -425,6 +431,24 @@ while {1} {
                         missing {puts "Draft line not found"}
                         empty-result {puts "Edit would empty draft; use /draft-discard"}
                         default {puts "Draft line edit refused ($result); draft retained"}
+                    }
+                }
+            }
+            replace-in-lines {
+                if {$draft eq ""} {
+                    puts "No staged draft"
+                } else {
+                    lassign $arg first last query replacement
+                    lassign [::agent::draftRangeReplace $draft $first $last $query $replacement] result count next
+                    switch -- $result {
+                        ready {
+                            set draftUndo $draft
+                            set draftRedo {}
+                            set draft $next
+                            puts "Replaced $count literal matches in selected rows; draft staged"
+                        }
+                        missing - unchanged {puts "No draft changes"}
+                        default {puts "Draft range replacement refused ($result); draft retained"}
                     }
                 }
             }

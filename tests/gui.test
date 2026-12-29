@@ -2833,5 +2833,50 @@ test agent-gui-127 {Save parked extracted snapshot before chooser; invalid and e
     file delete -- $rangePath; closeDraftEditor; .prompt delete 0 end; set parkedPrompt {}
 } -result {{0 {Draft row not found} 0} {Draft range saved (2 rows)} 0 {Unable to save draft range to a new file} 2 1 1}
 
+test agent-gui-128 {Exact native range replacement respects row boundaries and single undo/redo step} -setup {
+    closeDraftEditor; .prompt delete 0 end; .prompt insert 0 current
+    set before [promptSnapshot]; set parkedPrompt [list parked 2 {} {}]; set savedParked $parkedPrompt
+    set counts [list $completed $failedRequests $rejected]; openDraftEditor
+    .draftEditor.body delete 1.0 end
+    set original "\ufeffa\r\nA $emoji-a\na\r\nlast a"
+    .draftEditor.body insert 1.0 $original; .draftEditor.body edit reset; update
+} -body {
+    .draftEditor.range.first insert 0 2; .draftEditor.range.last insert 0 3
+    .draftEditor.find.query insert 0 a; .draftEditor.replace.value insert 0 {$x [literal]}
+    .draftEditor.range.replace invoke; update
+    set changed [.draftEditor.body get 1.0 end-1c]; set feedback [.draftEditor.range.feedback cget -text]
+    set cursor [.draftEditor.body index insert]
+    .draftEditor.body edit undo; update
+    set undid [expr {[.draftEditor.body get 1.0 end-1c] eq $original}]
+    .draftEditor.body edit redo; update
+    set redid [expr {[.draftEditor.body get 1.0 end-1c] eq $changed}]
+    .draftEditor.range.last delete 0 end; .draftEditor.range.last insert 0 5
+    .draftEditor.range.replace invoke; update
+    set invalid [expr {[.draftEditor.body get 1.0 end-1c] eq $changed && [.draftEditor.range.feedback cget -text] eq "No match or draft row not found"}]
+    list [expr {$changed eq "\ufeffa\r\nA $emoji-\$x \[literal\]\n\$x \[literal\]\r\nlast a"}] \
+        $feedback $cursor $undid $redid $invalid \
+        [expr {[promptSnapshot] eq $before && $parkedPrompt eq $savedParked && [list $completed $failedRequests $rejected] eq $counts && $channel eq {}}]
+} -cleanup {closeDraftEditor; .prompt delete 0 end; set parkedPrompt {}} \
+-result {1 {Replaced 2 literal matches} 2.0 1 1 1 1}
+
+test agent-gui-129 {Parked range replacement refuses ambiguous final row and changes only after Apply} -setup {
+    closeDraftEditor; .prompt delete 0 end; .prompt insert 0 current
+    set before [promptSnapshot]; set parkedPrompt [list "a\nb\nc" 2 {} {}]; set savedParked $parkedPrompt
+    set counts [list $completed $failedRequests $rejected]; openDraftEditor parked; .draftEditor.body edit reset; update
+} -body {
+    .draftEditor.range.first insert 0 3; .draftEditor.range.last insert 0 3
+    .draftEditor.find.query insert 0 c
+    .draftEditor.range.replace invoke; update
+    set invalid [list [.draftEditor.range.feedback cget -text] [catch {.draftEditor.body edit undo}] [.draftEditor.body get 1.0 end-1c]]
+    .draftEditor.range.first delete 0 end; .draftEditor.range.first insert 0 2
+    .draftEditor.range.last delete 0 end; .draftEditor.range.last insert 0 2
+    .draftEditor.find.query delete 0 end; .draftEditor.find.query insert 0 b
+    .draftEditor.range.replace invoke; update
+    set stayed [expr {$parkedPrompt eq $savedParked && [promptSnapshot] eq $before && [.draftEditor.body get 1.0 end-1c] eq "a\n\nc"}]
+    set applied [applyDraftEditor]
+    list $invalid $stayed $applied [expr {[lindex $parkedPrompt 0] eq "a\n\nc" && [promptSnapshot] eq $before && ![winfo exists .draftEditor] && $channel eq {} && [list $completed $failedRequests $rejected] eq $counts}]
+} -cleanup {closeDraftEditor; .prompt delete 0 end; set parkedPrompt {}} \
+-result [list [list {Cannot preserve exact row boundaries} 1 "a\nb\nc"] 1 1 1]
+
 source [file join $root tests gui-test-finish.tcl]
 finishGuiTests
