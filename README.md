@@ -1006,6 +1006,16 @@ before LF) are refused. Each changed arrangement is one undo step.
 An unchanged or refused operation leaves both text and history untouched.
 The actual prompt is not changed until Apply and nothing is sent.
 
+**Indent rows** and **Unindent rows** use the inclusive First–Last range
+and the adjacent Spaces choice (1–16, default 4). Indent adds exactly
+that many ASCII spaces; unindent removes exactly that prefix only from
+rows that have it. Tabs and shorter prefixes are unchanged. Blank rows,
+Unicode, original BOM, LF/CRLF and EOF boundaries are preserved; an
+ambiguous new boundary is refused. Up to 16,384 rows within the existing
+byte limit can be edited. A changed operation is one undo step; no-op or
+refusal preserves text and history. Before is ignored. The current or
+parked draft remains unchanged until Apply, and nothing sends a request.
+
 **Review changes** compares the expanded draft against the snapshot taken
 when the editor opened. It reports exact UTF-8 bytes, logical row counts
 and leading BOM presence before and after the edits. It treats LF/CRLF and
@@ -1174,6 +1184,10 @@ same exact row-content ordering, separator positions, validation and
 16,384-row limit as the expanded editor. Arguments are literal Tcl list
 elements and are never evaluated. One changed arrangement is one local
 undo step, while a refusal or no-op preserves history. Nothing sends.
+`/draft-indent-lines FIRST LAST WIDTH` and
+`/draft-unindent-lines FIRST LAST WIDTH` perform the same exact-space
+operations (WIDTH 1–16) locally. Successful changes take one undo step;
+no-op and invalid arguments preserve redo history. No request is sent.
 `/draft-changes` gives the same read-only comparison against the original
 staged text (from capture or file load), not just the preceding edit. Undo
 and redo affect the reported changes but do not reset this baseline. A

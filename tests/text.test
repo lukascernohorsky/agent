@@ -1381,6 +1381,22 @@ test terminal-draft-history-failed-send {Failed send retains both multi-level di
         [regexp -all {No draft replacement to undo} $out] [regexp -all {No draft replacement to redo} $out] \
         [regexp -all {> old\n} $out] [regexp -all {reply:last} $out]
 } -result {1 1 1 3 3 1 1 1 1}
+test terminal-draft-indent-entry {Actual commands with undo/redo, refusal/no-op preserving history and no request} -constraints utf8locale -setup {
+    close [file tempfile inPath]; file delete -- $inPath
+    close [file tempfile outPath]; file delete -- $outPath
+    set original "\ufeffč $emoji\r\n\nlast"
+    ::agent::writeNewDraftFile $inPath $original
+} -body {
+    set commands [list "/draft-load $inPath" {/draft-indent-lines 1 3 2} /draft-undo \
+        {/draft-indent-lines 1 3 0} {/draft-unindent-lines 1 3 2} /draft-redo \
+        {/draft-unindent-lines 1 3 2} /draft-undo {/draft-indent-lines 1 3} /draft-redo \
+        "/draft-save $outPath" /status /quit]
+    lassign [terminal_run "[join $commands \n]\n"] status out
+    list $status [regexp -all {Indented 3 draft rows} $out] [regexp -all {Unindented 3 draft rows} $out] \
+        [regexp -all {Draft row indentation refused} $out] [regexp -all {No draft changes} $out] \
+        [regexp -all {Usage: /draft-indent-lines} $out] [regexp -all {Draft replacement redone} $out] \
+        [regexp -all {reply:} $out] [expr {[::agent::readDraftFile $outPath] eq $original}]
+} -cleanup {file delete -- $inPath $outPath} -result {0 1 1 1 1 1 2 0 1}
 ::tcltest::removeFile terminal-mock.tcl
 # Use tclsh deliberately: --help and malformed arguments need no Tk display.
 foreach {name launch} {gui wish terminal tclsh} {
@@ -1586,6 +1602,49 @@ test terminal-draft-eol-entry {Actual command loop conversion and no-op preserve
         [regexp -all {Draft line endings converted to} $out] [regexp -all {No draft changes} $out] \
         [regexp -all {Draft replacement redone} $out] [regexp -all {reply:} $out]
 } -cleanup {file delete -- $inPath $outPath} -result {0 1 2 1 2 0}
+test draft-row-indent-roundtrip {Exact spaces with BOM, blank rows, Unicode and mixed separators} -body {
+    set original "\ufeffč $emoji\r\n\nlast"
+    lassign [::agent::draftRangeIndent $original 1 3 indent 2] state count next
+    list $state $count [expr {$next eq "\ufeff  č $emoji\r\n  \n  last"}] \
+        [expr {[::agent::draftRangeIndent $next 1 3 unindent 2] eq [list ready 3 $original]}]
+} -result {ready 3 1 1}
+test draft-row-unindent-exact {Short prefixes and tabs remain unchanged} -body {
+    set d "  first\r\n second\n\tthird\n  fourth"
+    list [::agent::draftRangeIndent $d 1 4 unindent 2] [::agent::draftRangeIndent $d 2 3 unindent 2]
+} -result [list [list ready 2 "first\r\n second\n\tthird\nfourth"] [list unchanged 0 "  first\r\n second\n\tthird\n  fourth"]]
+test draft-row-indent-validation {Invalid geometry, EOF, BOM, NUL, width and limits never change text} -body {
+    set out {}
+    foreach {d first last mode width} [list "  " 1 1 unindent 2 "  \ufeffx" 1 1 unindent 2 \
+        "a\n" 2 2 indent 2 "a" 0 1 indent 2 "a" 1 1 other 2 "a" 1 1 indent 0 \
+        "a" 1 1 indent 17 "a" 1 1 indent 01 "a\u0000" 1 1 indent 2 \
+        [string repeat x 1048576] 1 1 indent 2 [string repeat "\n" 16385] 1 16385 indent 1] {
+        lassign [::agent::draftRangeIndent $d $first $last $mode $width] state count next
+        if {$next ne $d || $count != 0} {error "failed indent changed input"}
+        lappend out $state
+    }
+    set out
+} -result {ambiguous ambiguous missing line mode width width width invalid over count}
+test draft-row-indent-matrix {Bounded exact indentation round trips selected interior rows} -body {
+    set checked 0
+    foreach width {1 2 4 8 16} {
+        foreach a [list "" "x" "č $emoji" "\tfoo" "   z"] {
+            foreach b [list "" "y" "č" "\tbar" " x"] {
+                foreach sep [list "\n" "\r\n"] {
+                    set d "\ufeffoutside\r\n$a$sep$b\nend"
+                    set prefix [string repeat " " $width]
+                    set expected "\ufeffoutside\r\n$prefix$a$sep$prefix$b\nend"
+                    if {[::agent::draftRangeIndent $d 2 3 indent $width] ne [list ready 2 $expected] ||
+                        [::agent::draftRangeIndent $expected 2 3 unindent $width] ne [list ready 2 $d]} {
+                        error "incorrect exact range indentation"
+                    }
+                    incr checked
+                }
+            }
+        }
+    }
+    set checked
+} -result 250
+
 set failed $::tcltest::numTests(Failed)
 ::tcltest::cleanupTests
 exit [expr {$failed != 0}]

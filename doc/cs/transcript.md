@@ -232,6 +232,15 @@ konec či samostatného CR před LF) se odmítnou. Úspěšná změna je jediný
 krok undo, shodná či odmítnutá úprava nemění text ani historii.
 Skutečný koncept se nezmění až do Apply a nic se neodesílá.
 
+**Indent rows** a **Unindent rows** pracují s rozsahem First–Last a
+volbou Spaces (1–16, výchozí 4). Odsazení přidá přesný počet mezer ASCII;
+opačná operace odebere pouze celý odpovídající prefix. Tabulátory a kratší
+prefixy zůstanou beze změny. Prázdné řádky, Unicode, původní BOM, LF/CRLF
+a konec souboru se zachovají; nejednoznačná nová hranice je odmítnuta.
+Platí limit 16 384 řádků a dosavadní limit bajtů. Změna je jeden krok
+undo; shoda nebo odmítnutí zachová text i historii. Before se ignoruje.
+Aktuální nebo odložený koncept se nezmění až do Apply a nic se neodesílá.
+
 **Review changes** porovnává rozšířený koncept se snímkem při otevření
 editoru. Ukáže přesné počty bajtů UTF-8 a logických řádků a přítomnost
 úvodního BOM před úpravou i po ní. Rozlišuje LF, CRLF a neukončený poslední
@@ -424,6 +433,10 @@ stejné řazení obsahů, zachovává pozice oddělovačů, kontroluje nejednozn
 hranice a limit 16 384 řádků jako rozšířený editor. Argumenty jsou doslovné
 prvky seznamu Tcl bez vyhodnocení. Úspěšná změna je jeden lokální krok
 undo, odmítnutí či shoda zachová historii. Nic se neodesílá.
+`/draft-indent-lines FIRST LAST WIDTH` a
+`/draft-unindent-lines FIRST LAST WIDTH` provádějí stejné lokální
+odsazení přesným počtem mezer (WIDTH 1–16). Úspěšná změna je jediný
+krok undo; odmítnutí či shoda zachová redo. Nic se neodesílá.
 `/draft-changes` poskytne stejný přehled pouze ke čtení vůči původnímu
 konceptu po jeho zachycení či načtení souboru, nikoli pouze vůči předchozí
 úpravě. Undo a redo se v přehledu projeví, ale výchozí snímek nezmění.
