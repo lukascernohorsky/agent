@@ -106,7 +106,7 @@ while {1} {
         puts "Draft range editing: /draft-delete-lines FIRST LAST, /draft-move-lines FIRST LAST BEFORE, /draft-copy-lines FIRST LAST BEFORE (original row numbers; one past the last row = EOF)."
         puts "Read-only range extraction: /draft-show-lines FIRST LAST, /draft-save-lines FIRST LAST PATH (new file only; literal Tcl list elements)."
         puts "Replace within original rows: /draft-replace-in-lines FIRST LAST QUERY REPLACEMENT (case-sensitive, one line per match)."
-        puts "Draft history: /draft-undo, /draft-redo (one local replacement, never sends)."
+        puts "Draft history: /draft-undo, /draft-redo (up to 32 changes / 4 MiB per direction, never sends)."
         puts "Draft review: /draft-changes (compare against initial stage, no requests)."
         puts "Restore staged original: /draft-restore (one local undo step, never sends)."
         puts "Row ordering: /draft-order-lines FIRST LAST ascending|descending|reverse (literal, case-sensitive)."
@@ -354,7 +354,7 @@ while {1} {
                     lassign [::agent::draftRestorePlan $draftOriginal $draft] state next
                     switch -- $state {
                         ready {
-                            set draftUndo $draft
+                            set draftUndo [::agent::draftHistoryPush $draftUndo $draft]
                             set draftRedo {}
                             set draft $next
                             puts "Original draft restored; draft staged"
@@ -419,7 +419,7 @@ while {1} {
                     lassign [::agent::terminalDraftReplaceAll $draft $query $replacement] result count next
                     switch -- $result {
                         ready {
-                            set draftUndo $draft
+                            set draftUndo [::agent::draftHistoryPush $draftUndo $draft]
                             set draftRedo {}
                             set draft $next
                             puts "Replaced $count literal matches; draft staged"
@@ -438,7 +438,7 @@ while {1} {
                     lassign [::agent::terminalDraftReplaceLine $draft $number $replacement] result count next
                     switch -- $result {
                         ready {
-                            set draftUndo $draft
+                            set draftUndo [::agent::draftHistoryPush $draftUndo $draft]
                             set draftRedo {}
                             set draft $next
                             puts "Replaced line $number; draft staged"
@@ -464,7 +464,7 @@ while {1} {
                     lassign [::agent::terminalDraftEditLine $draft $operation $number $replacement] result count next
                     switch -- $result {
                         ready {
-                            set draftUndo $draft
+                            set draftUndo [::agent::draftHistoryPush $draftUndo $draft]
                             set draftRedo {}
                             set draft $next
                             puts "Draft line edit staged"
@@ -483,7 +483,7 @@ while {1} {
                     lassign [::agent::draftRangeOrder $draft $first $last $mode] result count next
                     switch -- $result {
                         ready {
-                            set draftUndo $draft
+                            set draftUndo [::agent::draftHistoryPush $draftUndo $draft]
                             set draftRedo {}
                             set draft $next
                             puts "Ordered $count draft rows; draft staged"
@@ -501,7 +501,7 @@ while {1} {
                     lassign [::agent::draftRangeReplace $draft $first $last $query $replacement] result count next
                     switch -- $result {
                         ready {
-                            set draftUndo $draft
+                            set draftUndo [::agent::draftHistoryPush $draftUndo $draft]
                             set draftRedo {}
                             set draft $next
                             puts "Replaced $count literal matches in selected rows; draft staged"
@@ -538,7 +538,7 @@ while {1} {
                     lassign [::agent::terminalDraftRangeEdit $draft $operation $first $last $before] result count next
                     switch -- $result {
                         ready {
-                            set draftUndo $draft
+                            set draftUndo [::agent::draftHistoryPush $draftUndo $draft]
                             set draftRedo {}
                             set draft $next
                             puts "Draft range edit staged ($count lines)"
@@ -551,23 +551,19 @@ while {1} {
                 }
             }
             undo {
-                if {$draftUndo eq ""} {
-                    puts "No draft replacement to undo"
-                } else {
-                    set draftRedo $draft
-                    set draft $draftUndo
-                    set draftUndo {}
+                lassign [::agent::draftHistoryStep $draftUndo $draftRedo $draft] state draftUndo draftRedo draft
+                if {$state eq "ready"} {
                     puts "Draft replacement undone"
+                } else {
+                    puts "No draft replacement to undo"
                 }
             }
             redo {
-                if {$draftRedo eq ""} {
-                    puts "No draft replacement to redo"
-                } else {
-                    set draftUndo $draft
-                    set draft $draftRedo
-                    set draftRedo {}
+                lassign [::agent::draftHistoryStep $draftRedo $draftUndo $draft] state draftRedo draftUndo draft
+                if {$state eq "ready"} {
                     puts "Draft replacement redone"
+                } else {
+                    puts "No draft replacement to redo"
                 }
             }
             send {

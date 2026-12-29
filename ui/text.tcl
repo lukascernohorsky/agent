@@ -5,6 +5,30 @@ proc ::agent::utf8Bytes {text} {
     string length [encoding convertto utf-8 $text]
 }
 proc ::agent::promptByteLimit {} {return 1048576}
+# Terminal history stores immutable exact snapshots, newest last. Count and
+# UTF-8 byte budgets bound each direction independently without truncating
+# text or keeping an unreachable gap in the sequence. The original stage
+# remains a separate snapshot for /draft-restore.
+proc ::agent::draftHistoryLimit {} {return 32}
+proc ::agent::draftHistoryByteLimit {} {return 4194304}
+proc ::agent::draftHistoryPush {history text} {
+    lappend history [list [::agent::utf8Bytes $text] $text]
+    set bytes 0
+    set kept 0
+    for {set i [expr {[llength $history] - 1}]} {$i >= 0} {incr i -1} {
+        incr bytes [lindex [lindex $history $i] 0]
+        if {$bytes > [::agent::draftHistoryByteLimit] ||
+            $kept == [::agent::draftHistoryLimit]} {break}
+        incr kept
+    }
+    if {!$kept} {return {}}
+    return [lrange $history end-[expr {$kept - 1}] end]
+}
+proc ::agent::draftHistoryStep {source destination current} {
+    if {![llength $source]} {return [list unchanged $source $destination $current]}
+    return [list ready [lrange $source 0 end-1] \
+        [::agent::draftHistoryPush $destination $current] [lindex [lindex $source end] 1]]
+}
 # An expanded editor is a local snapshot, never a request. Explicit
 # Apply is permitted only against the exact captured prompt revision.
 # Bound local search to the same draft budget used by Apply and require

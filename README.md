@@ -1173,10 +1173,15 @@ creates one local undo step if the text changed; a no-op preserves history.
 A failed send retains this baseline, while discard or a successful
 explicit send clears it. This command never sends anything.
 `/draft-undo` restores the exact text before the last successful edit,
-and `/draft-redo` restores the replaced text. One local edit is retained;
-a new successful edit clears redo. No-op or refused edits and a failed
-send retain history. Discard, a new staged draft, or successful send clears
-history. Unknown `/draft-*` commands are refused locally, never sent.
+and `/draft-redo` restores the replaced text. Repeat either command to
+traverse the available edits. Each direction retains up to 32 exact
+snapshots and 4 MiB of UTF-8 text, dropping the oldest whole snapshots
+when necessary; the independently retained original remains available
+through `/draft-restore`. A new successful edit clears redo. No-op or
+refused edits and a failed send retain history. Discard, a new staged
+draft, or successful send clears history. History is session-local and
+never sends a request. Unknown `/draft-*` commands are refused locally,
+never sent.
 
 The failed-prompt recovery candidate is locally qualified against the
 relocated libai #99 SDK (commit

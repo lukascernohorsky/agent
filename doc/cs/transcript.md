@@ -428,11 +428,15 @@ lokálním krokem undo, shodná obnova zachovává historii. Neúspěšné odesl
 snímek zachová; zahození konceptu nebo úspěšné výslovné odeslání jej smaže.
 Příkaz nikdy nic neodesílá.
 `/draft-undo` obnoví přesný text před poslední úspěšnou úpravou,
-`/draft-redo` změnu znovu provede. Uchovává se jedna lokální změna;
-nová úspěšná úprava zruší možnost opakování. Odmítnutá nebo prázdná
-změna a neúspěšné odeslání historii zachovají. Zahození konceptu, nový
-koncept nebo úspěšné odeslání historii smaže. Neznámé příkazy
-`/draft-*` se odmítnou lokálně a nic neodesílají.
+`/draft-redo` změnu znovu provede. Opakováním příkazů lze procházet
+dostupné změny. V každém směru se uchovává nejvýše 32 přesných snímků
+a 4 MiB textu UTF-8; při překročení hranice se zahazují celé nejstarší
+snímky. Nezávisle uchovaný původní text je stále dostupný příkazem
+`/draft-restore`. Nová úspěšná úprava zruší možnost opakování.
+Odmítnutá či shodná změna a neúspěšné odeslání historii zachovají.
+Zahození konceptu, nový koncept nebo úspěšné odeslání historii smaže.
+Historie existuje pouze v aktuálním sezení a nic neodesílá. Neznámé
+příkazy `/draft-*` se odmítnou lokálně a nic neodesílají.
 
 ### Výslovné ověření běhového okna Ollama (nativní CLI)
 
