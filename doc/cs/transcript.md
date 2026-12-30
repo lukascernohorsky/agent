@@ -826,3 +826,18 @@ dokončení ani přetečení neposune jen jednu část. Neznámé údaje
 zůstávají neznámé; žádné nové požadavky na poskytovatele ani archivní
 údaje se nepřidávají. Starší SDK a sestavení bez tokenů zachovávají
 původní postup.
+
+### Příprava výřezu přepisu ke kontrole
+
+V terminálu příkaz `/transcript-stage-lines PRVNÍ POSLEDNÍ` uloží vybrané
+zachované řádky včetně původních konců řádků do místního konceptu.
+Existující koncept nikdy nenahradí. Příkazem `/draft-show` obsah
+zkontrolujte, příkazem `/draft-discard` jej zahoďte. Odeslání proběhne
+pouze samostatným příkazem `/draft-send`.
+
+V GUI označte text přepisu a v nabídce Transcript actions vyberte
+**Stage selection as prompt...**. Pole pro dotaz musí být prázdné,
+bez aktivního požadavku a s uzavřeným rozšířeným editorem. Výřez se
+zachová přesně, jinak je vložení odmítnuto. Obsah zkontrolujte či upravte
+a teprve samostatným tlačítkem Send odešlete. Žádný z těchto příkazů
+neprovádí pokyny z přepisu ani automaticky neodesílá celý přepis.

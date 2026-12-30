@@ -1194,6 +1194,17 @@ proc ::agent::transcriptRangeText {text first last} {
     if {$last < $total || [string index $text end] eq "\n"} {append selected "\n"}
     return $selected
 }
+# An excerpt becomes a draft only after explicit user selection. Preserve
+# the exact retained data, never evaluate it, and never replace a draft.
+proc ::agent::transcriptDraftPlan {selected current} {
+    if {$current ne ""} {return [list occupied {}]}
+    if {$selected eq ""} {return [list empty {}]}
+    if {[string first "\u0000" $selected] >= 0} {return [list invalid {}]}
+    if {[::agent::utf8Bytes $selected] > [::agent::promptByteLimit]} {
+        return [list over {}]
+    }
+    return [list ready $selected]
+}
 proc ::agent::transcriptSnapshotRange {first last snapshot current captured visible} {
     set original [::agent::transcriptRangeText $captured $first $last]
     set first [::agent::transcriptSnapshotLine $first $snapshot $current]

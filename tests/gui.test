@@ -3247,5 +3247,32 @@ test agent-gui-144 {Changed final row or cleared snapshot refuses without touchi
     catch {destroy .gotoTranscript}
     clearTranscript
 } -result [list 0 "a\n" 1 0 1 1 "fresh\n"]
+test agent-gui-stage-transcript {Menu stages only selected data into empty composer, not a request} -setup {
+    clearTranscript
+    .prompt delete 0 end
+    logText "Příliš\nsecond\n"
+    .log tag add sel 1.0 1.end
+    set oldCompleted $completed
+    set oldParked $parkedPrompt
+} -body {
+    set index [.transcriptActions.menu index "Stage selection as prompt..."]
+    .transcriptActions.menu invoke $index
+    set staged [.prompt get]
+    set message [.transcriptFeedback cget -text]
+    .log tag remove sel 1.0 end
+    .log tag add sel 2.0 2.end
+    set blocked [stageTranscriptSelection]
+    list $staged $message $blocked [.prompt get] $channel \
+        [expr {$completed == $oldCompleted}] [expr {$parkedPrompt eq $oldParked}]
+} -cleanup {
+    .prompt delete 0 end
+    clearTranscript
+} -result [list "Příliš" "Selection staged locally; review before Send" 0 "Příliš" {} 1 1]
+test agent-gui-stage-transcript-empty {Empty selection is a no-op} -setup {
+    clearTranscript
+    .prompt delete 0 end
+} -body {
+    list [stageTranscriptSelection] [.prompt get] $channel [.transcriptFeedback cget -text]
+} -result {0 {} {} {No transcript selection}}
 source [file join $root tests gui-test-finish.tcl]
 finishGuiTests

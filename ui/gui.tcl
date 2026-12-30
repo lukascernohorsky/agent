@@ -225,6 +225,7 @@ menu .transcriptActions.menu.bookmarks -tearoff 0 -postcommand rebuildTranscript
 .transcriptActions.menu add command -label "Select retained lines..." -command [list openTranscriptLineChooser range]
 .transcriptActions.menu add command -label "Reading position" -command showTranscriptReadingPosition
 .transcriptActions.menu add command -label "Conversation outline..." -command openTranscriptOutline
+.transcriptActions.menu add command -label "Stage selection as prompt..." -command stageTranscriptSelection
 grid .transcriptFeedback -row 10 -column 0 -sticky ew
 grid .transcriptActions -row 10 -column 1 -sticky e
 grid rowconfigure . 0 -weight 1
@@ -544,6 +545,31 @@ proc copyTranscript {scope} {
         return
     }
     .transcriptFeedback configure -text $success
+}
+# Explicitly stage only the selected retained text. The user must review
+# and separately press Send; an existing prompt/editor is never replaced.
+proc stageTranscriptSelection {} {
+    if {$::channel ne "" || [winfo exists .draftEditor]} {
+        .transcriptFeedback configure -text "Finish the active request or close the draft editor first"
+        return 0
+    }
+    set before [promptSnapshot]
+    lassign [::agent::transcriptDraftPlan [selectedTranscriptText] [lindex $before 0]] state text
+    switch -- $state {
+        occupied {.transcriptFeedback configure -text "Current prompt occupied; park or clear it first"; return 0}
+        empty {.transcriptFeedback configure -text "No transcript selection"; return 0}
+        ready {}
+        default {.transcriptFeedback configure -text "Invalid or oversized transcript selection"; return 0}
+    }
+    # The native entry may not preserve some multiline representations.
+    # Roll back rather than silently changing the selected excerpt.
+    if {[catch {showPromptSnapshot [list $text end {} {}]}] || [.prompt get] ne $text} {
+        showPromptSnapshot $before
+        .transcriptFeedback configure -text "Composer cannot preserve this selection"
+        return 0
+    }
+    .transcriptFeedback configure -text "Selection staged locally; review before Send"
+    return 1
 }
 proc showTranscriptSelectionInfo {} {
     .transcriptFeedback configure -text [::agent::transcriptSelectionSummary [selectedTranscriptText]]

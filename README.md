@@ -1352,3 +1352,18 @@ only one report. Unknown provider measurements remain unknown. No new
 provider request, command, archive data or dependency is required; the
 previous accounting paths remain available for older SDKs and token-off
 builds.
+
+### Stage a retained transcript excerpt for review
+
+In the terminal, `/transcript-stage-lines FIRST LAST` stages the exact
+selected retained rows (including their original line endings) as a local
+draft. An existing staged draft is never replaced. Use `/draft-show` to
+review or `/draft-discard` to remove it. Only a separate `/draft-send`
+transmits the reviewed draft.
+
+In the GUI, select transcript text and choose **Stage selection as prompt...**
+from Transcript actions. The composer must be empty, no request may be
+active, and the expanded draft editor must be closed. The selected text
+is preserved exactly or staging is refused. Review or edit it locally;
+Send is separate. Neither command executes transcript text, reads other
+files, or sends the whole transcript automatically.

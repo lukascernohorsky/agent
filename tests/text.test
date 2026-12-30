@@ -666,6 +666,29 @@ test terminal-transcript-range-local {Terminal exact row view/export stays local
         [string match {*Usage: /transcript-save-lines FIRST LAST PATH*} $out] \
         [string match {*Session: 2 completed, 0 failed, 0 rejected*} $out]
 } -cleanup {file delete -- $saved} -result {0 1 1 1 1 1 1 1}
+test transcript-stage-plan {Reject occupied, empty, NUL or over-budget excerpt without changing any input} -body {
+    set selected "Česky\n/quit\n"
+    list [::agent::transcriptDraftPlan $selected ""] \
+        [::agent::transcriptDraftPlan $selected old] \
+        [::agent::transcriptDraftPlan "" ""] \
+        [::agent::transcriptDraftPlan "a\u0000b" ""] \
+        [lindex [::agent::transcriptDraftPlan [string repeat x 1048577] ""] 0] \
+        [lindex [::agent::transcriptDraftPlan [string repeat x 1048576] ""] 0]
+} -result [list [list ready "Česky\n/quit\n"] {occupied {}} {empty {}} {invalid {}} over ready]
+test terminal-transcript-stage-local {Actual terminal stages selected rows exactly, refuses overwrite and never sends implicitly} -constraints utf8locale -setup {
+    set saved [file join [::tcltest::temporaryDirectory] "staged transcript [pid].txt"]
+    file delete -- $saved
+} -body {
+    set text "Příliš $emoji"
+    lassign [terminal_run "$text\n/transcript-stage-lines 2 1\n/transcript-stage-lines 0002 2\n/transcript-stage-lines 1 1\n/draft-save $saved\n/draft-show\n/status\n/quit\n"] rc out
+    set channel [open $saved rb]
+    try {set bytes [read $channel]} finally {close $channel}
+    list $rc [expr {$bytes eq [encoding convertto utf-8 "Agent: reply:$text\n"]}] \
+        [string match {*First retained line must not follow last retained line*} $out] \
+        [string match {*Transcript excerpt staged*} $out] \
+        [string match {*Draft already staged*} $out] \
+        [string match {*Session: 1 completed, 0 failed, 0 rejected*} $out]
+} -cleanup {file delete -- $saved} -result {0 1 1 1 1 1}
 test terminal-transcript-sanitized {Replay stores only sanitized successful responses, never failed input} -body {
     set text "safe\u001b[format %s {31m}]"
     lassign [terminal_run "$text\nfail\n/transcript\n/status\n/quit\n"] status out

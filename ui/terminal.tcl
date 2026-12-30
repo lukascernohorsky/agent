@@ -99,6 +99,7 @@ while {1} {
         puts "Local commands: /help, /status, /quit, /transcript, /transcript-info, /transcript-clear, /transcript-find LITERAL, /transcript-find-context LITERAL, /transcript-save PATH"
         puts "Read a numbered transcript page (up to 40 lines): /transcript-page ?LINE?, /transcript-prev, /transcript-next, /transcript-tail"
         puts "View or export exact retained rows: /transcript-show-lines FIRST LAST, /transcript-save-lines FIRST LAST PATH"
+        puts "Stage exact retained rows for review (never sends): /transcript-stage-lines FIRST LAST"
         puts "Transcript bookmarks: /transcript-bookmark ?LINE?, /transcript-bookmarks, /transcript-bookmark-go ID, /transcript-unbookmark ID, /transcript-bookmarks-clear"
         puts "Local multiline draft: /draft-begin, /draft-end, /draft-abort, /draft-show, /draft-info, /draft-send, /draft-discard"
         puts "Draft files: /draft-load PATH, /draft-save PATH (new file only). Draft commands never send except /draft-send."
@@ -120,7 +121,7 @@ while {1} {
         puts "Trim trailing spaces and tabs: /draft-trim-lines FIRST LAST."
         puts "Row indentation: /draft-indent-lines FIRST LAST WIDTH, /draft-unindent-lines FIRST LAST WIDTH (1..16 exact spaces)."
         puts "Each ordinary prompt starts an independent request; this frontend does not keep conversation history."
-        puts "The local transcript retains only successful displayed exchanges for this session; it is never sent with a request."
+        puts "The local transcript retains only successful displayed exchanges for this session; it is never automatically sent with a request."
         continue
     }
     if {$prompt eq "/status"} {
@@ -253,6 +254,28 @@ while {1} {
                 puts "$number: $line"
             }
             if {$more} {puts "Only first 100 matching lines shown"}
+        }
+        continue
+    }
+    if {[regexp {^/transcript-stage-lines([ \t]|$)} $prompt]} {
+        set args [string trimleft [string range $prompt [string length "/transcript-stage-lines"] end] " \t"]
+        if {![regexp {^([0-9]+)[ \t]+([0-9]+)$} $args -> first last]} {
+            puts "Usage: /transcript-stage-lines FIRST LAST"
+        } elseif {[catch {::agent::transcriptRangeText $transcript $first $last} selected]} {
+            puts $selected
+        } else {
+            lassign [::agent::transcriptDraftPlan $selected $draft] state staged
+            switch -- $state {
+                ready {
+                    set draft $staged
+                    set draftOriginal $draft
+                    set draftUndo {}
+                    set draftRedo {}
+                    puts "Transcript excerpt staged; /draft-show to review, /draft-send explicitly sends"
+                }
+                occupied {puts "Draft already staged; send or discard it first"}
+                default {puts "Cannot stage empty, invalid or oversized transcript excerpt"}
+            }
         }
         continue
     }
