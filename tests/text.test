@@ -6,6 +6,57 @@ namespace import ::tcltest::test
 set root [file dirname [file dirname [file normalize [info script]]]]
 source [file join $root ui text.tcl]
 set emoji [encoding convertfrom utf-8 [binary format H* f09f9880]]
+test draft-reshape-matrix {Join/split round trip with literal delimiters, Unicode, BOM and empty rows} -body {
+    set cases 0
+    foreach delimiter [list {,} {[x]} {a*b?} {\\} "č$emoji" "\t" {;} {#}] {
+        foreach eol [list "\n" "\r\n"] mode {split-lf split-crlf} {
+            foreach end [list {} "\n" "\r\n"] {
+                foreach bom [list {} "\ufeff"] {
+                    set original "${bom}one$eol${eol}last$end"
+                    set joined "${bom}one$delimiter${delimiter}last$end"
+                    lassign [::agent::draftRangeReshape $original 1 3 join $delimiter] r1 c1 changed
+                    lassign [::agent::draftRangeReshape $changed 1 1 $mode $delimiter] r2 c2 restored
+                    if {$changed ne $joined || $restored ne $original ||
+                        [list $r1 $c1 $r2 $c2] ne {ready 2 ready 2}} {error "reshape mismatch"}
+                    incr cases
+                }
+            }
+        }
+    }
+    set cases
+} -result 96
+test draft-reshape-literal-boundaries {Mixed original terminators, non-overlap, blank rows, unchanged and refusals} -body {
+    list [::agent::draftRangeReshape "before\nfirst\r\n\nlast\r\nafter" 2 4 join { | }] \
+        [::agent::draftRangeReshape "before\nfirst|\r\nlast|x\nafter" 2 3 split-lf {|}] \
+        [::agent::draftRangeReshape "aaab" 1 1 split-crlf aa] \
+        [::agent::draftRangeReshape "a\nb" 1 2 join {}] \
+        [::agent::draftRangeReshape "left\nright" 1 1 join {}] \
+        [::agent::draftRangeReshape "left\nright" 1 2 split-lf z] \
+        [::agent::draftRangeReshape "x|" 1 1 split-lf {|}] \
+        [::agent::draftRangeReshape "a\r|b" 1 1 split-lf {|}] \
+        [::agent::draftRangeReshape "a\r\r\n\n" 1 2 join {}] \
+        [::agent::draftRangeReshape "\n\ufeffx" 1 2 join {}] \
+        [::agent::draftRangeReshape x 1 1 split-lf {}] \
+        [::agent::draftRangeReshape x 1 1 join "\n"] \
+        [::agent::draftRangeReshape x 1 1 bogus x] \
+        [::agent::draftRangeReshape x 1 1 join [string repeat x 4097]]
+} -result [list [list ready 2 "before\nfirst |  | last\r\nafter"] \
+    [list ready 2 "before\nfirst\n\r\nlast\nx\nafter"] [list ready 1 "\r\nab"] \
+    [list ready 1 ab] [list unchanged 0 "left\nright"] [list unchanged 0 "left\nright"] \
+    [list ambiguous 0 "x|"] [list ambiguous 0 "a\r|b"] [list ambiguous 0 "a\r\r\n\n"] \
+    [list ambiguous 0 "\n\ufeffx"] {empty 0 x} {invalid 0 x} {mode 0 x} {delimiter 0 x}]
+test draft-reshape-bounds {Exact one-MiB expansion and selected/result row limits} -body {
+    set d "[string repeat x 1048573]\na\nb"
+    # Start below the limit for the actual expansion test.
+    set normalized "[string repeat x 1048571]\na\nb"
+    lassign [::agent::draftRangeReshape $normalized 2 3 join {--}] result count exact
+    set tooMany "[string repeat x| 16384]x"
+    set many [string repeat "\n" 16385]
+    list [expr {[::agent::draftRangeReshape $d 2 3 join {--}] eq [list over 0 $d]}] \
+        $result $count [::agent::utf8Bytes $exact] \
+        [expr {[::agent::draftRangeReshape $tooMany 1 1 split-lf {|}] eq [list count 0 $tooMany]}] \
+        [expr {[::agent::draftRangeReshape $many 1 16385 join {}] eq [list count 0 $many]}]
+} -result {1 ready 1 1048576 1 1}
 test draft-affix-matrix {Literal prefix/suffix add-remove, mixed separators and Unicode content} -body {
     set cases 0
     foreach affix [list {> } {[x]} {a*b?} {\\} "č$emoji" "\t" {;} {#}] {
@@ -1533,6 +1584,21 @@ test terminal-draft-affix-entry {Real command with literal Tcl list argument, un
         [regexp -all {Draft replacement redone} $out] [regexp -all {reply:} $out] \
         [expr {[::agent::readDraftFile $outPath] eq $original}]
 } -cleanup {file delete -- $inPath $outPath} -result {0 4 1 1 1 0 1}
+test terminal-draft-reshape-entry {Real join/split command with exact undo redo, refusal and no request} -constraints utf8locale -setup {
+    close [file tempfile inPath]; file delete -- $inPath
+    close [file tempfile outPath]; file delete -- $outPath
+    set original "\ufeffč $emoji\r\n\r\nlast"
+    ::agent::writeNewDraftFile $inPath $original
+} -body {
+    set commands [list "/draft-load $inPath" {/draft-reshape-lines 1 3 join {[x]}} /draft-undo \
+        {/draft-reshape-lines 1 3 split-lf {}} {/draft-reshape-lines 1 3 split-lf z} /draft-redo \
+        {/draft-reshape-lines 1 1 split-crlf {[x]}} "/draft-save $outPath" /status /quit]
+    lassign [terminal_run "[join $commands \n]\n"] status out
+    list $status [regexp -all {Changed 2 draft row boundaries} $out] \
+        [regexp -all {Draft reshape refused} $out] [regexp -all {No draft changes} $out] \
+        [regexp -all {Draft replacement redone} $out] [regexp -all {reply:} $out] \
+        [expr {[::agent::readDraftFile $outPath] eq $original}]
+} -cleanup {file delete -- $inPath $outPath} -result {0 2 1 1 1 0 1}
 ::tcltest::removeFile terminal-mock.tcl
 # Use tclsh deliberately: --help and malformed arguments need no Tk display.
 foreach {name launch} {gui wish terminal tclsh} {

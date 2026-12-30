@@ -1080,7 +1080,7 @@ proc replaceDraftEditor {scope} {
 # Commit as one native Tk replacement, without touching either real draft.
 proc editDraftEditorRange {operation} {
     set body .draftEditor.body
-    if {$operation ni {delete move copy replace order indent unindent trim spaces tabs affix} || ![winfo exists $body]} {return 0}
+    if {$operation ni {delete move copy replace order indent unindent trim spaces tabs affix reshape} || ![winfo exists $body]} {return 0}
     draftEditorModified
     set draft [$body get 1.0 end-1c]
     set first [.draftEditor.range.first get]
@@ -1091,6 +1091,8 @@ proc editDraftEditorRange {operation} {
         lassign [::agent::draftRangeReplace $draft $first $last $::draftEditorQuery $::draftEditorReplacement] result count next
     } elseif {$operation eq "order"} {
         lassign [::agent::draftRangeOrder $draft $first $last [.draftEditor.range.orderMode get]] result count next
+    } elseif {$operation eq "reshape"} {
+        lassign [::agent::draftRangeReshape $draft $first $last [.draftEditor.range.reshapeMode get] [.draftEditor.range.reshapeText get]] result count next
     } elseif {$operation eq "affix"} {
         lassign [::agent::draftRangeAffix $draft $first $last [.draftEditor.range.affixMode get] [.draftEditor.range.affixText get]] result count next
     } elseif {$operation in {spaces tabs}} {
@@ -1116,6 +1118,13 @@ proc editDraftEditorRange {operation} {
             dict set messages count "More than 16384 rows; narrow the range"
         }
         if {$operation eq "trim"} {dict set messages count "More than 16384 rows; narrow the range"}
+        if {$operation eq "reshape"} {
+            dict set messages mode "Choose join, split-lf or split-crlf"
+            dict set messages empty "Enter a nonempty split delimiter"
+            dict set messages delimiter "Delimiter exceeds 4096 UTF-8 bytes"
+            dict set messages invalid "Invalid draft or delimiter; no CR, LF or NUL"
+            dict set messages count "More than 16384 selected or resulting rows"
+        }
         if {$operation eq "affix"} {
             dict set messages mode "Choose a prefix or suffix operation"
             dict set messages empty "Enter literal affix text"
@@ -1152,8 +1161,8 @@ proc editDraftEditorRange {operation} {
     draftEditorModified
     resetDraftEditorFind
     updateDraftEditorLine
-    set verb [dict get {move Moved delete Deleted copy Copied replace Replaced order Ordered indent Indented unindent Unindented trim Trimmed spaces Converted tabs Converted affix Changed} $operation]
-    .draftEditor.range.feedback configure -text "$verb $count [expr {$operation eq "replace" ? "literal matches" : "rows"}]"
+    set verb [dict get {move Moved delete Deleted copy Copied replace Replaced order Ordered indent Indented unindent Unindented trim Trimmed spaces Converted tabs Converted affix Changed reshape Changed} $operation]
+    .draftEditor.range.feedback configure -text "$verb $count [expr {$operation eq "replace" ? "literal matches" : ($operation eq "reshape" ? "row boundaries" : "rows")}]"
     focus $body
     return $count
 }
@@ -1477,6 +1486,10 @@ proc openDraftEditor {{scope current}} {
     .draftEditor.range.affixMode current 0
     ttk::entry .draftEditor.range.affixText -width 20
     ttk::button .draftEditor.range.affix -text {Apply affix} -command [list editDraftEditorRange affix]
+    ttk::combobox .draftEditor.range.reshapeMode -state readonly -width 15 -values {join split-lf split-crlf}
+    .draftEditor.range.reshapeMode current 0
+    ttk::entry .draftEditor.range.reshapeText -width 20
+    ttk::button .draftEditor.range.reshape -text {Join / split} -command [list editDraftEditorRange reshape]
     ttk::label .draftEditor.range.rows -text ""
     ttk::label .draftEditor.range.feedback -text "" -wraplength 360
     grid .draftEditor.range.lfirst .draftEditor.range.first .draftEditor.range.llast .draftEditor.range.last .draftEditor.range.lbefore .draftEditor.range.before .draftEditor.range.delete .draftEditor.range.move -sticky w
@@ -1500,6 +1513,9 @@ proc openDraftEditor {{scope current}} {
     grid .draftEditor.range.affixMode -row 8 -column 0 -columnspan 3 -sticky w
     grid .draftEditor.range.affixText -row 8 -column 3 -columnspan 3 -sticky ew
     grid .draftEditor.range.affix -row 8 -column 6 -columnspan 2 -sticky w
+    grid .draftEditor.range.reshapeMode -row 9 -column 0 -columnspan 3 -sticky w
+    grid .draftEditor.range.reshapeText -row 9 -column 3 -columnspan 3 -sticky ew
+    grid .draftEditor.range.reshape -row 9 -column 6 -columnspan 2 -sticky w
     ttk::frame .draftEditor.files
     ttk::button .draftEditor.files.insert -text "Insert text file..." -command insertDraftFile
     ttk::button .draftEditor.files.save -text "Save draft copy..." -command saveDraftCopy

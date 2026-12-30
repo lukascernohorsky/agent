@@ -1216,6 +1216,20 @@ NUL. BOM, original separators, untouched rows and EOF shape are preserved;
 ambiguous boundaries are refused. The 16,384-row and prompt byte limits
 apply. One successful operation takes one undo step; refusal and no-op
 preserve history. Nothing sends.
+`/draft-reshape-lines FIRST LAST join|split-lf|split-crlf DELIMITER`
+joins selected logical rows using a literal delimiter or splits each
+selected row at each non-overlapping literal occurrence. For a join,
+the last selected row's exact terminator is retained and other
+selected separators are replaced by the delimiter (which may be empty).
+Split requires a nonempty delimiter; inserted line endings use the
+explicit LF/CRLF mode while all original terminators remain unchanged.
+Use the expanded editor's **Join / split** control for the same
+operations. For example, `/draft-reshape-lines 1 3 join {, }` joins three
+rows using comma-space. Delimiters are literal, at most 4096 UTF-8 bytes,
+and may not contain CR, LF or NUL. Original BOM, outside rows, final EOF
+shape and the 16,384 selected/result-row and byte limits are preserved;
+ambiguous boundaries are refused. Each changed operation is one undo
+step; no-op/refusal preserves history. Nothing sends.
 `/draft-changes` gives the same read-only comparison against the original
 staged text (from capture or file load), not just the preceding edit. Undo
 and redo affect the reported changes but do not reset this baseline. A

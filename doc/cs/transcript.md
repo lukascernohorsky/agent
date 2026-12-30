@@ -464,6 +464,19 @@ BOM, původní oddělovače, ostatní řádky a tvar EOF zůstávají zachovány
 nejednoznačné hranice se odmítají. Platí limit 16 384 řádků a bajtový
 limit konceptu. Úspěšná změna je jediný lokální krok undo; odmítnutí
 či shoda zachová historii. Nic se neodesílá.
+`/draft-reshape-lines FIRST LAST join|split-lf|split-crlf DELIMITER`
+spojí vybrané řádky doslovným oddělovačem, nebo rozdělí každý řádek
+při každém nepřekrývajícím se doslovném výskytu. Spojení zachová přesný
+oddělovač posledního vybraného řádku, mezilehlé nahradí zadaným (i
+prázdným) řetězcem. Rozdělení vyžaduje neprázdný oddělovač; vložené
+konce řádků mají výslovně zvolené LF/CRLF, všechny původní zůstanou.
+Stejné operace poskytuje ovládací prvek **Join / split** rozšířeného
+editoru. Například `/draft-reshape-lines 1 3 join {, }` spojí tři řádky
+čárkou a mezerou. Oddělovač je doslovný, nejvýše 4096 bajtů UTF-8, bez
+CR, LF či NUL. Zachová BOM, ostatní řádky, konečný tvar EOF a limit
+16 384 vybraných či výsledných řádků a bajtový limit; nejednoznačné
+hranice odmítne. Změna je jediný lokální krok undo; odmítnutí či shoda
+zachová historii. Nic se neodesílá.
 `/draft-changes` poskytne stejný přehled pouze ke čtení vůči původnímu
 konceptu po jeho zachycení či načtení souboru, nikoli pouze vůči předchozí
 úpravě. Undo a redo se v přehledu projeví, ale výchozí snímek nezmění.
