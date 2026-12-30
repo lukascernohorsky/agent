@@ -1197,6 +1197,14 @@ operations (WIDTH 1–16) locally. Successful changes take one undo step;
 no-op and invalid arguments preserve redo history. No request is sent.
 `/draft-trim-lines FIRST LAST` performs the same local trailing-space/tab
 cleanup on selected rows with exact boundary and undo semantics.
+`/draft-tab-lines FIRST LAST spaces|tabs WIDTH` (1–16) converts only
+the leading ASCII indentation on selected rows, measuring tabs at the
+next tab stop. In the expanded editor, use **Leading tabs to spaces**
+or **Leading spaces to tabs** with the Width control. The latter uses
+the maximum number of full tabs followed by residual spaces. Interior
+tabs, BOM, LF/CRLF, and EOF boundaries are unchanged. The 16,384-row
+and prompt byte limits apply; each change is one local undo step.
+No-op or refusal preserves history, and nothing sends.
 `/draft-changes` gives the same read-only comparison against the original
 staged text (from capture or file load), not just the preceding edit. Undo
 and redo affect the reported changes but do not reset this baseline. A

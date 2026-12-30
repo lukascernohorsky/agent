@@ -446,6 +446,13 @@ odsazení přesným počtem mezer (WIDTH 1–16). Úspěšná změna je jediný
 krok undo; odmítnutí či shoda zachová redo. Nic se neodesílá.
 `/draft-trim-lines FIRST LAST` provádí stejné lokální odstranění koncových
 mezer a tabulátorů s přesným zachováním hranic řádků a historie.
+`/draft-tab-lines FIRST LAST spaces|tabs WIDTH` (1–16) převádí pouze
+počáteční odsazení ASCII ve vybraných řádcích podle tabulátorových
+zarážek. V editoru slouží **Leading tabs to spaces** a **Leading spaces
+to tabs** s volbou Width. Druhý režim použije celé tabulátory a zbývající
+mezery. Vnitřní tabulátory, BOM, LF/CRLF a konec souboru se nemění.
+Platí limit 16 384 řádků a bajtový limit; změna je jediný lokální krok
+undo. Odmítnutí či shoda zachová historii, nic se neodesílá.
 `/draft-changes` poskytne stejný přehled pouze ke čtení vůči původnímu
 konceptu po jeho zachycení či načtení souboru, nikoli pouze vůči předchozí
 úpravě. Undo a redo se v přehledu projeví, ale výchozí snímek nezmění.

@@ -3091,5 +3091,32 @@ test agent-gui-138 {Native trim preserves separators and one undo; parked prompt
         [expr {$parkedPrompt eq $savedParked && [promptSnapshot] eq $before && [list $completed $failedRequests $rejected] eq $counts && $channel eq {}}]
 } -cleanup {closeDraftEditor; .prompt delete 0 end; set parkedPrompt {}} \
 -result {1 {Trimmed 3 rows} {No changes} 1 1 1}
+test agent-gui-139 {Native tab conversion controls preserve exact row boundaries, undo/redo and staged scope} -setup {
+    closeDraftEditor; .prompt delete 0 end; .prompt insert 0 current
+    set before [promptSnapshot]; set original "\ufeff \tč $emoji\tX\r\n\t \nlast"
+    set parkedPrompt [list $original 2 {} {}]; set savedParked $parkedPrompt
+    set counts [list $completed $failedRequests $rejected]; openDraftEditor parked
+    .draftEditor.body edit reset; update
+} -body {
+    .draftEditor.range.first insert 0 1; .draftEditor.range.last insert 0 2
+    .draftEditor.range.indentWidth set 4
+    .draftEditor.range.spaces invoke; update
+    set expanded [expr {[.draftEditor.body get 1.0 end-1c] eq "\ufeff    č $emoji\tX\r\n     \nlast"}]
+    set feedback [.draftEditor.range.feedback cget -text]
+    .draftEditor.range.spaces invoke; update
+    set noop [.draftEditor.range.feedback cget -text]
+    .draftEditor.range.tabs invoke; update
+    set compact [expr {[.draftEditor.body get 1.0 end-1c] eq "\ufeff\tč $emoji\tX\r\n\t \nlast"}]
+    .draftEditor.body edit undo; update
+    set undo [expr {[.draftEditor.body get 1.0 end-1c] eq "\ufeff    č $emoji\tX\r\n     \nlast"}]
+    .draftEditor.body edit undo; update
+    set originalOk [expr {[.draftEditor.body get 1.0 end-1c] eq $original}]
+    .draftEditor.body edit redo; update
+    .draftEditor.body edit redo; update
+    set redo [expr {[.draftEditor.body get 1.0 end-1c] eq "\ufeff\tč $emoji\tX\r\n\t \nlast"}]
+    list $expanded $feedback $noop $compact $undo $originalOk $redo \
+        [expr {$parkedPrompt eq $savedParked && [promptSnapshot] eq $before && [list $completed $failedRequests $rejected] eq $counts && $channel eq {}}]
+} -cleanup {closeDraftEditor; .prompt delete 0 end; set parkedPrompt {}} \
+-result {1 {Converted 2 rows} {No changes} 1 1 1 1 1}
 source [file join $root tests gui-test-finish.tcl]
 finishGuiTests

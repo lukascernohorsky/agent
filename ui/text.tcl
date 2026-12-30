@@ -575,6 +575,60 @@ proc ::agent::draftRangeTrim {draft first last} {
     if {[catch {::agent::draftFileBytes $next}]} {return [list invalid 0 $draft]}
     return [list ready $count $next]
 }
+# Convert leading ASCII indentation to a canonical tab-stop representation.
+# A tab advances to the next WIDTH-column boundary; content after the
+# leading space/tab prefix is never modified, even if it contains tabs.
+proc ::agent::draftRangeTabs {draft first last mode width} {
+    if {$mode ni {spaces tabs}} {return [list mode 0 $draft]}
+    if {![regexp {^(?:[1-9]|1[0-6])$} $width]} {return [list width 0 $draft]}
+    lassign [::agent::draftRangeBounds $draft $first $last] result rows left right
+    if {$result ne "ready"} {return [list $result 0 $draft]}
+    if {$rows > 16384} {return [list count 0 $draft]}
+    set bom [expr {[string index $draft 0] eq "\ufeff"}]
+    set start $left
+    set updated {}
+    if {$start == 0 && $bom} {append updated "\ufeff"; incr start}
+    set bytes [::agent::utf8Bytes $draft]
+    set count 0
+    while {$start < $right} {
+        set nl [string first "\n" $draft $start]
+        set end [expr {$nl < 0 ? $right : $nl}]
+        set sep {}
+        if {$nl >= 0} {
+            set sep "\n"
+            if {$end > $start && [string index $draft [expr {$end-1}]] eq "\r"} {
+                incr end -1
+                set sep "\r\n"
+            }
+        }
+        set row [string range $draft $start [expr {$end-1}]]
+        regexp {^[ \t]*} $row prefix
+        set length [string length $prefix]
+        set column 0
+        foreach ch [split $prefix {}] {
+            if {$ch eq "\t"} {
+                incr column [expr {$width-$column%$width}]
+            } else {
+                incr column
+            }
+        }
+        set size [expr {$mode eq "spaces" ? $column : $column/$width+$column%$width}]
+        incr bytes [expr {$size-$length}]
+        if {$bytes > [::agent::promptByteLimit]} {return [list over 0 $draft]}
+        if {$mode eq "spaces"} {
+            set replacement [string repeat " " $column]
+        } else {
+            set replacement "[string repeat "\t" [expr {$column/$width}]][string repeat " " [expr {$column%$width}]]"
+        }
+        if {$replacement ne $prefix} {incr count}
+        append updated $replacement [string range $row $length end] $sep
+        set start [expr {$nl < 0 ? $right : $nl+1}]
+    }
+    if {!$count} {return [list unchanged 0 $draft]}
+    set next "[string range $draft 0 [expr {$left-1}]]$updated[string range $draft $right end]"
+    if {[catch {::agent::draftFileBytes $next}]} {return [list invalid 0 $draft]}
+    return [list ready $count $next]
+}
 # Reorder row *contents*, keeping the original separators at their
 # positions. Unlike moving a block, this keeps each slot's LF/CRLF/EOF
 # boundary. BOM is metadata, never a sortable character.

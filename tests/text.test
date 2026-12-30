@@ -6,6 +6,46 @@ namespace import ::tcltest::test
 set root [file dirname [file dirname [file normalize [info script]]]]
 source [file join $root ui text.tcl]
 set emoji [encoding convertfrom utf-8 [binary format H* f09f9880]]
+test draft-tab-stop-matrix {Both canonical modes preserve indentation width, separators, BOM, outside rows, and interior tabs} -body {
+    set cases 0
+    foreach width {1 2 3 4 5 8 16} {
+        foreach prefix [list {} " " "\t" " \t" "\t " "  \t\t  " "       " "\t\t"] {
+            set cols 0
+            foreach digit [split [string map [list " " s "\t" t] $prefix] {}] {
+                if {$digit eq "s"} {incr cols} else {
+                    incr cols
+                    while {$cols % $width} {incr cols}
+                }
+            }
+            set spaces [string repeat " " $cols]
+            set tabs "[string repeat "\t" [expr {$cols/$width}]][string repeat " " [expr {$cols%$width}]]"
+            foreach ending [list {} "\n" "\r\n"] {
+                foreach mode {spaces tabs} expected [list $spaces $tabs] {
+                    set original "\ufeff${prefix}č\tX\r\n\tKeep\n${prefix}last$ending"
+                    set want "\ufeff${expected}č\tX\r\n\tKeep\n${expected}last$ending"
+                    # Two separate ranges leave the tab in the middle row intact.
+                    lassign [::agent::draftRangeTabs $original 1 1 $mode $width] r1 c1 mid
+                    lassign [::agent::draftRangeTabs $mid 3 3 $mode $width] r2 c2 actual
+                    set changed [expr {$prefix ne $expected}]
+                    if {$actual ne $want || $c1 != $changed || $c2 != $changed ||
+                        $r1 ne ($changed ? "ready" : "unchanged") || $r2 ne $r1} {error "tab matrix mismatch"}
+                    incr cases
+                }
+            }
+        }
+    }
+    set cases
+} -result 336
+test draft-tab-stop-limits {Bounded expansion, invalid width/mode/range, blank and whitespace-only EOF} -body {
+    set d "[string repeat x 1048572]\n\t"
+    set many [string repeat "\n" 16385]
+    list [expr {[::agent::draftRangeTabs $d 2 2 spaces 4] eq [list over 0 $d]}] \
+        [expr {[::agent::draftRangeTabs $many 1 16385 spaces 4] eq [list count 0 $many]}] \
+        [::agent::draftRangeTabs "x" 1 1 anything 4] \
+        [::agent::draftRangeTabs "x" 1 1 tabs 04] \
+        [::agent::draftRangeTabs "x" 0 1 tabs 4] \
+        [expr {[::agent::draftRangeTabs "\ufeff\t \r\n\t" 1 2 spaces 4] eq [list ready 2 "\ufeff     \r\n    "]}]
+} -result {1 1 {mode 0 x} {width 0 x} {line 0 x} 1}
 test text-session-counts {Format local counters consistently across frontends} -body {
     ::agent::sessionCounts 12 3 2
 } -result {Session: 12 completed, 3 failed, 2 rejected}
@@ -1412,6 +1452,22 @@ test terminal-draft-trim-entry {Actual trim command preserves history, exact byt
         [regexp -all {Usage: /draft-trim-lines} $out] [regexp -all {Draft replacement redone} $out] \
         [regexp -all {reply:} $out] [expr {[::agent::readDraftFile $outPath] eq "\ufeffč $emoji\r\n\nlast"}]
 } -cleanup {file delete -- $inPath $outPath} -result {0 1 1 1 1 1 0 1}
+test terminal-draft-tabs-entry {Both actual tab conversion commands keep exact text, one undo and no request} -constraints utf8locale -setup {
+    close [file tempfile inPath]; file delete -- $inPath
+    close [file tempfile outPath]; file delete -- $outPath
+    set original "\ufeff \tč $emoji\tX\r\n\t \nlast"
+    ::agent::writeNewDraftFile $inPath $original
+} -body {
+    set commands [list "/draft-load $inPath" {/draft-tab-lines 1 2 spaces 4} /draft-undo \
+        {/draft-tab-lines 1 2 tabs 0} {/draft-tab-lines 1 2} /draft-redo \
+        {/draft-tab-lines 1 2 spaces 4} {/draft-tab-lines 1 2 tabs 4} \
+        "/draft-save $outPath" /status /quit]
+    lassign [terminal_run "[join $commands \n]\n"] status out
+    list $status [regexp -all {Converted indentation on 2 draft rows} $out] \
+        [regexp -all {Draft tab conversion refused} $out] [regexp -all {No draft changes} $out] \
+        [regexp -all {Usage: /draft-tab-lines} $out] [regexp -all {Draft replacement redone} $out] \
+        [regexp -all {reply:} $out] [expr {[::agent::readDraftFile $outPath] eq "\ufeff\tč $emoji\tX\r\n\t \nlast"}]
+} -cleanup {file delete -- $inPath $outPath} -result {0 2 1 1 1 1 0 1}
 ::tcltest::removeFile terminal-mock.tcl
 # Use tclsh deliberately: --help and malformed arguments need no Tk display.
 foreach {name launch} {gui wish terminal tclsh} {
