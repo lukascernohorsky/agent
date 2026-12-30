@@ -3201,5 +3201,51 @@ test agent-gui-142 {Native filter preview has no mutation or undo; apply preserv
         [expr {$parkedPrompt eq $savedParked && [promptSnapshot] eq $before && [list $completed $failedRequests $rejected] eq $counts && $channel eq {}}]
 } -cleanup {closeDraftEditor; .prompt delete 0 end; set parkedPrompt {}} \
 -result {1 {Would remove 1 rows; no changes made} 1 1 1 1}
+test agent-gui-143 {Explicit whole-row selection rebases intact rows and preserves exact text, draft, history and counters} -setup {
+    clearTranscript
+    .prompt delete 0 end
+    .prompt insert 0 draft
+    logText "old\nfirst\n\nč $emoji\nlast\n"
+    set counts [list $completed $failedRequests $rejected]
+    .transcriptActions.menu invoke "Select retained lines..."
+    trimTranscriptBefore 2.0
+    logText "new\n"
+    set transcriptLineInput 2
+    set transcriptLastLineInput 4
+} -body {
+    set applied [.gotoTranscript.go invoke]
+    list $applied [winfo exists .gotoTranscript] [selectedTranscriptText] \
+        [.prompt get] [expr {$counts eq [list $completed $failedRequests $rejected]}] $followTranscript
+} -cleanup {
+    catch {destroy .gotoTranscript}
+    clearTranscript
+    .prompt delete 0 end
+} -result [list 1 0 "first\n\nč $emoji\n" draft 1 0]
+test agent-gui-144 {Changed final row or cleared snapshot refuses without touching prior selection; refresh permits explicit new range} -setup {
+    clearTranscript
+    logText "a\nb"
+    .log tag add sel 1.0 2.0
+    openTranscriptLineChooser range
+    set transcriptLineInput 2
+    set transcriptLastLineInput 2
+    logText "c\n"
+} -body {
+    set refused [applyTranscriptLineChooser]
+    set unchanged [selectedTranscriptText]
+    set msg [.gotoTranscript.status cget -text]
+    clearTranscript
+    logText "fresh\n"
+    set cleared [applyTranscriptLineChooser]
+    set clearmsg [.gotoTranscript.status cget -text]
+    refreshTranscriptLineChooser
+    set transcriptLineInput 1
+    set transcriptLastLineInput 1
+    set applied [applyTranscriptLineChooser]
+    list $refused $unchanged [string match {*changed*} $msg] $cleared \
+        [string match {*cleared*} $clearmsg] $applied [selectedTranscriptText]
+} -cleanup {
+    catch {destroy .gotoTranscript}
+    clearTranscript
+} -result [list 0 "a\n" 1 0 1 1 "fresh\n"]
 source [file join $root tests gui-test-finish.tcl]
 finishGuiTests

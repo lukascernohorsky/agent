@@ -98,6 +98,7 @@ while {1} {
     if {$prompt eq "/help"} {
         puts "Local commands: /help, /status, /quit, /transcript, /transcript-info, /transcript-clear, /transcript-find LITERAL, /transcript-find-context LITERAL, /transcript-save PATH"
         puts "Read a numbered transcript page (up to 40 lines): /transcript-page ?LINE?, /transcript-prev, /transcript-next, /transcript-tail"
+        puts "View or export exact retained rows: /transcript-show-lines FIRST LAST, /transcript-save-lines FIRST LAST PATH"
         puts "Transcript bookmarks: /transcript-bookmark ?LINE?, /transcript-bookmarks, /transcript-bookmark-go ID, /transcript-unbookmark ID, /transcript-bookmarks-clear"
         puts "Local multiline draft: /draft-begin, /draft-end, /draft-abort, /draft-show, /draft-info, /draft-send, /draft-discard"
         puts "Draft files: /draft-load PATH, /draft-save PATH (new file only). Draft commands never send except /draft-send."
@@ -252,6 +253,34 @@ while {1} {
                 puts "$number: $line"
             }
             if {$more} {puts "Only first 100 matching lines shown"}
+        }
+        continue
+    }
+    if {[regexp {^/transcript-(show-lines|save-lines)([ \t]|$)} $prompt -> action]} {
+        set args [string trimleft [string range $prompt [string length "/transcript-$action"] end] " \t"]
+        set path ""
+        if {![regexp {^([0-9]+)[ \t]+([0-9]+)(?:[ \t]+(.*))?$} $args -> first last path] ||
+            ($action eq "save-lines" && $path eq "") ||
+            ($action eq "show-lines" && $path ne "")} {
+            set usage "/transcript-$action FIRST LAST"
+            if {$action eq "save-lines"} {append usage " PATH"}
+            puts "Usage: $usage"
+        } elseif {[catch {::agent::transcriptRangeText $transcript $first $last} selected]} {
+            puts $selected
+        } elseif {$action eq "save-lines"} {
+            if {[catch {::agent::writeNewTranscript $path $selected}]} {
+                puts stderr "Unable to save transcript to a new file"
+            } else {
+                puts "Transcript range saved"
+            }
+        } else {
+            set number [::agent::terminalTranscriptLine [::agent::transcriptLineCount $transcript] $first]
+            set lines [split $selected "\n"]
+            if {[string index $selected end] eq "\n"} {set lines [lrange $lines 0 end-1]}
+            foreach row $lines {
+                puts "$number: $row"
+                incr number
+            }
         }
         continue
     }

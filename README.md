@@ -846,6 +846,16 @@ against its physically relocated CMake package passed core/session, all
 installed terminal bookmark commands. Native graphical qualification
 of the unchanged GUI for this candidate is pending.
 
+For exact retained-row work, use `/transcript-show-lines FIRST LAST` and
+`/transcript-save-lines FIRST LAST PATH` in the terminal. The former displays
+numbered rows; the latter creates only a new UTF-8/LF file, preserving
+blank lines and existing final newlines. Invalid or reversed ranges stay
+local. In the GUI, **Transcript actions → Select retained lines...**
+selects an inclusive range for explicit copy/save via existing selection
+actions. An intact captured range may rebase after earlier retention;
+a discarded, cleared or changed range is refused until refreshed.
+Neither operation sends any text, changes a draft, or touches request counts.
+
 The graphical **Transcript actions → Go to retained line...** chooser
 uses the retained line numbering captured when opened. Appending output
 or trimming earlier lines repositions intact captured lines; an expired

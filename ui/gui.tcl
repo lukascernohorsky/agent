@@ -222,6 +222,7 @@ menu .transcriptActions.menu.bookmarks -tearoff 0 -postcommand rebuildTranscript
 # Append independent reading actions without changing existing items.
 .transcriptActions.menu add separator
 .transcriptActions.menu add command -label "Go to retained line..." -command openTranscriptLineChooser
+.transcriptActions.menu add command -label "Select retained lines..." -command [list openTranscriptLineChooser range]
 .transcriptActions.menu add command -label "Reading position" -command showTranscriptReadingPosition
 .transcriptActions.menu add command -label "Conversation outline..." -command openTranscriptOutline
 grid .transcriptFeedback -row 10 -column 0 -sticky ew
@@ -305,25 +306,42 @@ proc showTranscriptReadingPosition {} {
 proc refreshTranscriptLineChooser {} {
     if {![winfo exists .gotoTranscript]} {return}
     set ::transcriptLineSnapshot [transcriptLineSnapshot]
+    if {$::transcriptLineMode eq "range"} {
+        set ::transcriptRangeCaptured [.log get 1.0 end-1c]
+    }
     set total [lindex $::transcriptLineSnapshot 2]
     set ::transcriptLineInput [expr {$total ? [currentTranscriptBookmarkLine] : ""}]
+    set ::transcriptLastLineInput $::transcriptLineInput
     .gotoTranscript.range configure -text [expr {$total ? "Captured retained lines 1–$total" : "No retained lines; refresh after output arrives"}]
     .gotoTranscript.status configure -text ""
 }
-proc openTranscriptLineChooser {} {
+proc openTranscriptLineChooser {{mode goto}} {
+    if {$mode ni {goto range}} {error "Unknown transcript line chooser mode"}
     if {[winfo exists .gotoTranscript]} {destroy .gotoTranscript}
+    set ::transcriptLineMode $mode
+    set ::transcriptRangeCaptured ""
     toplevel .gotoTranscript
-    wm title .gotoTranscript "Go to retained transcript line"
+    wm title .gotoTranscript [expr {$mode eq "range" ? "Select retained transcript lines" : "Go to retained transcript line"}]
     wm transient .gotoTranscript .
     ttk::label .gotoTranscript.range -text ""
     ttk::entry .gotoTranscript.line -textvariable transcriptLineInput -exportselection 0
     ttk::label .gotoTranscript.status -text "" -wraplength 340
-    ttk::button .gotoTranscript.go -text Go -command applyTranscriptLineChooser
+    ttk::button .gotoTranscript.go -text [expr {$mode eq "range" ? "Select" : "Go"}] -command applyTranscriptLineChooser
     ttk::button .gotoTranscript.refresh -text Refresh -command refreshTranscriptLineChooser
     ttk::button .gotoTranscript.cancel -text Cancel -command {destroy .gotoTranscript}
-    foreach child {range line status go refresh cancel} {
+    set children {range line status go refresh cancel}
+    if {$mode eq "range"} {
+        ttk::label .gotoTranscript.firstLabel -text "First retained line"
+        ttk::label .gotoTranscript.lastLabel -text "Last retained line (inclusive)"
+        ttk::entry .gotoTranscript.last -textvariable transcriptLastLineInput -exportselection 0
+        set children {range firstLabel line lastLabel last status go refresh cancel}
+        bind .gotoTranscript.last <Return> {applyTranscriptLineChooser; break}
+    }
+    foreach child $children {
         pack .gotoTranscript.$child -fill x -padx 8 -pady 3
     }
+    # Release the bounded snapshot when the modeless chooser is closed.
+    bind .gotoTranscript <Destroy> {if {[string equal %W .gotoTranscript]} {set ::transcriptRangeCaptured ""}}
     bind .gotoTranscript.line <Return> {applyTranscriptLineChooser; break}
     bind .gotoTranscript <Escape> {destroy .gotoTranscript; break}
     refreshTranscriptLineChooser
@@ -332,6 +350,23 @@ proc openTranscriptLineChooser {} {
 }
 proc applyTranscriptLineChooser {} {
     if {![winfo exists .gotoTranscript]} {return 0}
+    if {$::transcriptLineMode eq "range"} {
+        if {[catch {::agent::transcriptSnapshotRange $::transcriptLineInput $::transcriptLastLineInput \
+            $::transcriptLineSnapshot [transcriptLineSnapshot] $::transcriptRangeCaptured [.log get 1.0 end-1c]} range]} {
+            .gotoTranscript.status configure -text $range
+            return 0
+        }
+        lassign $range first last
+        set end [expr {$last+1}].0
+        if {[.log compare $end > end-1c]} {set end end-1c}
+        clearTranscriptSelection
+        .log tag add sel $first.0 $end
+        pauseTranscriptFollow
+        .log see $first.0
+        .transcriptFeedback configure -text "Selected retained lines $first-$last"
+        destroy .gotoTranscript
+        return 1
+    }
     if {[catch {::agent::transcriptSnapshotLine $::transcriptLineInput $::transcriptLineSnapshot [transcriptLineSnapshot]} line]} {
         .gotoTranscript.status configure -text $line
         return 0

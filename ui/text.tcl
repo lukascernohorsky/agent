@@ -1183,6 +1183,26 @@ proc ::agent::terminalTranscriptLine {total line} {
     }
     return $first
 }
+# Whole logical rows, including their original terminating LF when present.
+# The terminal and GUI use the same validated decimal retained coordinates.
+proc ::agent::transcriptRangeText {text first last} {
+    set total [::agent::transcriptLineCount $text]
+    set first [::agent::terminalTranscriptLine $total $first]
+    set last [::agent::terminalTranscriptLine $total $last]
+    if {$first > $last} {error "First retained line must not follow last retained line"}
+    set selected [join [lrange [split $text "\n"] [expr {$first-1}] [expr {$last-1}]] "\n"]
+    if {$last < $total || [string index $text end] eq "\n"} {append selected "\n"}
+    return $selected
+}
+proc ::agent::transcriptSnapshotRange {first last snapshot current captured visible} {
+    set original [::agent::transcriptRangeText $captured $first $last]
+    set first [::agent::transcriptSnapshotLine $first $snapshot $current]
+    set last [::agent::transcriptSnapshotLine $last $snapshot $current]
+    if {[::agent::transcriptRangeText $visible $first $last] ne $original} {
+        error "Selected transcript text changed; refresh the line list"
+    }
+    return [list $first $last]
+}
 proc ::agent::terminalBookmarkLine {total discarded pageAnchor arg} {
     if {!$total} {error "No retained transcript"}
     if {$arg ne ""} {return [::agent::terminalTranscriptLine $total $arg]}

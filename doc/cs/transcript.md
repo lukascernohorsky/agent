@@ -110,6 +110,17 @@ neodesílá požadavek, nemění statistiky ani nezapisuje na disk.
 
 ### Přechod na uchovaný řádek grafického přepisu
 
+Přesný rozsah uchovaných řádků zobrazí terminálový příkaz
+`/transcript-show-lines PRVNÍ POSLEDNÍ`; příkaz
+`/transcript-save-lines PRVNÍ POSLEDNÍ CESTA` vytvoří pouze nový soubor
+UTF-8/LF včetně prázdných řádků a původního koncového odřádkování.
+Neplatný či obrácený rozsah zůstává místní operací. V GUI je v nabídce
+**Transcript actions → Select retained lines...** výběr celých řádků
+včetně obou mezí pro následné výslovné kopírování nebo uložení.
+Zachovaný rozsah lze po odstranění starších řádků přepočítat.
+Odstraněný, vymazaný nebo změněný rozsah je odmítnut do obnovení seznamu.
+Žádný z příkazů text neodesílá, nemění rozepsaný návrh ani počítadla požadavků.
+
 **Transcript actions → Go to retained line...** zachytí číslování
 uchovaných řádků při otevření okna. Přidání odpovědi a vyřazení starších
 řádků nepřesměruje zvolený řádek na jiný obsah. Vyřazený řádek nebo
