@@ -841,3 +841,19 @@ bez aktivního požadavku a s uzavřeným rozšířeným editorem. Výřez se
 zachová přesně, jinak je vložení odmítnuto. Obsah zkontrolujte či upravte
 a teprve samostatným tlačítkem Send odešlete. Žádný z těchto příkazů
 neprovádí pokyny z přepisu ani automaticky neodesílá celý přepis.
+
+### Vložení textového souboru do místního konceptu
+
+V terminálu příkaz `/draft-insert-file PŘED CESTA` vloží výslovně vybraný
+běžný textový soubor UTF-8 bez nulových znaků na hranici původního řádku
+(konec konceptu je číslo o jedna větší než poslední skutečný řádek).
+Například `/draft-insert-file 2 {moje poznámky.txt}`. Úvodní BOM původního
+konceptu zůstává na začátku. Bajty vloženého textu se zachovají přesně,
+bez přidání konce řádku: text bez koncového LF se spojí s následujícím
+textem. Cesta je doslovný prvek seznamu Tcl, nikoli příkaz. Prázdný,
+chybný, příliš velký či nedostupný soubor a neplatné číslo řádku
+nezmění koncept ani historii úprav. Úspěšné vložení je jeden krok zpět;
+původní koncept zůstává dostupný přes `/draft-restore`. Celková velikost
+zůstává nejvýše 1 MiB UTF-8. Obsah zkontrolujte přes `/draft-show` a pouze
+samostatným příkazem `/draft-send` jej odešlete. V GUI je stejná možnost
+místního vložení na kurzor či místo výběru v rozšířeném editoru konceptu.

@@ -1367,3 +1367,20 @@ active, and the expanded draft editor must be closed. The selected text
 is preserved exactly or staging is refused. Review or edit it locally;
 Send is separate. Neither command executes transcript text, reads other
 files, or sends the whole transcript automatically.
+
+### Insert a text file into an existing local draft
+
+Use `/draft-insert-file BEFORE PATH` in the terminal to insert an explicitly
+selected regular, NUL-free UTF-8 text file at an original draft row
+boundary (one past the last real row means EOF). For example,
+`/draft-insert-file 2 {notes with spaces.txt}`. A leading BOM of the
+existing draft stays at the beginning. All inserted bytes are preserved;
+no line ending is added, so an unterminated excerpt joins the following
+text. File paths are literal Tcl list elements, never evaluated. Empty,
+invalid, oversized or unavailable files and invalid row numbers leave
+the draft and undo/redo history unchanged. Successful insertion is one
+undo step; the original draft remains available through `/draft-restore`.
+The combined draft stays within the 1 MiB UTF-8 budget. Review with
+`/draft-show` and explicitly use `/draft-send` only when ready.
+The GUI's existing **Insert UTF-8 text file** action provides the same
+local insertion at the caret or selected range in the expanded draft editor.

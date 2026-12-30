@@ -864,6 +864,54 @@ test terminal-draft-files {Actual staged file load/save is exact, exclusive and 
         [expr {[string first {Session: 0 completed, 0 failed, 0 rejected; exit status so far: 0} $out] >= 0}] \
         [expr {[string first {Session: 1 completed, 0 failed, 0 rejected; exit status so far: 0} $out] >= 0}]
 } -cleanup {file delete -- $sourcePath $copyPath} -result {0 1 1 1 1 1 1}
+test draft-file-row-insertion {Exact insertion uses real rows plus EOF, preserves BOM, mixed EOL and no synthetic separator} -body {
+    set count 0
+    foreach bom [list "" "\ufeff"] {
+        foreach sep [list "\n" "\r\n"] {
+            foreach tail [list b "b$sep"] {
+                set draft "${bom}a${sep}$tail"
+                foreach content [list X "č$emoji\r\n" "\ufeffZ"] {
+                    foreach {row expected} [list 1 "${bom}${content}a${sep}$tail" 2 "${bom}a${sep}${content}$tail" 3 "${draft}$content"] {
+                        if {[::agent::draftFileInsertAtRow $draft $row $content] ne [list ready $expected]} {
+                            error "literal row insertion mismatch"
+                        }
+                        incr count
+                    }
+                }
+            }
+        }
+    }
+    list $count [::agent::draftFileInsertAtRow "\ufeff" 1 x] \
+        [::agent::draftFileInsertAtRow a 2 ""] \
+        [::agent::draftFileInsertAtRow a 3 x] \
+        [::agent::draftFileInsertAtRow a 01 x] \
+        [::agent::draftFileInsertAtRow a 1 "x\u0000y"] \
+        [lindex [::agent::draftFileInsertAtRow [string repeat x 1048575] 2 č] 0] \
+        [lindex [::agent::draftFileInsertAtRow [string repeat x 1048574] 2 č] 0]
+} -result [list 72 [list ready "\ufeffx"] {empty a} {position a} {position a} {invalid a} over ready]
+test terminal-draft-insert-file-local {Actual terminal inserts exact file, one undo step, redo survives refusal, restore baseline and no send} -constraints utf8locale -setup {
+    set originalPath [file join [::tcltest::temporaryDirectory] "draft original [pid].txt"]
+    set insertPath [file join [::tcltest::temporaryDirectory] "literal \[sample\]; file [pid].txt"]
+    set outputPath [file join [::tcltest::temporaryDirectory] "draft result [pid].txt"]
+    set restoredPath [file join [::tcltest::temporaryDirectory] "draft restored [pid].txt"]
+    foreach file [list $originalPath $insertPath $outputPath $restoredPath] {file delete -- $file}
+    set original "\ufeffPříliš\r\nsecond"
+    set content "č$emoji\r\n/quit\n"
+    ::agent::writeNewDraftFile $originalPath $original
+    ::agent::writeNewDraftFile $insertPath $content
+} -body {
+    set cmd "/draft-insert-file [list 2 $insertPath]"
+    set invalid "/draft-insert-file [list 4 $insertPath]"
+    set missing "/draft-insert-file [list 2 "$insertPath.missing"]"
+    lassign [terminal_run "/draft-load $originalPath\n$cmd\n/draft-undo\n$invalid\n$missing\n/draft-redo\n/draft-save $outputPath\n/draft-restore\n/draft-save $restoredPath\n/status\n/quit\n"] rc out
+    list $rc [expr {[::agent::readDraftFile $outputPath] eq "\ufeffPříliš\r\n${content}second"}] \
+        [expr {[::agent::readDraftFile $restoredPath] eq $original}] \
+        [expr {[::agent::readDraftFile $insertPath] eq $content}] \
+        [string match {*Text file inserted into staged draft*} $out] \
+        [string match {*Draft insertion row invalid*} $out] \
+        [string match {*Unable to insert valid UTF-8*} $out] \
+        [string match {*Session: 0 completed, 0 failed, 0 rejected*} $out]
+} -cleanup {file delete -- $originalPath $insertPath $outputPath $restoredPath} -result {0 1 1 1 1 1 1 1}
 test terminal-draft-file-wire {Actual subprocess receives exact external UTF-8 bytes including CRLF/BOM} -constraints utf8locale -setup {
     close [file tempfile wirePath]; file delete -- $wirePath
     set wireContent "\ufeffč$emoji\r\nsecond\r"

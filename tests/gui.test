@@ -3274,5 +3274,27 @@ test agent-gui-stage-transcript-empty {Empty selection is a no-op} -setup {
 } -body {
     list [stageTranscriptSelection] [.prompt get] $channel [.transcriptFeedback cget -text]
 } -result {0 {} {} {No transcript selection}}
+test agent-gui-draft-file-row-parity {Native row-boundary file insertion matches terminal exact insertion and stays local} -setup {
+    closeDraftEditor; .prompt delete 0 end; .prompt insert 0 old
+    openDraftEditor
+    set original "\ufefffirst\r\nsecond"
+    set inserted "č\r\n/quit\n"
+    .draftEditor.body delete 1.0 end; .draftEditor.body insert 1.0 $original
+    .draftEditor.body edit reset
+    close [file tempfile draftPath]
+    set fd [open $draftPath wb]; puts -nonewline $fd [encoding convertto utf-8 $inserted]; close $fd
+    .draftEditor.body mark set insert 2.0
+    rename tk_getOpenFile realGetDraftFile
+    proc tk_getOpenFile {args} {return $::draftPath}
+} -body {
+    set applied [insertDraftFile]
+    set expected [lindex [::agent::draftFileInsertAtRow $original 2 $inserted] 1]
+    set exact [expr {[.draftEditor.body get 1.0 end-1c] eq $expected}]
+    .draftEditor.body edit undo
+    list $applied $exact [expr {[.draftEditor.body get 1.0 end-1c] eq $original}] [.prompt get] $channel
+} -cleanup {
+    rename tk_getOpenFile {}; rename realGetDraftFile tk_getOpenFile
+    file delete -- $draftPath; closeDraftEditor; .prompt delete 0 end
+} -result {1 1 1 old {}}
 source [file join $root tests gui-test-finish.tcl]
 finishGuiTests

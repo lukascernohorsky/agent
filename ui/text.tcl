@@ -119,6 +119,37 @@ proc ::agent::draftInsertPlan {draft replaced content} {
     if {$bytes < 0 || $bytes > [::agent::promptByteLimit]} {return over}
     return ready
 }
+# Literal insertion at an original row boundary, or the boundary just
+# after the last real row (EOF). Preserve a leading BOM as file metadata.
+# Resolve the boundary before opening the explicitly selected input file.
+proc ::agent::draftFileInsertionOffset {draft before} {
+    if {![regexp {^[1-9][0-9]{0,6}$} $before]} {error "Use a decimal draft row"}
+    if {$draft eq ""} {error "No staged draft"}
+    if {[catch {::agent::draftFileBytes $draft}]} {error "Invalid staged draft"}
+    set row 1
+    set start [expr {[string index $draft 0] eq "\ufeff"}]
+    set length [string length $draft]
+    while {$row < $before && $start < $length} {
+        set nl [string first "\n" $draft $start]
+        set start [expr {$nl < 0 ? $length : $nl+1}]
+        incr row
+    }
+    if {$row != $before} {error "Draft row not found"}
+    return $start
+}
+proc ::agent::draftFileInsertAtRow {draft before content} {
+    if {[catch {::agent::draftFileInsertionOffset $draft $before} start]} {
+        return [list position $draft]
+    }
+    if {[catch {::agent::draftFileBytes $content}]} {return [list invalid $draft]}
+    set state [::agent::draftInsertPlan $draft {} $content]
+    if {$state ne "ready"} {return [list $state $draft]}
+    # No newline is synthesized: an un-terminated input is inserted as
+    # literal characters at the boundary, just like the expanded editor.
+    set next "[string range $draft 0 [expr {$start-1}]]${content}[string range $draft $start end]"
+    if {[catch {::agent::draftFileBytes $next}]} {return [list invalid $draft]}
+    return [list ready $next]
+}
 # New file only. Exclusive creation protects existing text even when the
 # chooser or caller returns an existing path; binary output is exact.
 proc ::agent::draftFileBytes {text} {

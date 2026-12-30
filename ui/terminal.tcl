@@ -103,6 +103,7 @@ while {1} {
         puts "Transcript bookmarks: /transcript-bookmark ?LINE?, /transcript-bookmarks, /transcript-bookmark-go ID, /transcript-unbookmark ID, /transcript-bookmarks-clear"
         puts "Local multiline draft: /draft-begin, /draft-end, /draft-abort, /draft-show, /draft-info, /draft-send, /draft-discard"
         puts "Draft files: /draft-load PATH, /draft-save PATH (new file only). Draft commands never send except /draft-send."
+        puts "Insert an exact UTF-8 file locally: /draft-insert-file BEFORE PATH (literal Tcl list elements)"
         puts "Draft editing: /draft-find LITERAL, /draft-replace-all QUERY REPLACEMENT (two Tcl list elements, never evaluated)."
         puts "Draft line editing: /draft-replace-line LINE TEXT, /draft-insert-line LINE TEXT, /draft-delete-line LINE, /draft-append-line TEXT (literal Tcl list elements)."
         puts "Draft range editing: /draft-delete-lines FIRST LAST, /draft-move-lines FIRST LAST BEFORE, /draft-copy-lines FIRST LAST BEFORE (original row numbers; one past the last row = EOF)."
@@ -324,10 +325,15 @@ while {1} {
     # staged draft may itself be "/help" or another command-looking text:
     # send it as ordinary request data, without interpreting it again.
     set sendStaged 0
-    if {[regexp {^/draft-(begin|end|abort|show|info|send|discard|load|save|find|replace-all|replace-line|insert-line|delete-line|append-line|delete-lines|move-lines|copy-lines|replace-in-lines|order-lines|indent-lines|unindent-lines|trim-lines|tab-lines|affix-lines|reshape-lines|filter-lines|filter-preview|show-lines|save-lines|changes|restore|eol|undo|redo)([ \t]|$)} $prompt -> action separator]} {
+    if {[regexp {^/draft-(begin|end|abort|show|info|send|discard|load|save|insert-file|find|replace-all|replace-line|insert-line|delete-line|append-line|delete-lines|move-lines|copy-lines|replace-in-lines|order-lines|indent-lines|unindent-lines|trim-lines|tab-lines|affix-lines|reshape-lines|filter-lines|filter-preview|show-lines|save-lines|changes|restore|eol|undo|redo)([ \t]|$)} $prompt -> action separator]} {
         set arg [string range $prompt [string length "/draft-$action$separator"] end]
         if {$action in {load save}} {
             if {$arg eq ""} {puts "Usage: /draft-$action PATH"; continue}
+        } elseif {$action eq "insert-file"} {
+            if {[string length $arg] > 32768 || [catch {llength $arg} argCount] || $argCount != 2} {
+                puts "Usage: /draft-insert-file BEFORE PATH"
+                continue
+            }
         } elseif {$action eq "find"} {
             if {$arg eq ""} {puts "Usage: /draft-find LITERAL"; continue}
         } elseif {$action eq "eol"} {
@@ -476,6 +482,26 @@ while {1} {
                     set draftUndo {}
                     set draftRedo {}
                     puts "Draft staged: [::agent::utf8Bytes $draft] UTF-8 bytes"
+                }
+            }
+            insert-file {
+                lassign $arg before path
+                if {$draft eq ""} {
+                    puts "No staged draft"
+                } elseif {[catch {::agent::draftFileInsertionOffset $draft $before}]} {
+                    puts "Draft insertion row invalid; draft retained"
+                } elseif {[catch {::agent::readDraftFile $path} content]} {
+                    puts "Unable to insert valid UTF-8 text file within byte limit; draft retained"
+                } else {
+                    lassign [::agent::draftFileInsertAtRow $draft $before $content] result next
+                    if {$result eq "ready"} {
+                        set draftUndo [::agent::draftHistoryPush $draftUndo $draft]
+                        set draftRedo {}
+                        set draft $next
+                        puts "Text file inserted into staged draft; review before /draft-send"
+                    } else {
+                        puts "Draft file insertion refused ($result); draft retained"
+                    }
                 }
             }
             save {
