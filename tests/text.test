@@ -1397,6 +1397,21 @@ test terminal-draft-indent-entry {Actual commands with undo/redo, refusal/no-op 
         [regexp -all {Usage: /draft-indent-lines} $out] [regexp -all {Draft replacement redone} $out] \
         [regexp -all {reply:} $out] [expr {[::agent::readDraftFile $outPath] eq $original}]
 } -cleanup {file delete -- $inPath $outPath} -result {0 1 1 1 1 1 2 0 1}
+test terminal-draft-trim-entry {Actual trim command preserves history, exact bytes and local-only state} -constraints utf8locale -setup {
+    close [file tempfile inPath]; file delete -- $inPath
+    close [file tempfile outPath]; file delete -- $outPath
+    set original "\ufeffč $emoji \t\r\n\t \nlast  "
+    ::agent::writeNewDraftFile $inPath $original
+} -body {
+    set commands [list "/draft-load $inPath" {/draft-trim-lines 1 3} /draft-undo \
+        {/draft-trim-lines 0 3} {/draft-trim-lines 1} /draft-redo \
+        {/draft-trim-lines 1 3} "/draft-save $outPath" /status /quit]
+    lassign [terminal_run "[join $commands \n]\n"] status out
+    list $status [regexp -all {Trimmed 3 draft rows} $out] \
+        [regexp -all {Draft row trim refused} $out] [regexp -all {No draft changes} $out] \
+        [regexp -all {Usage: /draft-trim-lines} $out] [regexp -all {Draft replacement redone} $out] \
+        [regexp -all {reply:} $out] [expr {[::agent::readDraftFile $outPath] eq "\ufeffč $emoji\r\n\nlast"}]
+} -cleanup {file delete -- $inPath $outPath} -result {0 1 1 1 1 1 0 1}
 ::tcltest::removeFile terminal-mock.tcl
 # Use tclsh deliberately: --help and malformed arguments need no Tk display.
 foreach {name launch} {gui wish terminal tclsh} {
@@ -1644,6 +1659,42 @@ test draft-row-indent-matrix {Bounded exact indentation round trips selected int
     }
     set checked
 } -result 250
+
+test draft-row-trim-exact {Only trailing ASCII whitespace; BOM, Unicode whitespace and outside rows retained} -body {
+    set d "\ufeff outside  \r\nč $emoji \t\n\t  \r\nword\u00a0  \nend \t"
+    set expected "\ufeff outside  \r\nč $emoji\n\r\nword\u00a0\nend \t"
+    list [expr {[::agent::draftRangeTrim $d 2 4] eq [list ready 3 $expected]}] \
+        [::agent::draftRangeTrim $expected 2 4] \
+        [expr {[::agent::draftRangeTrim "\ufeffx \t" 1 1] eq [list ready 1 "\ufeffx"]}]
+} -result [list 1 [list unchanged 0 "\ufeff outside  \r\nč $emoji\n\r\nword\u00a0\nend \t"] 1]
+test draft-row-trim-refusal {Avoid lost final row, ambiguous CRLF, bad range and limits} -body {
+    set states {}
+    foreach {d first last} [list " \t" 1 1 "\ufeff \t" 1 1 "x\r \n" 1 1 "a\n \t" 2 2 \
+        "a\n" 2 2 "a" 01 1 "x\u0000" 1 1 [string repeat x 1048577] 1 1 \
+        [string repeat "\n" 16385] 1 16385] {
+        lassign [::agent::draftRangeTrim $d $first $last] state count next
+        if {$next ne $d || $count != 0} {error "refusal changed draft"}
+        lappend states $state
+    }
+    set states
+} -result {ambiguous ambiguous ambiguous ambiguous missing line invalid over count}
+test draft-row-trim-matrix {Independent exact interior row end model} -body {
+    set checked 0
+    foreach a [list "" x "č $emoji" "\tfoo" " x\u00a0"] {
+        foreach b [list "" y č "\tbar" " x\u00a0"] {
+            foreach tail [list " " "\t" " \t " "\t\t"] {
+                foreach sep [list "\n" "\r\n"] {
+                    set d "\ufeffoutside  \r\n$a$tail$sep$b$tail\nend \t"
+                    set expect "\ufeffoutside  \r\n$a$sep$b\nend \t"
+                    if {[::agent::draftRangeTrim $d 2 3] ne [list ready 2 $expect]} {error "wrong trim"}
+                    if {[::agent::draftRangeTrim $expect 2 3] ne [list unchanged 0 $expect]} {error "wrong no-op"}
+                    incr checked
+                }
+            }
+        }
+    }
+    set checked
+} -result 200
 
 set failed $::tcltest::numTests(Failed)
 ::tcltest::cleanupTests

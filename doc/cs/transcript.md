@@ -241,6 +241,13 @@ Platí limit 16 384 řádků a dosavadní limit bajtů. Změna je jeden krok
 undo; shoda nebo odmítnutí zachová text i historii. Before se ignoruje.
 Aktuální nebo odložený koncept se nezmění až do Apply a nic se neodesílá.
 
+**Trim trailing spaces/tabs** odstraní pouze koncové mezery a tabulátory
+ASCII ve vybraných řádcích First–Last. Úvodní a vnitřní mezery, Unicode,
+BOM a původní LF/CRLF zůstanou beze změny. Novou nejednoznačnou hranici
+nebo vyprázdnění neukončeného posledního řádku odmítne. Platí limit
+16 384 řádků; změna je jediný krok undo. Shoda či odmítnutí zachová
+historii. Koncept se nepoužije a žádný požadavek se neodesílá.
+
 **Review changes** porovnává rozšířený koncept se snímkem při otevření
 editoru. Ukáže přesné počty bajtů UTF-8 a logických řádků a přítomnost
 úvodního BOM před úpravou i po ní. Rozlišuje LF, CRLF a neukončený poslední
@@ -437,6 +444,8 @@ undo, odmítnutí či shoda zachová historii. Nic se neodesílá.
 `/draft-unindent-lines FIRST LAST WIDTH` provádějí stejné lokální
 odsazení přesným počtem mezer (WIDTH 1–16). Úspěšná změna je jediný
 krok undo; odmítnutí či shoda zachová redo. Nic se neodesílá.
+`/draft-trim-lines FIRST LAST` provádí stejné lokální odstranění koncových
+mezer a tabulátorů s přesným zachováním hranic řádků a historie.
 `/draft-changes` poskytne stejný přehled pouze ke čtení vůči původnímu
 konceptu po jeho zachycení či načtení souboru, nikoli pouze vůči předchozí
 úpravě. Undo a redo se v přehledu projeví, ale výchozí snímek nezmění.

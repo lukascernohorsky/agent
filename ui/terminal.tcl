@@ -111,6 +111,7 @@ while {1} {
         puts "Draft review: /draft-changes (compare against initial stage, no requests)."
         puts "Restore staged original: /draft-restore (one local undo step, never sends)."
         puts "Row ordering: /draft-order-lines FIRST LAST ascending|descending|reverse (literal, case-sensitive)."
+        puts "Trim trailing spaces and tabs: /draft-trim-lines FIRST LAST."
         puts "Row indentation: /draft-indent-lines FIRST LAST WIDTH, /draft-unindent-lines FIRST LAST WIDTH (1..16 exact spaces)."
         puts "Each ordinary prompt starts an independent request; this frontend does not keep conversation history."
         puts "The local transcript retains only successful displayed exchanges for this session; it is never sent with a request."
@@ -266,7 +267,7 @@ while {1} {
     # staged draft may itself be "/help" or another command-looking text:
     # send it as ordinary request data, without interpreting it again.
     set sendStaged 0
-    if {[regexp {^/draft-(begin|end|abort|show|info|send|discard|load|save|find|replace-all|replace-line|insert-line|delete-line|append-line|delete-lines|move-lines|copy-lines|replace-in-lines|order-lines|indent-lines|unindent-lines|show-lines|save-lines|changes|restore|eol|undo|redo)([ \t]|$)} $prompt -> action separator]} {
+    if {[regexp {^/draft-(begin|end|abort|show|info|send|discard|load|save|find|replace-all|replace-line|insert-line|delete-line|append-line|delete-lines|move-lines|copy-lines|replace-in-lines|order-lines|indent-lines|unindent-lines|trim-lines|show-lines|save-lines|changes|restore|eol|undo|redo)([ \t]|$)} $prompt -> action separator]} {
         set arg [string range $prompt [string length "/draft-$action$separator"] end]
         if {$action in {load save}} {
             if {$arg eq ""} {puts "Usage: /draft-$action PATH"; continue}
@@ -277,6 +278,11 @@ while {1} {
         } elseif {$action eq "order-lines"} {
             if {[string length $arg] > 32768 || [catch {llength $arg} argCount] || $argCount != 3} {
                 puts "Usage: /draft-order-lines FIRST LAST ascending|descending|reverse"
+                continue
+            }
+        } elseif {$action eq "trim-lines"} {
+            if {[string length $arg] > 32768 || [catch {llength $arg} argCount] || $argCount != 2} {
+                puts "Usage: /draft-trim-lines FIRST LAST"
                 continue
             }
         } elseif {$action in {indent-lines unindent-lines}} {
@@ -499,6 +505,24 @@ while {1} {
                         }
                         unchanged {puts "No draft changes"}
                         default {puts "Draft row ordering refused ($result); draft retained"}
+                    }
+                }
+            }
+            trim-lines {
+                if {$draft eq ""} {
+                    puts "No staged draft"
+                } else {
+                    lassign $arg first last
+                    lassign [::agent::draftRangeTrim $draft $first $last] result count next
+                    switch -- $result {
+                        ready {
+                            set draftUndo [::agent::draftHistoryPush $draftUndo $draft]
+                            set draftRedo {}
+                            set draft $next
+                            puts "Trimmed $count draft rows; draft staged"
+                        }
+                        unchanged {puts "No draft changes"}
+                        default {puts "Draft row trim refused ($result); draft retained"}
                     }
                 }
             }

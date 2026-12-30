@@ -1016,6 +1016,13 @@ byte limit can be edited. A changed operation is one undo step; no-op or
 refusal preserves text and history. Before is ignored. The current or
 parked draft remains unchanged until Apply, and nothing sends a request.
 
+**Trim trailing spaces/tabs** removes only ASCII spaces and tabs at the
+end of each selected logical row (First–Last), preserving leading and
+internal whitespace, Unicode whitespace, BOM and original LF/CRLF.
+It refuses a newly ambiguous separator or an empty unterminated final
+row. The 16,384-row limit applies; a change is one undo step. No-op or
+refusal preserves history, and nothing sends a request or applies the draft.
+
 **Review changes** compares the expanded draft against the snapshot taken
 when the editor opened. It reports exact UTF-8 bytes, logical row counts
 and leading BOM presence before and after the edits. It treats LF/CRLF and
@@ -1188,6 +1195,8 @@ undo step, while a refusal or no-op preserves history. Nothing sends.
 `/draft-unindent-lines FIRST LAST WIDTH` perform the same exact-space
 operations (WIDTH 1–16) locally. Successful changes take one undo step;
 no-op and invalid arguments preserve redo history. No request is sent.
+`/draft-trim-lines FIRST LAST` performs the same local trailing-space/tab
+cleanup on selected rows with exact boundary and undo semantics.
 `/draft-changes` gives the same read-only comparison against the original
 staged text (from capture or file load), not just the preceding edit. Undo
 and redo affect the reported changes but do not reset this baseline. A

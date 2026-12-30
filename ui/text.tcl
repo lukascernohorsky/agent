@@ -538,6 +538,43 @@ proc ::agent::draftRangeIndent {draft first last mode width} {
     if {[catch {::agent::draftFileBytes $next}]} {return [list invalid 0 $draft]}
     return [list ready $count $next]
 }
+# Trim only trailing ASCII spaces and tabs from selected logical rows.
+# Retain BOM, exact separators, outside rows, and the original EOF shape.
+proc ::agent::draftRangeTrim {draft first last} {
+    lassign [::agent::draftRangeBounds $draft $first $last] result rows left right
+    if {$result ne "ready"} {return [list $result 0 $draft]}
+    if {$rows > 16384} {return [list count 0 $draft]}
+    set bom [expr {[string index $draft 0] eq "\ufeff"}]
+    set start $left
+    set updated {}
+    if {$start == 0 && $bom} {append updated "\ufeff"; incr start}
+    set count 0
+    while {$start < $right} {
+        set nl [string first "\n" $draft $start]
+        set end [expr {$nl < 0 ? $right : $nl}]
+        set sep {}
+        if {$nl >= 0} {
+            set sep "\n"
+            if {$end > $start && [string index $draft [expr {$end-1}]] eq "\r"} {
+                incr end -1
+                set sep "\r\n"
+            }
+        }
+        set row [string range $draft $start [expr {$end-1}]]
+        set next [string trimright $row " \t"]
+        if {($sep eq "" && $next eq "") || ($sep eq "\n" && [string index $next end] eq "\r")} {
+            return [list ambiguous 0 $draft]
+        }
+        if {$next ne $row} {incr count}
+        append updated $next $sep
+        set start [expr {$nl < 0 ? $right : $nl+1}]
+    }
+    if {!$count} {return [list unchanged 0 $draft]}
+    set next "[string range $draft 0 [expr {$left-1}]]$updated[string range $draft $right end]"
+    if {!$bom && [string index $next 0] eq "\ufeff"} {return [list ambiguous 0 $draft]}
+    if {[catch {::agent::draftFileBytes $next}]} {return [list invalid 0 $draft]}
+    return [list ready $count $next]
+}
 # Reorder row *contents*, keeping the original separators at their
 # positions. Unlike moving a block, this keeps each slot's LF/CRLF/EOF
 # boundary. BOM is metadata, never a sortable character.

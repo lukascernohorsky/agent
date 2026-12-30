@@ -1080,7 +1080,7 @@ proc replaceDraftEditor {scope} {
 # Commit as one native Tk replacement, without touching either real draft.
 proc editDraftEditorRange {operation} {
     set body .draftEditor.body
-    if {$operation ni {delete move copy replace order indent unindent} || ![winfo exists $body]} {return 0}
+    if {$operation ni {delete move copy replace order indent unindent trim} || ![winfo exists $body]} {return 0}
     draftEditorModified
     set draft [$body get 1.0 end-1c]
     set first [.draftEditor.range.first get]
@@ -1091,6 +1091,8 @@ proc editDraftEditorRange {operation} {
         lassign [::agent::draftRangeReplace $draft $first $last $::draftEditorQuery $::draftEditorReplacement] result count next
     } elseif {$operation eq "order"} {
         lassign [::agent::draftRangeOrder $draft $first $last [.draftEditor.range.orderMode get]] result count next
+    } elseif {$operation eq "trim"} {
+        lassign [::agent::draftRangeTrim $draft $first $last] result count next
     } elseif {$operation in {indent unindent}} {
         lassign [::agent::draftRangeIndent $draft $first $last $operation [.draftEditor.range.indentWidth get]] result count next
     } else {
@@ -1109,6 +1111,7 @@ proc editDraftEditorRange {operation} {
             dict set messages mode "Choose ascending, descending or reverse"
             dict set messages count "More than 16384 rows; narrow the range"
         }
+        if {$operation eq "trim"} {dict set messages count "More than 16384 rows; narrow the range"}
         if {$operation in {indent unindent}} {
             dict set messages width "Choose 1 to 16 exact spaces"
             dict set messages count "More than 16384 rows; narrow the range"
@@ -1138,7 +1141,7 @@ proc editDraftEditorRange {operation} {
     draftEditorModified
     resetDraftEditorFind
     updateDraftEditorLine
-    set verb [dict get {move Moved delete Deleted copy Copied replace Replaced order Ordered indent Indented unindent Unindented} $operation]
+    set verb [dict get {move Moved delete Deleted copy Copied replace Replaced order Ordered indent Indented unindent Unindented trim Trimmed} $operation]
     .draftEditor.range.feedback configure -text "$verb $count [expr {$operation eq "replace" ? "literal matches" : "rows"}]"
     focus $body
     return $count
@@ -1456,6 +1459,7 @@ proc openDraftEditor {{scope current}} {
     .draftEditor.range.indentWidth set 4
     ttk::button .draftEditor.range.indent -text {Indent rows} -command [list editDraftEditorRange indent]
     ttk::button .draftEditor.range.unindent -text {Unindent rows} -command [list editDraftEditorRange unindent]
+    ttk::button .draftEditor.range.trim -text {Trim trailing spaces/tabs} -command [list editDraftEditorRange trim]
     ttk::label .draftEditor.range.rows -text ""
     ttk::label .draftEditor.range.feedback -text "" -wraplength 360
     grid .draftEditor.range.lfirst .draftEditor.range.first .draftEditor.range.llast .draftEditor.range.last .draftEditor.range.lbefore .draftEditor.range.before .draftEditor.range.delete .draftEditor.range.move -sticky w
@@ -1473,6 +1477,7 @@ proc openDraftEditor {{scope current}} {
     grid .draftEditor.range.indentWidth -row 5 -column 1 -sticky w
     grid .draftEditor.range.indent -row 5 -column 2 -columnspan 2 -sticky w
     grid .draftEditor.range.unindent -row 5 -column 4 -columnspan 3 -sticky w
+    grid .draftEditor.range.trim -row 6 -column 0 -columnspan 4 -sticky w
     ttk::frame .draftEditor.files
     ttk::button .draftEditor.files.insert -text "Insert text file..." -command insertDraftFile
     ttk::button .draftEditor.files.save -text "Save draft copy..." -command saveDraftCopy
