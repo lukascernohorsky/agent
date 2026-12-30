@@ -111,6 +111,8 @@ while {1} {
         puts "Draft review: /draft-changes (compare against initial stage, no requests)."
         puts "Restore staged original: /draft-restore (one local undo step, never sends)."
         puts "Row ordering: /draft-order-lines FIRST LAST ascending|descending|reverse (literal, case-sensitive)."
+        puts "Filter selected rows: /draft-filter-lines FIRST LAST keep|drop|unique|nonblank TEXT."
+        puts "Preview without editing: /draft-filter-preview FIRST LAST keep|drop|unique|nonblank TEXT."
         puts "Join/split selected rows: /draft-reshape-lines FIRST LAST join|split-lf|split-crlf DELIMITER."
         puts "Add/remove literal row prefix or suffix: /draft-affix-lines FIRST LAST add-prefix|remove-prefix|add-suffix|remove-suffix TEXT."
         puts "Convert leading tab stops: /draft-tab-lines FIRST LAST spaces|tabs WIDTH (1..16)."
@@ -270,7 +272,7 @@ while {1} {
     # staged draft may itself be "/help" or another command-looking text:
     # send it as ordinary request data, without interpreting it again.
     set sendStaged 0
-    if {[regexp {^/draft-(begin|end|abort|show|info|send|discard|load|save|find|replace-all|replace-line|insert-line|delete-line|append-line|delete-lines|move-lines|copy-lines|replace-in-lines|order-lines|indent-lines|unindent-lines|trim-lines|tab-lines|affix-lines|reshape-lines|show-lines|save-lines|changes|restore|eol|undo|redo)([ \t]|$)} $prompt -> action separator]} {
+    if {[regexp {^/draft-(begin|end|abort|show|info|send|discard|load|save|find|replace-all|replace-line|insert-line|delete-line|append-line|delete-lines|move-lines|copy-lines|replace-in-lines|order-lines|indent-lines|unindent-lines|trim-lines|tab-lines|affix-lines|reshape-lines|filter-lines|filter-preview|show-lines|save-lines|changes|restore|eol|undo|redo)([ \t]|$)} $prompt -> action separator]} {
         set arg [string range $prompt [string length "/draft-$action$separator"] end]
         if {$action in {load save}} {
             if {$arg eq ""} {puts "Usage: /draft-$action PATH"; continue}
@@ -281,6 +283,11 @@ while {1} {
         } elseif {$action eq "order-lines"} {
             if {[string length $arg] > 32768 || [catch {llength $arg} argCount] || $argCount != 3} {
                 puts "Usage: /draft-order-lines FIRST LAST ascending|descending|reverse"
+                continue
+            }
+        } elseif {$action in {filter-lines filter-preview}} {
+            if {[string length $arg] > 32768 || [catch {llength $arg} argCount] || $argCount != 4} {
+                puts "Usage: /draft-$action FIRST LAST keep|drop|unique|nonblank TEXT"
                 continue
             }
         } elseif {$action eq "reshape-lines"} {
@@ -523,6 +530,28 @@ while {1} {
                         }
                         unchanged {puts "No draft changes"}
                         default {puts "Draft row ordering refused ($result); draft retained"}
+                    }
+                }
+            }
+            filter-lines - filter-preview {
+                if {$draft eq ""} {
+                    puts "No staged draft"
+                } else {
+                    lassign $arg first last mode query
+                    lassign [::agent::draftRangeFilter $draft $first $last $mode $query] result count next
+                    switch -- $result {
+                        ready {
+                            if {$action eq "filter-preview"} {
+                                puts "Would remove $count draft rows; no changes made"
+                            } else {
+                                set draftUndo [::agent::draftHistoryPush $draftUndo $draft]
+                                set draftRedo {}
+                                set draft $next
+                                puts "Removed $count draft rows; draft staged"
+                            }
+                        }
+                        unchanged {puts "No draft changes"}
+                        default {puts "Draft filter refused ($result); draft retained"}
                     }
                 }
             }

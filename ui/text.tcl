@@ -772,6 +772,63 @@ proc ::agent::draftRangeReshape {draft first last mode delimiter} {
     if {[catch {::agent::draftFileBytes $next}]} {return [list invalid 0 $draft]}
     return [list ready $count $next]
 }
+# Remove selected rows using literal matching, stable first-occurrence
+# deduplication, or ASCII blank-row filtering. Keep each surviving row's
+# exact original bytes, including its own terminator. Deleting the last
+# unterminated row intentionally leaves the preceding retained boundary.
+proc ::agent::draftRangeFilter {draft first last mode query} {
+    if {$mode ni {keep drop unique nonblank}} {return [list mode 0 $draft]}
+    if {$mode in {keep drop}} {
+        if {$query eq ""} {return [list empty 0 $draft]}
+        if {[regexp {[\r\n\x00]} $query]} {return [list invalid 0 $draft]}
+        if {[string length $query] > 4096 || [::agent::utf8Bytes $query] > 4096} {
+            return [list query 0 $draft]
+        }
+        if {[catch {::agent::draftFileBytes $query}]} {return [list invalid 0 $draft]}
+    } elseif {$query ne ""} {
+        # No silent disregard of a stale literal in a no-query mode.
+        return [list query-unused 0 $draft]
+    }
+    lassign [::agent::draftRangeBounds $draft $first $last] result rows left right
+    if {$result ne "ready"} {return [list $result 0 $draft]}
+    if {$rows > 16384} {return [list count 0 $draft]}
+    set bom [expr {[string index $draft 0] eq "\ufeff"}]
+    set start $left
+    set retained {}
+    if {$start == 0 && $bom} {append retained "\ufeff"; incr start}
+    set count 0
+    set seen {}
+    while {$start < $right} {
+        set nl [string first "\n" $draft $start]
+        set end [expr {$nl < 0 ? $right : $nl}]
+        if {$nl >= 0 && $end > $start && [string index $draft [expr {$end-1}]] eq "\r"} {
+            incr end -1
+        }
+        set nextStart [expr {$nl < 0 ? $right : $nl+1}]
+        set row [string range $draft $start [expr {$end-1}]]
+        switch -- $mode {
+            keep {set remove [expr {[string first $query $row] < 0}]}
+            drop {set remove [expr {[string first $query $row] >= 0}]}
+            unique {
+                set remove [dict exists $seen $row]
+                if {!$remove} {dict set seen $row 1}
+            }
+            nonblank {set remove [expr {[string trim $row " \t"] eq ""}]}
+        }
+        if {$remove} {
+            incr count
+        } else {
+            append retained [string range $draft $start [expr {$nextStart-1}]]
+        }
+        set start $nextStart
+    }
+    if {!$count} {return [list unchanged 0 $draft]}
+    set next "[string range $draft 0 [expr {$left-1}]]$retained[string range $draft $right end]"
+    if {$next eq "" || $next eq "\ufeff"} {return [list empty-result 0 $draft]}
+    if {!$bom && [string index $next 0] eq "\ufeff"} {return [list ambiguous 0 $draft]}
+    if {[catch {::agent::draftFileBytes $next}]} {return [list invalid 0 $draft]}
+    return [list ready $count $next]
+}
 # Reorder row *contents*, keeping the original separators at their
 # positions. Unlike moving a block, this keeps each slot's LF/CRLF/EOF
 # boundary. BOM is metadata, never a sortable character.

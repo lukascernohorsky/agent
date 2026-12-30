@@ -1230,6 +1230,21 @@ and may not contain CR, LF or NUL. Original BOM, outside rows, final EOF
 shape and the 16,384 selected/result-row and byte limits are preserved;
 ambiguous boundaries are refused. Each changed operation is one undo
 step; no-op/refusal preserves history. Nothing sends.
+`/draft-filter-lines FIRST LAST keep|drop|unique|nonblank TEXT`
+filters selected logical rows; `/draft-filter-preview` with the same
+arguments reports how many would be removed without editing. In the
+expanded editor choose a filter mode and literal, then select **Preview
+filter** or explicitly **Apply filter**. Keep/drop match a case-sensitive
+literal anywhere in the row; unique keeps the first occurrence of each
+exact row body within the selection; nonblank removes only empty and
+ASCII space/tab-only rows. Use `{}` (or an empty GUI input) with unique
+and nonblank. TEXT for keep/drop must be nonempty, at most 4096 UTF-8 bytes
+and contain no CR, LF or NUL. Each retained row keeps its original exact
+terminator; deleting a final unterminated row leaves the previous retained
+terminator, as with ordinary row deletion. The original BOM and outside
+rows are preserved. Removing the entire draft, exposing a new leading
+BOM, and selecting more than 16,384 rows are refused. Apply is one undo
+step; preview, refusal and no-op preserve undo/redo and never send.
 `/draft-changes` gives the same read-only comparison against the original
 staged text (from capture or file load), not just the preceding edit. Undo
 and redo affect the reported changes but do not reset this baseline. A

@@ -6,6 +6,50 @@ namespace import ::tcltest::test
 set root [file dirname [file dirname [file normalize [info script]]]]
 source [file join $root ui text.tcl]
 set emoji [encoding convertfrom utf-8 [binary format H* f09f9880]]
+test draft-filter-literal-matrix {Literal keep/drop preserves selected survivors, BOM, mixed separators and outside rows} -body {
+    set cases 0
+    foreach literal [list {[x]} {a*b?} {\\} "č$emoji" "\t" {;} {#} "é"] {
+        foreach firstSep [list "\n" "\r\n"] {
+            foreach secondSep [list "\n" "\r\n"] {
+                foreach bom [list {} "\ufeff"] {
+                    set original "${bom}before\r\nA${literal}B$firstSep${literal}$secondSep\nx\r\nafter"
+                    set keep "${bom}before\r\nA${literal}B$firstSep${literal}${secondSep}after"
+                    set drop "${bom}before\r\n\nx\r\nafter"
+                    if {[::agent::draftRangeFilter $original 2 5 keep $literal] ne [list ready 2 $keep] ||
+                        [::agent::draftRangeFilter $original 2 5 drop $literal] ne [list ready 2 $drop]} {
+                        error "literal filter mismatch"
+                    }
+                    incr cases 2
+                }
+            }
+        }
+    }
+    set cases
+} -result 128
+test draft-filter-unique-blank {Stable first dedup by exact row content; ASCII blank removal, no Unicode whitespace collapse} -body {
+    set original "\ufeffone\r\none\nONE\r\n\t \r\n\n\n\u00a0\nlast"
+    list [::agent::draftRangeFilter $original 1 8 unique {}] \
+        [::agent::draftRangeFilter $original 2 8 nonblank {}] \
+        [::agent::draftRangeFilter "first\nfirst\nlast" 2 3 unique {}] \
+        [::agent::draftRangeFilter "a\r\na\na" 1 3 unique {}] \
+        [::agent::draftRangeFilter "a\nb\nlast" 3 3 drop last]
+} -result [list [list ready 2 "\ufeffone\r\nONE\r\n\t \r\n\n\u00a0\nlast"] \
+    [list ready 3 "\ufeffone\r\none\nONE\r\n\u00a0\nlast"] \
+    [list unchanged 0 "first\nfirst\nlast"] [list ready 2 "a\r\n"] [list ready 1 "a\nb\n"]]
+test draft-filter-refusals {Refuse entire deletion, stale unused literal, exposed BOM, invalid query and excessive selected rows} -body {
+    set many [string repeat "\n" 16385]
+    list [::agent::draftRangeFilter "x\n" 1 1 drop x] \
+        [::agent::draftRangeFilter "\ufeffx" 1 1 keep y] \
+        [::agent::draftRangeFilter "x\n\ufeffy" 1 1 drop x] \
+        [::agent::draftRangeFilter x 1 1 unique x] \
+        [::agent::draftRangeFilter x 1 1 keep {}] \
+        [::agent::draftRangeFilter x 1 1 drop "\n"] \
+        [::agent::draftRangeFilter x 1 1 keep [string repeat é 2049]] \
+        [::agent::draftRangeFilter x 1 1 unknown {}] \
+        [::agent::draftRangeFilter x 0 1 drop x] \
+        [expr {[::agent::draftRangeFilter $many 1 16385 nonblank {}] eq [list count 0 $many]}]
+} -result [list [list empty-result 0 "x\n"] [list empty-result 0 "\ufeffx"] \
+    [list ambiguous 0 "x\n\ufeffy"] {query-unused 0 x} {empty 0 x} {invalid 0 x} {query 0 x} {mode 0 x} {line 0 x} 1]
 test draft-reshape-matrix {Join/split round trip with literal delimiters, Unicode, BOM and empty rows} -body {
     set cases 0
     foreach delimiter [list {,} {[x]} {a*b?} {\\} "č$emoji" "\t" {;} {#}] {
@@ -1599,6 +1643,23 @@ test terminal-draft-reshape-entry {Real join/split command with exact undo redo,
         [regexp -all {Draft replacement redone} $out] [regexp -all {reply:} $out] \
         [expr {[::agent::readDraftFile $outPath] eq $original}]
 } -cleanup {file delete -- $inPath $outPath} -result {0 2 1 1 1 0 1}
+test terminal-draft-filter-entry {Preview and application are separate, preview preserves redo, actual terminal never sends} -constraints utf8locale -setup {
+    close [file tempfile inPath]; file delete -- $inPath
+    close [file tempfile outPath]; file delete -- $outPath
+    set original "\ufeffkeep č $emoji\r\n\t \nkeep č $emoji\n\[x\]\r\nlast"
+    ::agent::writeNewDraftFile $inPath $original
+} -body {
+    set commands [list "/draft-load $inPath" {/draft-filter-preview 1 5 drop {[x]}} \
+        {/draft-filter-lines 1 5 drop {[x]}} /draft-undo \
+        {/draft-filter-preview 1 5 unique {}} {/draft-filter-preview 1 5 unique stale} /draft-redo \
+        {/draft-filter-lines 1 4 nonblank {}} {/draft-filter-lines 1 3 unique {}} \
+        "/draft-save $outPath" /status /quit]
+    lassign [terminal_run "[join $commands \n]\n"] status out
+    list $status [regexp -all {Would remove 1 draft rows; no changes made} $out] \
+        [regexp -all {Removed 1 draft rows; draft staged} $out] [regexp -all {Draft filter refused} $out] \
+        [regexp -all {Draft replacement redone} $out] [regexp -all {reply:} $out] \
+        [expr {[::agent::readDraftFile $outPath] eq "\ufeffkeep č $emoji\r\nlast"}]
+} -cleanup {file delete -- $inPath $outPath} -result {0 2 3 1 1 0 1}
 ::tcltest::removeFile terminal-mock.tcl
 # Use tclsh deliberately: --help and malformed arguments need no Tk display.
 foreach {name launch} {gui wish terminal tclsh} {

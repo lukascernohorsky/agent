@@ -477,6 +477,22 @@ CR, LF či NUL. Zachová BOM, ostatní řádky, konečný tvar EOF a limit
 16 384 vybraných či výsledných řádků a bajtový limit; nejednoznačné
 hranice odmítne. Změna je jediný lokální krok undo; odmítnutí či shoda
 zachová historii. Nic se neodesílá.
+`/draft-filter-lines FIRST LAST keep|drop|unique|nonblank TEXT`
+filtruje vybrané řádky; `/draft-filter-preview` se stejnými argumenty
+oznámí počet řádků k odstranění bez úpravy. V rozšířeném editoru zvolte
+režim a literál, potom **Preview filter** nebo výslovně **Apply filter**.
+Keep/drop vyhledávají přesný literál s rozlišením velikosti písmen v
+libovolné části řádku; unique zachová první výskyt každého přesného
+obsahu v rozsahu a nonblank odstraní pouze prázdné řádky či řádky
+tvořené ASCII mezerami a tabulátory. U unique/nonblank použijte `{}`
+nebo prázdný vstup GUI. TEXT pro keep/drop musí být neprázdný, nejvýše
+4096 bajtů UTF-8, bez CR, LF či NUL. Každý zachovaný řádek si ponechá
+svůj přesný původní oddělovač; odstranění posledního neukončeného řádku
+ponechá předchozí zachovaný oddělovač jako při běžném smazání řádku.
+Původní BOM a řádky mimo rozsah zůstanou zachovány. Odmítnuto je
+vyprázdnění konceptu, vznik nové úvodní BOM a více než 16 384 řádků.
+Apply je jeden krok undo; náhled, odmítnutí či shoda zachová undo/redo
+a nic se neodesílá.
 `/draft-changes` poskytne stejný přehled pouze ke čtení vůči původnímu
 konceptu po jeho zachycení či načtení souboru, nikoli pouze vůči předchozí
 úpravě. Undo a redo se v přehledu projeví, ale výchozí snímek nezmění.
