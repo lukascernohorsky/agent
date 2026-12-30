@@ -111,6 +111,7 @@ while {1} {
         puts "Draft review: /draft-changes (compare against initial stage, no requests)."
         puts "Restore staged original: /draft-restore (one local undo step, never sends)."
         puts "Row ordering: /draft-order-lines FIRST LAST ascending|descending|reverse (literal, case-sensitive)."
+        puts "Add/remove literal row prefix or suffix: /draft-affix-lines FIRST LAST add-prefix|remove-prefix|add-suffix|remove-suffix TEXT."
         puts "Convert leading tab stops: /draft-tab-lines FIRST LAST spaces|tabs WIDTH (1..16)."
         puts "Trim trailing spaces and tabs: /draft-trim-lines FIRST LAST."
         puts "Row indentation: /draft-indent-lines FIRST LAST WIDTH, /draft-unindent-lines FIRST LAST WIDTH (1..16 exact spaces)."
@@ -268,7 +269,7 @@ while {1} {
     # staged draft may itself be "/help" or another command-looking text:
     # send it as ordinary request data, without interpreting it again.
     set sendStaged 0
-    if {[regexp {^/draft-(begin|end|abort|show|info|send|discard|load|save|find|replace-all|replace-line|insert-line|delete-line|append-line|delete-lines|move-lines|copy-lines|replace-in-lines|order-lines|indent-lines|unindent-lines|trim-lines|tab-lines|show-lines|save-lines|changes|restore|eol|undo|redo)([ \t]|$)} $prompt -> action separator]} {
+    if {[regexp {^/draft-(begin|end|abort|show|info|send|discard|load|save|find|replace-all|replace-line|insert-line|delete-line|append-line|delete-lines|move-lines|copy-lines|replace-in-lines|order-lines|indent-lines|unindent-lines|trim-lines|tab-lines|affix-lines|show-lines|save-lines|changes|restore|eol|undo|redo)([ \t]|$)} $prompt -> action separator]} {
         set arg [string range $prompt [string length "/draft-$action$separator"] end]
         if {$action in {load save}} {
             if {$arg eq ""} {puts "Usage: /draft-$action PATH"; continue}
@@ -279,6 +280,11 @@ while {1} {
         } elseif {$action eq "order-lines"} {
             if {[string length $arg] > 32768 || [catch {llength $arg} argCount] || $argCount != 3} {
                 puts "Usage: /draft-order-lines FIRST LAST ascending|descending|reverse"
+                continue
+            }
+        } elseif {$action eq "affix-lines"} {
+            if {[string length $arg] > 32768 || [catch {llength $arg} argCount] || $argCount != 4} {
+                puts "Usage: /draft-affix-lines FIRST LAST add-prefix|remove-prefix|add-suffix|remove-suffix TEXT"
                 continue
             }
         } elseif {$action eq "tab-lines"} {
@@ -511,6 +517,24 @@ while {1} {
                         }
                         unchanged {puts "No draft changes"}
                         default {puts "Draft row ordering refused ($result); draft retained"}
+                    }
+                }
+            }
+            affix-lines {
+                if {$draft eq ""} {
+                    puts "No staged draft"
+                } else {
+                    lassign $arg first last mode affix
+                    lassign [::agent::draftRangeAffix $draft $first $last $mode $affix] result count next
+                    switch -- $result {
+                        ready {
+                            set draftUndo [::agent::draftHistoryPush $draftUndo $draft]
+                            set draftRedo {}
+                            set draft $next
+                            puts "Changed affix on $count draft rows; draft staged"
+                        }
+                        unchanged {puts "No draft changes"}
+                        default {puts "Draft affix refused ($result); draft retained"}
                     }
                 }
             }

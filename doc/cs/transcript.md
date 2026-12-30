@@ -453,6 +453,17 @@ to tabs** s volbou Width. Druhý režim použije celé tabulátory a zbývajíc�
 mezery. Vnitřní tabulátory, BOM, LF/CRLF a konec souboru se nemění.
 Platí limit 16 384 řádků a bajtový limit; změna je jediný lokální krok
 undo. Odmítnutí či shoda zachová historii, nic se neodesílá.
+`/draft-affix-lines FIRST LAST add-prefix|remove-prefix|add-suffix|remove-suffix TEXT`
+přidá nebo odebere jeden přesný doslovný prefix či suffix na každém
+vybraném řádku. Stejnou operaci poskytuje volba režimu, textové pole a
+tlačítko **Apply affix** v rozšířeném editoru. Odebrání mění pouze řádky
+s přesnou shodou na příslušném okraji; bez regulárních výrazů či vyhodnocení.
+Například `/draft-affix-lines 1 3 add-prefix {> }` ocituje tři řádky.
+TEXT musí být neprázdný, nejvýše 4096 bajtů UTF-8, bez CR, LF či NUL.
+BOM, původní oddělovače, ostatní řádky a tvar EOF zůstávají zachovány;
+nejednoznačné hranice se odmítají. Platí limit 16 384 řádků a bajtový
+limit konceptu. Úspěšná změna je jediný lokální krok undo; odmítnutí
+či shoda zachová historii. Nic se neodesílá.
 `/draft-changes` poskytne stejný přehled pouze ke čtení vůči původnímu
 konceptu po jeho zachycení či načtení souboru, nikoli pouze vůči předchozí
 úpravě. Undo a redo se v přehledu projeví, ale výchozí snímek nezmění.

@@ -6,6 +6,55 @@ namespace import ::tcltest::test
 set root [file dirname [file dirname [file normalize [info script]]]]
 source [file join $root ui text.tcl]
 set emoji [encoding convertfrom utf-8 [binary format H* f09f9880]]
+test draft-affix-matrix {Literal prefix/suffix add-remove, mixed separators and Unicode content} -body {
+    set cases 0
+    foreach affix [list {> } {[x]} {a*b?} {\\} "č$emoji" "\t" {;} {#}] {
+        foreach side {prefix suffix} {
+            foreach end [list {} "\n" "\r\n"] {
+                foreach bom [list {} "\ufeff"] {
+                    set original "${bom}first\r\n\tKeep\n\nlast$end"
+                    set firstRow [expr {$side eq "prefix" ? "${affix}first" : "first$affix"}]
+                    set lastRow [expr {$side eq "prefix" ? "${affix}last" : "last$affix"}]
+                    set wanted "$bom$firstRow\r\n\tKeep\n$affix\n$lastRow$end"
+                    lassign [::agent::draftRangeAffix $original 1 1 add-$side $affix] r1 c1 mid
+                    lassign [::agent::draftRangeAffix $mid 3 4 add-$side $affix] r2 c2 changed
+                    if {$changed ne $wanted || [list $r1 $c1 $r2 $c2] ne {ready 1 ready 2}} {error "add mismatch"}
+                    lassign [::agent::draftRangeAffix $changed 1 1 remove-$side $affix] r1 c1 mid
+                    lassign [::agent::draftRangeAffix $mid 3 4 remove-$side $affix] r2 c2 back
+                    if {$back ne $original || [list $r1 $c1 $r2 $c2] ne {ready 1 ready 2}} {error "remove mismatch"}
+                    incr cases
+                }
+            }
+        }
+    }
+    set cases
+} -result 96
+test draft-affix-refusals {Unmatched, literal match once, ambiguous boundaries, size and row limits} -body {
+    set d "[string repeat x 1048574]\nz"
+    set many [string repeat "\n" 16385]
+    list [::agent::draftRangeAffix "foo\nbar" 1 2 remove-prefix z] \
+        [::agent::draftRangeAffix "xxfoo\nfoo" 1 2 remove-prefix x] \
+        [::agent::draftRangeAffix "fooxx\nfoo" 1 2 remove-suffix x] \
+        [::agent::draftRangeAffix "last!" 1 1 remove-suffix last!] \
+        [::agent::draftRangeAffix "a\rx\ny" 1 1 remove-suffix x] \
+        [::agent::draftRangeAffix "x\ufeffa\ny" 1 1 remove-prefix x] \
+        [::agent::draftRangeAffix x 1 1 add-prefix "\ufeff"] \
+        [::agent::draftRangeAffix x 1 1 add-suffix "\n"] \
+        [::agent::draftRangeAffix x 1 1 add-suffix ""] \
+        [::agent::draftRangeAffix x 1 1 invalid q] \
+        [expr {[::agent::draftRangeAffix x 1 1 add-prefix [string repeat é 2049]] eq {affix 0 x}}] \
+        [expr {[::agent::draftRangeAffix $d 1 1 add-prefix x] eq [list over 0 $d]}] \
+        [expr {[::agent::draftRangeAffix $many 1 16385 add-suffix x] eq [list count 0 $many]}]
+} -result [list [list unchanged 0 "foo\nbar"] [list ready 1 "xfoo\nfoo"] [list ready 1 "foox\nfoo"] \
+    [list ambiguous 0 "last!"] [list ambiguous 0 "a\rx\ny"] [list ambiguous 0 "x\ufeffa\ny"] [list ambiguous 0 x] \
+    [list invalid 0 x] [list empty 0 x] [list mode 0 x] 1 1 1]
+test draft-affix-exact-budget {Reach exactly one MiB, refuse one additional byte, keep result and baseline exact} -body {
+    set base "[string repeat x 1048573]\nz"
+    lassign [::agent::draftRangeAffix $base 2 2 add-prefix q] state count exact
+    lassign [::agent::draftRangeAffix $exact 2 2 add-suffix q] refusal changes kept
+    list $state $count [::agent::utf8Bytes $exact] $refusal $changes [expr {$kept eq $exact}] \
+        [expr {[::agent::draftRangeAffix $exact 2 2 remove-prefix q] eq [list ready 1 $base]}]
+} -result {ready 1 1048576 over 0 1 1}
 test draft-tab-stop-matrix {Both canonical modes preserve indentation width, separators, BOM, outside rows, and interior tabs} -body {
     set cases 0
     foreach width {1 2 3 4 5 8 16} {
@@ -1468,6 +1517,22 @@ test terminal-draft-tabs-entry {Both actual tab conversion commands keep exact t
         [regexp -all {Usage: /draft-tab-lines} $out] [regexp -all {Draft replacement redone} $out] \
         [regexp -all {reply:} $out] [expr {[::agent::readDraftFile $outPath] eq "\ufeff\tč $emoji\tX\r\n\t \nlast"}]
 } -cleanup {file delete -- $inPath $outPath} -result {0 2 1 1 1 1 0 1}
+test terminal-draft-affix-entry {Real command with literal Tcl list argument, undo, redo, refusal and no request} -constraints utf8locale -setup {
+    close [file tempfile inPath]; file delete -- $inPath
+    close [file tempfile outPath]; file delete -- $outPath
+    set original "\ufeffč $emoji\r\n\nlast"
+    ::agent::writeNewDraftFile $inPath $original
+} -body {
+    set commands [list "/draft-load $inPath" {/draft-affix-lines 1 3 add-prefix {[x] }} /draft-undo \
+        {/draft-affix-lines 1 3 remove-prefix z} {/draft-affix-lines 1 3 bogus x} /draft-redo \
+        {/draft-affix-lines 1 3 add-suffix {?}} {/draft-affix-lines 1 3 remove-prefix {[x] }} \
+        {/draft-affix-lines 1 3 remove-suffix {?}} "/draft-save $outPath" /status /quit]
+    lassign [terminal_run "[join $commands \n]\n"] status out
+    list $status [regexp -all {Changed affix on 3 draft rows} $out] \
+        [regexp -all {Draft affix refused} $out] [regexp -all {No draft changes} $out] \
+        [regexp -all {Draft replacement redone} $out] [regexp -all {reply:} $out] \
+        [expr {[::agent::readDraftFile $outPath] eq $original}]
+} -cleanup {file delete -- $inPath $outPath} -result {0 4 1 1 1 0 1}
 ::tcltest::removeFile terminal-mock.tcl
 # Use tclsh deliberately: --help and malformed arguments need no Tk display.
 foreach {name launch} {gui wish terminal tclsh} {

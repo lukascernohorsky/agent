@@ -1205,6 +1205,17 @@ the maximum number of full tabs followed by residual spaces. Interior
 tabs, BOM, LF/CRLF, and EOF boundaries are unchanged. The 16,384-row
 and prompt byte limits apply; each change is one local undo step.
 No-op or refusal preserves history, and nothing sends.
+`/draft-affix-lines FIRST LAST add-prefix|remove-prefix|add-suffix|remove-suffix TEXT`
+adds or removes one exact literal affix on each selected logical row.
+Use the expanded editor's affix operation selector, text field and
+**Apply affix** button for the same operation. Removal only affects rows
+that match exactly at the chosen edge; no regex or evaluation occurs.
+For example, `/draft-affix-lines 1 3 add-prefix {> }` quotes three rows.
+TEXT must be nonempty, at most 4096 UTF-8 bytes, and contain no CR, LF or
+NUL. BOM, original separators, untouched rows and EOF shape are preserved;
+ambiguous boundaries are refused. The 16,384-row and prompt byte limits
+apply. One successful operation takes one undo step; refusal and no-op
+preserve history. Nothing sends.
 `/draft-changes` gives the same read-only comparison against the original
 staged text (from capture or file load), not just the preceding edit. Undo
 and redo affect the reported changes but do not reset this baseline. A
