@@ -1417,3 +1417,5 @@ The combined draft stays within the 1 MiB UTF-8 budget. Review with
 `/draft-show` and explicitly use `/draft-send` only when ready.
 The GUI's existing **Insert UTF-8 text file** action provides the same
 local insertion at the caret or selected range in the expanded draft editor.
+
+[Optional defensive qualification](doc/defensive-qualification.md) records stack usage and instrumented ordinary native tests separately from the normal CI matrix.

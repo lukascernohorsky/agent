@@ -1,0 +1,39 @@
+name: Linux defensive qualification
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  defensive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: lukascernohorsky/libai
+          ref: 30ac97d8347cb30a6b5892f3b1802d2c3de23b3294f50019fff27bbc4228c296
+          path: .ci-libai
+          persist-credentials: false
+      - name: Install ordinary native test tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends build-essential binutils pkg-config libcurl4-openssl-dev tcl
+      - name: Instrumented native tests and stack report
+        shell: bash
+        run: |
+          set -euo pipefail
+          sh ci/defensive-qualification.sh "$GITHUB_WORKSPACE/.ci-libai" "$RUNNER_TEMP/agent-defensive" 2>&1 | tee "$RUNNER_TEMP/agent-defensive.log"
+      - name: Preserve qualification results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-defensive-results
+          path: |
+            ${{ runner.temp }}/agent-defensive.log
+            ${{ runner.temp }}/agent-defensive/compiler.txt
+            ${{ runner.temp }}/agent-defensive/sanitized-agent.dynamic
+            ${{ runner.temp }}/agent-defensive/stack-*.tsv
+          if-no-files-found: warn
