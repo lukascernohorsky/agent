@@ -8,6 +8,12 @@ display server; the C unit tests do not require libai.
 
 ## Build and installation
 
+For the coordinated stable snapshot, use `stable/ci-2026-12-30` in
+both Agent and libai. The exact qualified versions and test results are
+listed in [Tests and qualification](#tests-and-qualification).
+Development checkouts and older compatible SDKs may support different
+optional features; do not infer qualification from the branch name alone.
+
 Build libai first. With C17, GNU make or BSD make, pkg-config and libcurl
 development files installed, run from the Agent checkout:
 
@@ -387,6 +393,28 @@ and retained bytes without changing history or contacting a provider.
 
 ## Tests and qualification
 
+### Stable checkpoint: 2026-12-30
+
+`stable/ci-2026-12-30` preserves the qualified Agent commit
+`fa995a6c807ae5714b54b53ca9991d11765e006abce363f6b098dd0c0eaa3ccf`.
+The native workflows verify the exact libai #115 checkout
+`30ac97d8347cb30a6b5892f3b1802d2c3de23b3294f50019fff27bbc4228c296`,
+tree `ffd19c36afc70dc75c7bf65819cbb79a951e151cc96fd77837fd31d072dc54a4`.
+After integration into main, all four Agent jobs passed:
+[C17 #396](https://github.com/lukascernohorsky/agent/actions/runs/52845288017)
+and [Native make #290](https://github.com/lukascernohorsky/agent/actions/runs/52845287975)
+(GNU make on Linux, BSD make on Linux and native FreeBSD). All three native
+jobs ran 164/164 Tcl text tests and 147/147 real Tk tests, with zero skipped
+or failed cases in those suites. The FreeBSD job recorded both kernel and
+userland at 15.2-RELEASE and emitted `FREEBSD_AGENT_NATIVE_QUALIFIED`.
+Libai independently passed 3/3 jobs and IDE 11/11 for the coordinated
+18/18-job qualification. This tests the pinned package, local fixtures and
+native frontends; it is not evidence that a live model, macOS or Windows
+Agent build, remote service, packaging release, or autonomous tools have
+been qualified. Older results below remain historical, not current pins.
+
+### Test workflow and historical checkpoints
+
 The [C17 test workflow](.github/workflows/ci.yml) runs `make check`
 using an injected backend and does not require the separate libai checkout.
 The [native make workflow](.github/workflows/native-make.yml) runs on
@@ -426,8 +454,8 @@ all native jobs verify that exact pin. Libai native #124 and C17 #230
 completed successfully (3/3 jobs). Agent C17 remains independent of libai. The earlier
 text-metadata qualification candidate pinned libai #94 at commit
 `0d04782e1637b1712bca2c252ec96bfdfd1c8e77ba3e773753533e66546f43b0`
-and tree `a1d4a3e5e86eb853914e8a6ce83baf2f57ac54aa876c847816a2a3b195f5288c`. The current
-sampling candidate pins libai #95 at commit
+and tree `a1d4a3e5e86eb853914e8a6ce83baf2f57ac54aa876c847816a2a3b195f5288c`. The historical
+sampling candidate pinned libai #95 at commit
 `3f4244af030407a28aeaaeecf024483486de83424d1a54d34fe62a6f37fcb19d`
 and tree `ac2cf2ec3d587ddc41926ca7def27d278587794e7720a64fdccaf656508ec618`.
 
@@ -499,11 +527,15 @@ builds libai with native make. Native Make #102 passed 44/44 GUI tests in both L
 ## Development roadmap
 
 The original roadmap listed A05 TUI, A06 optional Tk GUI and A07–A08
-context and sessions. Those areas now have the implementations described
-here, but are still under development. The later roadmap areas remain
-planned, not enabled by these frontends: A09–A11 permissions and reviewed
-tools; A12–A15 VCS, MCP, ACP and optional IDE integration; A16–A20 remote
-sessions, service mode, delegation, adapters and packaging.
+context and sessions. The stable snapshot qualifies the native CLI and
+optional terminal/Tk frontends described here, including explicit local
+draft editing, transcript selection and review before a separate Send.
+This does not implement tool authorization or automatic execution.
+The later roadmap areas remain planned, not enabled by these frontends:
+A09–A11 permissions and reviewed tools; A12–A15 VCS, MCP, ACP and optional
+IDE integration; A16–A20 remote sessions, service mode, delegation,
+adapters and packaging. Real model/provider and deployment qualification
+remain separate from the isolated fixture tests.
 
 ## Optional frontends
 
@@ -1276,14 +1308,15 @@ draft, or successful send clears history. History is session-local and
 never sends a request. Unknown `/draft-*` commands are refused locally,
 never sent.
 
-The failed-prompt recovery candidate is locally qualified against the
-relocated libai #99 SDK (commit
+At its original development checkpoint, the failed-prompt recovery
+candidate was locally qualified against the relocated libai #99 SDK (commit
 `13c9603881bc8a38f4ff8dec6aec9caa6b44363acc05dc2d244f08b784eff4d3`,
 tree `7796f4ec70cfcdc3a0c3bf42d41f0c6c23b4cde29f85b0897964ce19e1a42025`).
 GNU/BSD native headless integration and staged install passed; the five
 new GUI recovery scenarios passed with a headless widget model using
 the real Tcl callbacks, including a real local child exit failure. Actual
-Tk widget qualification remains pending hosted CI. This feature does not
+Tk qualification was pending at that historical checkpoint; the later
+stable snapshot passed the complete Tk suite listed above. This feature did not
 consume the new libai cache-detail interface.
 
 For token-usage-enabled native interactive builds with the detailed
@@ -1320,15 +1353,15 @@ SDKs retain the measured-sum display.
 
 ### Coordinated native qualification
 
-The current CI dependency is libai #105, exact qualified checkout
+The historical CI checkpoint used libai #105, exact qualified checkout
 `3e75ef5b504db1c3ae2bdf722847e05bc4080414d702385e742690077054cbbf`,
 tree `1a1efce954fddacd8cc17aa4d45a75b8bce002695f8c177c93cf689efdd151a9`.
 Libai Native Make #156 (GNU/BSD) and C17 #262 completed all three
 jobs. The installed archive and public headers are usable without
 changing existing Agent API behavior. The local GNU and BSD make suites
 each passed all 101 Tcl text cases, native C and loopback checks, and
-installed frontend checks against the relocated #105 package. Actual Tk
-and native FreeBSD qualification remain separate.
+installed frontend checks against the relocated #105 package. At that
+checkpoint, actual Tk and native FreeBSD qualification were separate.
 
 An explicitly selected push to `tests/agent-linux-native-*` runs the
 native GNU/BSD make and C17 Linux lanes without allocating a FreeBSD VM.

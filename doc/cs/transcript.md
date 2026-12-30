@@ -3,6 +3,9 @@
 [English README](../../README.md)
 
 Přepis zobrazuje pouze místně uchovávaný text, nikoli kontext modelu.
+Stabilní koordinované sestavení z 30. 12. 2026 je zachyceno v části
+[Ověření stabilní verze](#ověření-stabilní-verze-30122026). Pro reprodukci
+použijte větev `stable/ci-2026-12-30` Agenta i libai.
 Vyhledávání a ovládací prvky přepisu neodesílají připravený dotaz.
 
 - **Transcript tools** nebo klávesa F8 zobrazí/skryjí panely navigace,
@@ -554,6 +557,31 @@ modelu také zruší předchozí měření a pozorování. Tcl GUI a
 terminál spouštějí nezávislé jednorázové chaty, proto tento trvalý
 kontextový příkaz náleží pouze nativnímu interaktivnímu CLI.
 
+## Ověření stabilní verze 30.12.2026
+
+Větev `stable/ci-2026-12-30` obsahuje ověřený commit Agenta
+`fa995a6c807ae5714b54b53ca9991d11765e006abce363f6b098dd0c0eaa3ccf`.
+Nativní CI používá přesnou libai #115, commit
+`30ac97d8347cb30a6b5892f3b1802d2c3de23b3294f50019fff27bbc4228c296`,
+strom `ffd19c36afc70dc75c7bf65819cbb79a951e151cc96fd77837fd31d072dc54a4`.
+Po začlenění do main prošly všechny čtyři úlohy Agenta:
+[C17 #396](https://github.com/lukascernohorsky/agent/actions/runs/52845288017)
+a [Native make #290](https://github.com/lukascernohorsky/agent/actions/runs/52845287975).
+Ve všech třech nativních bězích (GNU make a BSD make na Linuxu, nativní
+FreeBSD) prošlo 164/164 textových testů Tcl a 147/147 skutečných testů Tk,
+bez přeskočených či neúspěšných případů v těchto sadách. FreeBSD zaznamenal
+jádro i uživatelský prostor 15.2-RELEASE a `FREEBSD_AGENT_NATIVE_QUALIFIED`.
+Samostatné libai prošlo 3/3 úloh, IDE 11/11; koordinované ověření tedy
+zahrnovalo 18/18 úloh. Nejde o ověření skutečného modelu, Agenta na macOS
+nebo Windows, vzdálené služby, vydaného balíčku či autonomních nástrojů.
+Starší výsledky níže jsou historické kontrolní body.
+
+Příprava dotazu z přepisu, vložení souboru, místní úpravy, náhled a
+historie změn jsou oddělené od odeslání. V terminálu použijte následně
+`/draft-show` a teprve výslovný `/draft-send`, v GUI samostatné Send.
+Agent je samostatný; plná integrace IDE, nástrojová oprávnění a vzdálené
+relace jsou nadále v plánu, nikoli automaticky aktivní.
+
 ## Nativní ověření FreeBSD
 
 Workflow Native make doplňuje samostatný virtuální stroj FreeBSD 15.2.
@@ -740,7 +768,7 @@ přesnou podobu čísel na drátě, výchozí a částečné hodnoty, neplatná
 místní nastavení, odmítnutí serveru i obnovení historie pro oba adaptéry
 pouze proti izolovanému localhostu.
 
-Kandidát nastavení vzorkování připíná libai #95, commit
+Historický kandidát nastavení vzorkování připínal libai #95, commit
 `3f4244af030407a28aeaaeecf024483486de83424d1a54d34fe62a6f37fcb19d`,
 strom `ac2cf2ec3d587ddc41926ca7def27d278587794e7720a64fdccaf656508ec618`.
 
@@ -775,13 +803,14 @@ označen jako nedostupný. Starší kompatibilní SDK zůstává u součtů.
 
 ### Koordinované ověření nativního sestavení
 
-Aktuální závislost CI je libai #105, přesný ověřený checkout
+Historický kontrolní bod CI používal libai #105, přesný ověřený checkout
 `3e75ef5b504db1c3ae2bdf722847e05bc4080414d702385e742690077054cbbf`,
 strom `1a1efce954fddacd8cc17aa4d45a75b8bce002695f8c177c93cf689efdd151a9`.
 Libai Native Make #156 (GNU/BSD) a C17 #262 prošly všemi třemi úlohami.
 Lokální GNU i BSD make prošly všemi 101 textovými testy Tcl,
 nativními C testy, loopback testy a kontrolou přemístěné instalace
-proti #105; skutečné Tk a FreeBSD ověření jsou samostatné.
+proti #105; v tomto historickém bodě bylo skutečné Tk a FreeBSD
+ověření samostatné.
 
 Výslovně zvolený push do `tests/agent-linux-native-*` ověřuje nativní
 sestavení GNU/BSD make a C17 v Linuxu bez alokace FreeBSD VM. Nejde o
