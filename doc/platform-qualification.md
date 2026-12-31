@@ -201,3 +201,41 @@ oktalové hodnoty Tcl 9. Číselný režim ze stat zachovává přesnou kontrolu
 0600. FreeBSD kernel prokázal vyčerpání paměti/swapu a ukončení
 Tcl/Tk/Xvfb bez celkového výsledku. Sledujeme začátky a úspěchy jednotlivých
 testů, abychom určili aktivní test; žádný test ani paměťový limit neměníme.
+
+Fifth Agent Unix CI: Debian, Fedora, NetBSD and OpenBSD succeeded, including
+the numeric archive-mode assertion on Tcl 9. The FreeBSD job
+`164211939756`
+passed GUI tests 1–111, including wheel 57, before kernel memory reclaim killed
+Tcl/Tk and Xvfb during test 112. That existing native regression inserts an
+exact 1 MiB single-line UTF-8 file and scrolls the caret to the insertion end.
+
+The Tk 9.1.0 [Text layout source](https://github.com/tcltk/tk/blob/core-9-1-0/generic/tkTextDisp.c)
+shows a plausible direct cause: CharLayoutProc copies the remaining logical
+segment into a DString and then shortens its logical length;
+[Tcl 9.1.0 DStringSetLength](https://github.com/tcltk/tcl/blob/core-9-1-0/generic/tclUtil.c)
+retains its allocation when shortened. MeasureUp retains a list of the
+display lines it builds before freeing them, as reached from Text see.
+A very long wrapped logical line can therefore require disproportionately
+large temporary storage. This source-based diagnosis is not an isolated
+native reproducer of the Tk dependency defect.
+
+On X11 Tk 9.1 the expanded draft switches to native no-wrap with a horizontal
+scrollbar only while a logical line exceeds 8192 UTF-8 bytes. The display
+threshold does not alter text, caret, selection, undo, or the 1 MiB file and
+prompt limits; normal wrapping is restored once all lines are short again.
+Widget execution traces prepare the display mode before large inserts and
+undo/redo, and restore it synchronously after insert, replace, delete,
+undo and redo before subsequent native scrolling. Test 112 remains
+unchanged; a further native GUI regression checks exact bytes, caret,
+selection, horizontal movement, restored wrapping and undo/redo. Actual
+FreeBSD qualification is still required; no increase of VM RAM or swap or
+waiver of any existing assertion.
+
+Česky: Unix CI #5 potvrdilo opravu archivu, zbývá FreeBSD Tk 9.1. Test 112
+ukončila paměťová chyba při vložení přesného 1 MiB dlouhého řádku.
+Zdroj Tk ukazuje neúměrnou dočasnou alokaci při rozvržení zalomeného řádku.
+Na zasaženém Tk 9.1/X11 přepíná editor při dlouhém logickém řádku pouze
+způsob zobrazení na nativní vodorovný posuv, po zkrácení obnovuje zalamování.
+Bajty, pozice, výběr, undo a limity vstupu zůstávají beze změny. Původní
+test se zachovává, další ověřuje obnovení režimu a posun. Skutečné ověření
+na FreeBSD ještě musí projít.

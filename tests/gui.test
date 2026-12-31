@@ -3321,5 +3321,49 @@ test agent-gui-draft-file-row-parity {Native row-boundary file insertion matches
     rename tk_getOpenFile {}; rename realGetDraftFile tk_getOpenFile
     file delete -- $draftPath; closeDraftEditor; .prompt delete 0 end
 } -result {1 1 1 old {}}
+test agent-gui-draft-long-line-wrap {Large logical line uses bounded native horizontal layout on affected Tk; normal wrapping and undo restore} -setup {
+    closeDraftEditor; .prompt delete 0 end; .prompt insert 0 short
+    openDraftEditor; update
+    set longLine [string repeat x 9000]
+    set affected [draftEditorLongLineFallback]
+} -body {
+    .draftEditor.body replace 1.0 end-1c $longLine
+    .draftEditor.body edit reset
+    .draftEditor.body mark set insert 1.5000
+    .draftEditor.body tag add sel 1.2 1.5
+    .draftEditor.body see insert
+    update
+    set initial [expr {[.draftEditor.body get 1.0 end-1c] eq $longLine &&
+        [.draftEditor.body index insert] eq "1.5000" &&
+        [.draftEditor.body tag ranges sel] eq {1.2 1.5} &&
+        [.draftEditor.body cget -wrap] eq ($affected ? "none" : "word") &&
+        [winfo ismapped .draftEditor.hscroll] == $affected}]
+    set scroll 1
+    if {$affected} {
+        .draftEditor.body xview moveto 1
+        update
+        set scroll [expr {[lindex [.draftEditor.body xview] 0] > 0.0}]
+    }
+    .draftEditor.body edit separator
+    .draftEditor.body replace 1.0 end-1c short
+    .draftEditor.body edit separator
+    update
+    set restored [expr {[.draftEditor.body get 1.0 end-1c] eq "short" &&
+        [.draftEditor.body cget -wrap] eq "word" &&
+        ![winfo ismapped .draftEditor.hscroll]}]
+    .draftEditor.body edit undo
+    update
+    set undone [expr {[.draftEditor.body get 1.0 end-1c] eq $longLine &&
+        [.draftEditor.body cget -wrap] eq ($affected ? "none" : "word") &&
+        [winfo ismapped .draftEditor.hscroll] == $affected}]
+    .draftEditor.body edit redo
+    update
+    set redone [expr {[.draftEditor.body get 1.0 end-1c] eq "short" &&
+        [.draftEditor.body cget -wrap] eq "word" &&
+        ![winfo ismapped .draftEditor.hscroll]}]
+    list $initial $scroll $restored $undone $redone [.prompt get] $channel
+} -cleanup {
+    closeDraftEditor; .prompt delete 0 end
+} -result {1 1 1 1 1 short {}}
 source [file join $root tests gui-test-finish.tcl]
 finishGuiTests

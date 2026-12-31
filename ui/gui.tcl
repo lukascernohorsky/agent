@@ -989,6 +989,68 @@ proc requestDraftEditorClose {} {
     closeDraftEditor
     return 1
 }
+# Tk 9.1 X11 retains a copy of the remaining wrapped logical segment
+# for each display line during backward measurement (e.g. Text see).
+# Do not create thousands of such lines for a huge unbroken draft.
+# This is a display-only fallback, not an input/byte-budget limit.
+proc draftEditorLongLineFallback {} {
+    expr {[tk windowingsystem] eq "x11" &&
+        [regexp {^9\.1(?:[.ab]|$)} [package provide Tk]]}
+}
+proc draftEditorNeedsHorizontal {draft} {
+    foreach line [split $draft \n] {
+        # The worst case is a one-character display line. Limit the
+        # sum of retained source bytes to about 32 MiB (before allocation
+        # overhead) at 8192 UTF-8 bytes.
+        if {[string length $line] > 2048 &&
+            [::agent::utf8Bytes $line] > 8192} {return 1}
+    }
+    return 0
+}
+proc setDraftEditorWrap {horizontal} {
+    set body .draftEditor.body
+    set wrap [expr {$horizontal ? "none" : "word"}]
+    if {[$body cget -wrap] eq $wrap} {return}
+    $body configure -wrap $wrap
+    if {$horizontal} {
+        grid .draftEditor.hscroll
+    } else {
+        grid remove .draftEditor.hscroll
+    }
+}
+proc updateDraftEditorWrap {} {
+    set body .draftEditor.body
+    if {![winfo exists $body] || ![draftEditorLongLineFallback]} {return}
+    setDraftEditorWrap [draftEditorNeedsHorizontal [$body get 1.0 end-1c]]
+}
+# Native key/paste/undo and application insertion both go through the
+# Text command. Prepare for a large insert or undo before Tk can lay
+# out the result, then restore wrapping synchronously if no long line
+# remains, including after a failed edit. The traces disappear with
+# the widget command; neither text nor undo/selection is rewritten.
+proc draftEditorWrapEnter {command operation} {
+    set subcommand [lindex $command 1]
+    if {$subcommand eq "edit" && [lindex $command 2] in {undo redo}} {
+        # The native undo stack can restore a long line that is not
+        # present in the current draft.
+        setDraftEditorWrap 1
+    } elseif {$subcommand in {insert replace}} {
+        set first [expr {$subcommand eq "insert" ? 3 : 4}]
+        for {set i $first} {$i < [llength $command]} {incr i 2} {
+            if {[draftEditorNeedsHorizontal [lindex $command $i]]} {
+                setDraftEditorWrap 1
+                break
+            }
+        }
+    }
+}
+proc draftEditorWrapTrace {command code result operation} {
+    set subcommand [lindex $command 1]
+    if {$subcommand in {insert delete replace} ||
+        ($subcommand eq "edit" && [lindex $command 2] in {undo redo})} {
+        updateDraftEditorWrap
+    }
+}
 proc updateDraftEditorBudget {} {
     if {![winfo exists .draftEditor.body]} {return}
     set draft [.draftEditor.body get 1.0 end-1c]
@@ -1003,6 +1065,7 @@ proc updateDraftEditorBudget {} {
 proc draftEditorModified {} {
     if {[winfo exists .draftEditor.body] && [.draftEditor.body edit modified]} {
         .draftEditor.body edit modified 0
+        updateDraftEditorWrap
         updateDraftEditorBudget
         resetDraftEditorFind
         if {[winfo exists .draftEditor.range.feedback]} {.draftEditor.range.feedback configure -text ""}
@@ -1506,8 +1569,15 @@ proc openDraftEditor {{scope current}} {
     wm transient .draftEditor .
     wm protocol .draftEditor WM_DELETE_WINDOW requestDraftEditorClose
     text .draftEditor.body -wrap word -width 70 -height 18 -undo 1 -maxundo 40 -autoseparators 1 \
-        -yscrollcommand [list .draftEditor.scroll set]
+        -yscrollcommand [list .draftEditor.scroll set] -xscrollcommand [list .draftEditor.hscroll set]
     ttk::scrollbar .draftEditor.scroll -orient vertical -command [list .draftEditor.body yview]
+    ttk::scrollbar .draftEditor.hscroll -orient horizontal -command [list .draftEditor.body xview]
+    grid .draftEditor.hscroll -row 1 -column 0 -columnspan 2 -sticky ew
+    grid remove .draftEditor.hscroll
+    if {[draftEditorLongLineFallback]} {
+        trace add execution .draftEditor.body enter draftEditorWrapEnter
+        trace add execution .draftEditor.body leave draftEditorWrapTrace
+    }
     .draftEditor.body tag configure draftMatch -background #f6db75 -foreground black
     ttk::frame .draftEditor.find
     ttk::label .draftEditor.find.label -text Find
@@ -1617,15 +1687,15 @@ proc openDraftEditor {{scope current}} {
     .draftEditor.body edit modified 0
     grid .draftEditor.body -row 0 -column 0 -columnspan 2 -sticky nsew
     grid .draftEditor.scroll -row 0 -column 2 -sticky ns
-    grid .draftEditor.find -row 1 -column 0 -columnspan 3 -sticky ew
-    grid .draftEditor.replace -row 2 -column 0 -columnspan 3 -sticky ew
-    grid .draftEditor.line -row 3 -column 0 -columnspan 3 -sticky ew
-    grid .draftEditor.range -row 4 -column 0 -columnspan 3 -sticky ew
-    grid .draftEditor.files -row 5 -column 0 -columnspan 3 -sticky ew
-    grid .draftEditor.budget -row 6 -column 0 -columnspan 3 -sticky w
-    grid .draftEditor.status -row 7 -column 0 -columnspan 3 -sticky ew
-    grid .draftEditor.apply -row 8 -column 0 -sticky ew
-    grid .draftEditor.cancel -row 8 -column 1 -sticky ew
+    grid .draftEditor.find -row 2 -column 0 -columnspan 3 -sticky ew
+    grid .draftEditor.replace -row 3 -column 0 -columnspan 3 -sticky ew
+    grid .draftEditor.line -row 4 -column 0 -columnspan 3 -sticky ew
+    grid .draftEditor.range -row 5 -column 0 -columnspan 3 -sticky ew
+    grid .draftEditor.files -row 6 -column 0 -columnspan 3 -sticky ew
+    grid .draftEditor.budget -row 7 -column 0 -columnspan 3 -sticky w
+    grid .draftEditor.status -row 8 -column 0 -columnspan 3 -sticky ew
+    grid .draftEditor.apply -row 9 -column 0 -sticky ew
+    grid .draftEditor.cancel -row 9 -column 1 -sticky ew
     grid rowconfigure .draftEditor 0 -weight 1
     grid columnconfigure .draftEditor 0 -weight 1
     grid columnconfigure .draftEditor 1 -weight 1
