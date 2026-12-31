@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           repository: lukascernohorsky/libai
-          ref: 68e02706a58247d57a06b2c873a8ad1d263a73985a6837345c9ec702132c52cf
+          ref: 0b863f79c6a57e73e68f6a45c5e6e3b4ee23b5b02d331af7349a82ef4264379e
           path: .ci-libai
           persist-credentials: false
       - name: Install ordinary native test tools
@@ -27,8 +27,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C .ci-libai rev-parse HEAD)" = 68e02706a58247d57a06b2c873a8ad1d263a73985a6837345c9ec702132c52cf
-          test "$(git -C .ci-libai rev-parse 'HEAD^{tree}')" = 0066438a0638892ad49a0dc379e4a1db96744500e020b7d3386f0e003d92ec20
+          test "$(git -C .ci-libai rev-parse HEAD)" = 0b863f79c6a57e73e68f6a45c5e6e3b4ee23b5b02d331af7349a82ef4264379e
+          test "$(git -C .ci-libai rev-parse 'HEAD^{tree}')" = 049f5cc0c8c38ef1372d93a0d0ac57c98cabd2cc8b8c7b52565bca61578d246c
           sh ci/defensive-qualification.sh "$GITHUB_WORKSPACE/.ci-libai" "$RUNNER_TEMP/agent-defensive" 2>&1 | tee "$RUNNER_TEMP/agent-defensive.log"
       - name: Preserve qualification results
         if: always()

@@ -88,3 +88,16 @@ prerequisite correction, not a claim that Agent Fedora has passed.
 Česky: Minimální Fedora musí mít `diffutils`, protože nativní build libai
 používá `cmp` ke kontrole totožnosti vstupů a výstupů. Oprava předpokladu
 nevypovídá o dokončené kvalifikaci Agenta na Fedoře.
+
+The current matrix candidate pins libai #120 at commit `0b863f79c6a57e73e68f6a45c5e6e3b4ee23b5b02d331af7349a82ef4264379e`,
+tree `049f5cc0c8c38ef1372d93a0d0ac57c98cabd2cc8b8c7b52565bca61578d246c` in all native, defensive and extended entrypoints. Its
+[Unix qualification CI #3](https://github.com/lukascernohorsky/libai/actions/runs/53025189778)
+passed all five native jobs (Debian 13, Fedora 44, FreeBSD 15.2, NetBSD 11.1,
+OpenBSD 8.0) and the scope verifier; Windows and macOS were skipped in that
+scope. This is SDK evidence for Unix only: Agent and SDK desktop
+qualification are not implied and remain separate.
+
+Česky: Aktuální kandidát používá libai #120 s přesně ověřeným commitem i
+stromem ve všech třech kvalifikačních cestách. Unix CI #3 libai prošlo
+5/5 nativními úlohami i kontrolou rozsahu; Windows a macOS byly přeskočeny.
+Výsledky nejsou kvalifikací Agenta ani desktopové části SDK.

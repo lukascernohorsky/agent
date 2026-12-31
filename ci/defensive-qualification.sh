@@ -8,8 +8,8 @@ case "$2" in /*) ;; *) echo 'absolute report path required' >&2; exit 2;; esac
 report=$2
 case "$report" in *[!A-Za-z0-9_./-]*) echo 'simple path required' >&2; exit 2;; esac
 mkdir "$report"
-expected_commit=68e02706a58247d57a06b2c873a8ad1d263a73985a6837345c9ec702132c52cf
-expected_tree=0066438a0638892ad49a0dc379e4a1db96744500e020b7d3386f0e003d92ec20
+expected_commit=0b863f79c6a57e73e68f6a45c5e6e3b4ee23b5b02d331af7349a82ef4264379e
+expected_tree=049f5cc0c8c38ef1372d93a0d0ac57c98cabd2cc8b8c7b52565bca61578d246c
 actual_commit=$(git -C "$sdk" rev-parse HEAD)
 actual_tree=$(git -C "$sdk" rev-parse 'HEAD^{tree}')
 if [ "$actual_commit" != "$expected_commit" ] || [ "$actual_tree" != "$expected_tree" ]; then
