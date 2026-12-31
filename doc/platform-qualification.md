@@ -79,3 +79,12 @@ The Linux container provenance check uses only per-command Git
 safe-directory settings for the Agent checkout and its exact `.ci-libai`
 checkout, preserving exact commit and tree checks without global or
 wildcard trust.
+
+The minimal Fedora container explicitly installs `diffutils`: the shared
+libai native Make pipeline uses `cmp` for build-input/output identity checks.
+The Fedora libai CI exposed this missing tool before tests; this is a
+prerequisite correction, not a claim that Agent Fedora has passed.
+
+Česky: Minimální Fedora musí mít `diffutils`, protože nativní build libai
+používá `cmp` ke kontrole totožnosti vstupů a výstupů. Oprava předpokladu
+nevypovídá o dokončené kvalifikaci Agenta na Fedoře.
