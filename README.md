@@ -430,12 +430,12 @@ runs the Tcl/Tk tests and ordinary loopback fixtures. No live model is
 required for these tests.
 
 **FreeBSD test baseline:** native FreeBSD qualification must use
-FreeBSD 15.2 or newer, on RELEASE (including patch levels), STABLE or CURRENT.
+FreeBSD 15.2 or newer, on RELEASE (including patch levels), STABLE, CURRENT, or numbered BETA/RC.
 The portable CI script and supported direct Make/Tcl test entry points
 check and record the running kernel
 (`freebsd-version -r`) and userland (`freebsd-version -u`) before any tests on
-a FreeBSD host. Both must meet the numeric baseline; older, BETA/RC and malformed
-versions are rejected. STABLE/CURRENT results are recorded as such, not
+a FreeBSD host. Both must meet the numeric baseline; older and malformed
+versions are rejected. STABLE/CURRENT/BETA/RC results are recorded as such, not
 as RELEASE qualification.
 The Ubuntu BSD make matrix job tests build-tool portability, not a
 FreeBSD guest. The Native make workflow additionally defines a dedicated
@@ -446,8 +446,8 @@ qualification requires a successful run of that job;
 the Linux release-model checks alone are not evidence of it.
 
 Česky: lokální testy povolují FreeBSD 15.2 a novější ve větvích
-RELEASE, STABLE i CURRENT; minimum platí nezávisle pro kernel i userland.
-BETA/RC a neplatné verze se odmítají. Výsledky STABLE/CURRENT nejsou
+RELEASE, STABLE, CURRENT, BETA i RC; minimum platí nezávisle pro kernel i userland.
+Neplatné a starší verze se odmítají. Výsledky STABLE/CURRENT/BETA/RC nejsou
 prohlášeny za kvalifikaci RELEASE.
 
 The consolidated Agent source at PR #102 passed Native Make #150 and
