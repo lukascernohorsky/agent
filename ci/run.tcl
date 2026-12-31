@@ -33,9 +33,13 @@ run [info nameofexecutable] tests/freebsd-baseline.test
 unset ::env(AGENT_TEST_MAKE)
 run [info nameofexecutable] tests/gui-exit.test
 if {[auto_execok xvfb-run] ne {}} {
-    run xvfb-run -a [info nameofexecutable] tests/gui.test
+    set guiRunner {xvfb-run -a}
+    run {*}$guiRunner [info nameofexecutable] tests/gui.test
+    run {*}$guiRunner [info nameofexecutable] tests/nativeui-cursor.gui.test ui
 } elseif {[info exists ::env(DISPLAY)] || $::tcl_platform(platform) eq "windows" || $::tcl_platform(os) eq "Darwin"} {
+    set guiRunner {}
     run [info nameofexecutable] tests/gui.test
+    run [info nameofexecutable] tests/nativeui-cursor.gui.test ui
 } elseif {$requireGui} {error "GUI test qualification requires a graphical environment"
 } else {puts "SKIP GUI: no graphical environment"}
 if {$libai ne {}} {
@@ -73,5 +77,8 @@ if {$libai ne {}} {
         run [info nameofexecutable] tests/stop-local.tcl $installed
         run $make install-frontends DESTDIR=$stage PREFIX=/usr/local
         run [info nameofexecutable] tests/install-frontends.tcl [file join $stage usr local]
+        set installedUi [file join $stage usr local share agent]
+        run [info nameofexecutable] tests/nativeui-cursor.test [file join $installedUi nativeui]
+        if {[info exists guiRunner]} {run {*}$guiRunner [info nameofexecutable] tests/nativeui-cursor.gui.test $installedUi}
     }
 } elseif {$stage ne {} || $fixture ne {}} {error "Specify --with-libai for integration or installation"}

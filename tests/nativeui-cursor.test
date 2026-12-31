@@ -1,0 +1,125 @@
+# SPDX-License-Identifier: Apache-2.0
+# Identical pure Tcl contract in IDE and Agent. No real desktop queried.
+set nativeuiArgs [expr {[info exists argv] ? $argv : {}}]
+set argv {}
+package require tcltest 2
+namespace import ::tcltest::test
+if {[package provide Tk] ne {} || [package provide nativeui::cursor] ne {}} {
+    error "Native appearance must not be loaded in headless entry points"
+}
+if {[info exists ::ide::library]} {
+    set dir [file join $::ide::library nativeui]
+} elseif {[llength $nativeuiArgs] == 1} {
+    set dir [file normalize [lindex $nativeuiArgs 0]]
+} else {
+    set dir [file join [file dirname [file dirname [file normalize [info script]]]] ui nativeui]
+}
+lappend auto_path $dir
+package require nativeui::cursor 0.1
+test nativeui-cursor-1 {Package index loads pure Tcl without loading Tk} -body {
+    list [package present nativeui::cursor] [package provide Tk] [info commands winfo]
+} -result {0.1 {} {}}
+test nativeui-cursor-2 {Known desktop tokens, primary hints and fallback} -body {
+    lmap e {
+        {XDG_CURRENT_DESKTOP XFCE}
+        {XDG_CURRENT_DESKTOP ubuntu:GNOME}
+        {XDG_CURRENT_DESKTOP KDE}
+        {DESKTOP_SESSION plasma}
+        {XDG_CURRENT_DESKTOP unavailable DESKTOP_SESSION xfce4}
+        {XDG_CURRENT_DESKTOP Cinnamon}
+        {XDG_CURRENT_DESKTOP notgnome}
+        {}
+    } {::nativeui::cursor::desktop $e}
+} -result {xfce gnome kde kde xfce {} {} {}}
+test nativeui-cursor-3 {Validated theme and size, no path or expression parsing} -body {
+    list [::nativeui::cursor::validTheme {'Test-42 theme'} 1] \
+        [::nativeui::cursor::validTheme {'broken} 1] \
+        [::nativeui::cursor::validTheme {A/B} 0] \
+        [::nativeui::cursor::validTheme {..} 0] \
+        [::nativeui::cursor::validTheme {a;"b} 0] \
+        [lmap s {0 -1 +8 01 16 24 96 1024 1025 1e4 999999} {::nativeui::cursor::validSize $s}]
+} -result {{Test-42 theme} {} {} {} {} {{} {} {} {} 16 24 96 1024 {} {} {}}}
+# Verify the actual bounded subprocess wrapper before replacing probes.
+set haveTimer [expr {[::nativeui::cursor::executable timeout] ne {} || [::nativeui::cursor::executable gtimeout] ne {}}]
+::tcltest::testConstraint timed [expr {$::tcl_platform(platform) eq "unix" && $haveTimer &&
+    [::nativeui::cursor::executable echo] ne {} && [::nativeui::cursor::executable sleep] ne {}}]
+test nativeui-cursor-4 {Actual read returns a value; slow optional probe fails closed} -constraints timed -body {
+    set value [::nativeui::cursor::query echo cursor-test]
+    set started [clock milliseconds]
+    set slow [::nativeui::cursor::query sleep 3]
+    list $value $slow [expr {[clock milliseconds]-$started < 2500}]
+} -result {cursor-test {} 1}
+rename ::nativeui::cursor::query ::nativeui::cursor::realQuery
+rename ::nativeui::cursor::executable ::nativeui::cursor::realExecutable
+proc ::nativeui::cursor::query {name args} {
+    lappend ::probeCalls [list $name {*}$args]
+    if {[dict exists $::probeValues [lindex $args end]]} {
+        return [dict get $::probeValues [lindex $args end]]
+    }
+    return {}
+}
+proc ::nativeui::cursor::executable {name} {
+    if {$name in $::probeTools} {return /mock/$name}
+    return {}
+}
+set ::probeTools {kreadconfig5 kreadconfig6}
+set ::probeValues {/Gtk/CursorThemeName Breeze /Gtk/CursorThemeSize 36 cursor-theme 'Adwaita' cursor-size 48 cursorTheme breeze_cursors cursorSize 64}
+test nativeui-cursor-5 {XFCE exact properties and FreeBSD display} -setup {
+    set ::probeCalls {}
+} -body {
+    list [::nativeui::cursor::hints unix FreeBSD {DISPLAY :0 XDG_CURRENT_DESKTOP XFCE}] $::probeCalls
+} -result {{XCURSOR_THEME Breeze XCURSOR_SIZE 36} {{xfconf-query -c xsettings -p /Gtk/CursorThemeName} {xfconf-query -c xsettings -p /Gtk/CursorThemeSize}}}
+test nativeui-cursor-6 {GNOME queries only missing size, supplied empty theme retained} -setup {
+    set ::probeCalls {}
+} -body {
+    list [::nativeui::cursor::hints unix Linux {DISPLAY :0 XDG_CURRENT_DESKTOP GNOME XCURSOR_THEME {}}] $::probeCalls
+} -result {{XCURSOR_SIZE 48} {{gsettings get org.gnome.desktop.interface cursor-size}}}
+test nativeui-cursor-7 {KDE actual version and cursor keys} -setup {
+    set ::probeCalls {}
+} -body {
+    list [::nativeui::cursor::hints unix Linux {DISPLAY :0 XDG_CURRENT_DESKTOP KDE KDE_SESSION_VERSION 5}] $::probeCalls
+} -result {{XCURSOR_THEME breeze_cursors XCURSOR_SIZE 64} {{kreadconfig5 --file kcminputrc --group Mouse --key cursorTheme} {kreadconfig5 --file kcminputrc --group Mouse --key cursorSize}}}
+test nativeui-cursor-8 {No queries on unsupported platform/session or when both provided} -setup {
+    set ::probeCalls {}
+} -body {
+    set results {}
+    foreach {platform os environment} {
+        windows {Windows NT} {DISPLAY :0 XDG_CURRENT_DESKTOP XFCE}
+        unix Darwin {DISPLAY :0 XDG_CURRENT_DESKTOP XFCE}
+        unix Linux {XDG_CURRENT_DESKTOP GNOME}
+        unix Linux {DISPLAY :0 XDG_CURRENT_DESKTOP unknown}
+        unix Linux {DISPLAY :0 XDG_CURRENT_DESKTOP XFCE XCURSOR_THEME {} XCURSOR_SIZE invalid}
+    } {
+        lappend results [::nativeui::cursor::hints $platform $os $environment]
+    }
+    list $results $::probeCalls
+} -result {{{} {} {} {} {}} {}}
+test nativeui-cursor-9 {Malformed or unavailable settings keep fallback} -setup {
+    set saved $::probeValues
+    set ::probeValues {cursor-theme 'a/b' cursor-size 99999}
+    set ::probeTools {}
+    set ::probeCalls {}
+} -body {
+    list [::nativeui::cursor::hints unix Linux {DISPLAY :0 XDG_CURRENT_DESKTOP GNOME}] \
+        [::nativeui::cursor::hints unix Linux {DISPLAY :0 XDG_CURRENT_DESKTOP KDE}] \
+        [llength $::probeCalls]
+} -cleanup {
+    set ::probeValues $saved
+    set ::probeTools {kreadconfig5 kreadconfig6}
+} -result {{} {} 2}
+test nativeui-cursor-10 {Already initialized Tk path never changes hints} -setup {
+    set ::probeCalls {}
+    # Test the pure early-exit condition without pretending a GUI ran.
+    package provide Tk 8.6
+} -body {
+    list [::nativeui::cursor::preflight] $::probeCalls
+} -cleanup {
+    package forget Tk
+} -result {{} {}}
+rename ::nativeui::cursor::query {}
+rename ::nativeui::cursor::realQuery ::nativeui::cursor::query
+rename ::nativeui::cursor::executable {}
+rename ::nativeui::cursor::realExecutable ::nativeui::cursor::executable
+set failed $::tcltest::numTests(Failed)
+::tcltest::cleanupTests
+exit [expr {$failed != 0}]

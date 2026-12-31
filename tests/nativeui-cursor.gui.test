@@ -1,0 +1,56 @@
+# SPDX-License-Identifier: Apache-2.0
+# Tk widget policy test, not a visual system cursor measurement.
+set ui [file normalize [lindex $argv 0]]
+set argv {}
+package require tcltest 2
+package require Tk 8.6 9
+set argv {unused fixture http://127.0.0.1:1 cursor-test}
+source [file join $ui gui.tcl]
+set argv {}
+set ::dialogCommands {openTranscriptLineChooser .gotoTranscript openTranscriptOutline .outline}
+namespace import ::tcltest::test
+proc ::bgerror {message} {puts stderr $message; exit 1}
+after 30000 {puts stderr "Cursor GUI watchdog expired"; exit 1}
+proc inheritedCursor {w} {expr {[$w cget -cursor] eq [option get $w cursor Cursor]}}
+test nativeui-gui-1 {Real root and package initialized} -body {
+    list [package present nativeui::cursor] [inheritedCursor .]
+} -result {0.1 1}
+test nativeui-gui-2 {Real dialog cursor default immediately and after mapping} -body {
+    set results {}
+    foreach {command window} $::dialogCommands {
+        for {set pass 0} {$pass<2} {incr pass} {
+            uplevel #0 $command
+            lappend results [inheritedCursor $window]
+            update
+            lappend results [inheritedCursor $window]
+            destroy $window
+        }
+    }
+    set results
+} -result {1 1 1 1 1 1 1 1}
+test nativeui-gui-3 {Explicit busy, text and resource choices are preserved} -setup {
+    set previous [. cget -cursor]
+    . configure -cursor watch
+    toplevel .probe -cursor watch
+    text .probe.text -cursor xterm
+    option add *NativeuiTest.cursor watch userDefault
+    toplevel .probeUser -class NativeuiTest
+} -body {
+    ::nativeui::cursor::initWindows
+    update
+    list [. cget -cursor] [.probe cget -cursor] [.probe.text cget -cursor] [.probeUser cget -cursor]
+} -cleanup {
+    . configure -cursor $previous
+    destroy .probe .probeUser
+} -result {watch watch xterm watch}
+test nativeui-gui-4 {Another newly created dialog retains inherited system cursor} -setup {
+    toplevel .probeAgain
+} -body {
+    update
+    inheritedCursor .probeAgain
+} -cleanup {destroy .probeAgain} -result 1
+set failed $::tcltest::numTests(Failed)
+::tcltest::testConstraint interactive 1
+::tcltest::cleanupTests
+destroy .
+exit [expr {$failed != 0}]
