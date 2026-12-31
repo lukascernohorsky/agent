@@ -33,12 +33,20 @@ Native executable names explicitly include `.exe` on Windows for both
 staging and byte comparison (direct native Windows Makefile usage:
 `make EXEEXT=.exe`); Unix names are unchanged.
 
-First qualification: push an explicit
-`tests/agent-platform-qualification-*` ref only after the SDK and current
-normal Agent jobs are green. Its dedicated push launches only the extended
+First qualification: push an explicit group ref only after the SDK and
+current normal Agent jobs are green:
+
+- `tests/agent-platform-qualification-unix-*`: Debian, Fedora, FreeBSD 9,
+  NetBSD and OpenBSD (5 jobs).
+- `tests/agent-platform-qualification-desktop-*`: macOS and Windows (2 jobs).
+- `tests/agent-platform-qualification-all-*`: all seven platform jobs.
+
+The dedicated push launches only the requested group in the extended
 workflow; ordinary branches and ready PRs keep their existing native/C17
-checks. After the workflow is available for manual dispatch, select a single
-OS family to retry a real failure instead of repeating all platforms.
+checks. After the workflow is available for manual dispatch, choose
+`unix`, `desktop` or `all` as appropriate. A final summary requires success
+from all selected and skipped from all unselected groups; only an all-group
+qualification can emit the full-platform marker.
 The macOS lane is serialized within this repository; coordinate it with
 other repositories before starting a full run. Do not start a duplicate
 runner for an unchanged candidate. A workflow definition is not evidence
@@ -54,6 +62,9 @@ odděleného prefixu, sestaví Agent a provede C/Tcl/Tk, oba režimy tokenů,
 lokální mock/loopback a skutečné instalační testy. GUI nelze mlčky přeskočit,
 skutečný systém a verze Tcl/Tk jsou v logu. Běhy rozšíření se zpočátku
 spouštějí pouze výslovným test refem nebo ručně, nikoli každým commitem.
+Skupiny unix (5 úloh), desktop (2 úlohy) a all (7 úloh) se ověřují odděleně;
+souhrn vyžaduje úspěch všech zvolených a přeskočení všech nezvolených úloh.
+Pouze úplný běh smí zaznamenat full-platform úspěch.
 Kvalifikaci jednotlivých systémů lze prohlásit až po skutečných výsledcích CI.
 
 Local initial validation on Debian 13.7 amd64 with GCC 14.2 and Tcl 8.6.16:
@@ -63,3 +74,8 @@ actual local mock/loopback and staged installation passed. This host had no
 X display, so real Tk GUI qualification remains required in the hosted lanes.
 A separate Linux `.exe` suffix build and installed-byte comparison passed;
 it deliberately does not count as Windows (the binaries are ELF64).
+
+The Linux container provenance check uses only per-command Git
+safe-directory settings for the Agent checkout and its exact `.ci-libai`
+checkout, preserving exact commit and tree checks without global or
+wildcard trust.

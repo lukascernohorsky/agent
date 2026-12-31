@@ -2,14 +2,14 @@ name: Extended native platform qualification
 # First qualify this independent lane intentionally; no new runner on draft/main pushes.
 on:
   push:
-    branches: ['tests/agent-platform-qualification-*']
+    branches: ['tests/agent-platform-qualification-unix-*', 'tests/agent-platform-qualification-desktop-*', 'tests/agent-platform-qualification-all-*']
   workflow_dispatch:
     inputs:
       platform:
         description: Native platform group to qualify
         type: choice
-        options: [all, linux, freebsd, netbsd, openbsd, macos, windows]
-        default: all
+        options: [unix, desktop, all]
+        default: unix
 permissions:
   contents: read
 concurrency:
@@ -20,7 +20,7 @@ env:
   LIBAI_TREE: 0066438a0638892ad49a0dc379e4a1db96744500e020b7d3386f0e003d92ec20
 jobs:
   linux:
-    if: github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'linux'
+    if: (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-unix-') || startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-all-'))) || (github.event_name == 'workflow_dispatch' && (inputs.platform == 'unix' || inputs.platform == 'all'))
     runs-on: ubuntu-24.04
     container: ${{ matrix.image }}
     timeout-minutes: 30
@@ -58,12 +58,15 @@ jobs:
         shell: bash
         run: |
           set -eu
-          git rev-parse HEAD
-          git rev-parse 'HEAD^{tree}'
-          test "$(git -C .ci-libai rev-parse HEAD)" = "$LIBAI_REVISION"
-          test "$(git -C .ci-libai rev-parse 'HEAD^{tree}')" = "$LIBAI_TREE"
-          git -C .ci-libai rev-parse HEAD
-          git -C .ci-libai rev-parse 'HEAD^{tree}'
+          # Checkout's temporary safe-directory config does not persist in a
+          # root-owned container. Trust only these two exact mount paths,
+          # only for this Git command's provenance read.
+          git -c safe.directory="$GITHUB_WORKSPACE" rev-parse HEAD
+          git -c safe.directory="$GITHUB_WORKSPACE" rev-parse 'HEAD^{tree}'
+          test "$(git -c safe.directory="$GITHUB_WORKSPACE/.ci-libai" -C .ci-libai rev-parse HEAD)" = "$LIBAI_REVISION"
+          test "$(git -c safe.directory="$GITHUB_WORKSPACE/.ci-libai" -C .ci-libai rev-parse 'HEAD^{tree}')" = "$LIBAI_TREE"
+          git -c safe.directory="$GITHUB_WORKSPACE/.ci-libai" -C .ci-libai rev-parse HEAD
+          git -c safe.directory="$GITHUB_WORKSPACE/.ci-libai" -C .ci-libai rev-parse 'HEAD^{tree}'
       - name: Full native CLI and Tk qualification
         shell: bash
         run: |
@@ -76,7 +79,7 @@ jobs:
           path: native-platform.log
           if-no-files-found: warn
   freebsd-tcl9:
-    if: github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'freebsd'
+    if: (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-unix-') || startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-all-'))) || (github.event_name == 'workflow_dispatch' && (inputs.platform == 'unix' || inputs.platform == 'all'))
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -116,7 +119,7 @@ jobs:
             tclsh9.0 ci/check-native-host.tcl
             sh ci/qualify-platform.sh FreeBSD make tclsh9.0 9
   netbsd:
-    if: github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'netbsd'
+    if: (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-unix-') || startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-all-'))) || (github.event_name == 'workflow_dispatch' && (inputs.platform == 'unix' || inputs.platform == 'all'))
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -180,7 +183,7 @@ jobs:
             export PATH="/usr/pkg/bin:/usr/X11R7/bin:$PATH"
             sh ci/qualify-platform.sh NetBSD make tclsh any
   openbsd:
-    if: github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'openbsd'
+    if: (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-unix-') || startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-all-'))) || (github.event_name == 'workflow_dispatch' && (inputs.platform == 'unix' || inputs.platform == 'all'))
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -218,7 +221,7 @@ jobs:
             export PATH="/usr/local/bin:/usr/X11R6/bin:$PATH"
             sh ci/qualify-platform.sh OpenBSD make tclsh8.6 8
   macos:
-    if: github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'macos'
+    if: (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-desktop-') || startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-all-'))) || (github.event_name == 'workflow_dispatch' && (inputs.platform == 'desktop' || inputs.platform == 'all'))
     runs-on: macos-latest
     timeout-minutes: 40
     concurrency:
@@ -260,7 +263,7 @@ jobs:
           path: native-platform.log
           if-no-files-found: warn
   windows:
-    if: github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'windows'
+    if: (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-desktop-') || startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-all-'))) || (github.event_name == 'workflow_dispatch' && (inputs.platform == 'desktop' || inputs.platform == 'all'))
     runs-on: windows-2025
     timeout-minutes: 40
     steps:
@@ -315,3 +318,27 @@ jobs:
             native-platform.log
             native-dlls.log
           if-no-files-found: warn
+  qualification-summary:
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    needs: [linux, freebsd-tcl9, netbsd, openbsd, macos, windows]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify selected and unselected platform groups
+        env:
+          REQUESTED_GROUP: ${{ inputs.platform }}
+          LINUX_RESULT: ${{ needs.linux.result }}
+          FREEBSD_RESULT: ${{ needs.freebsd-tcl9.result }}
+          NETBSD_RESULT: ${{ needs.netbsd.result }}
+          OPENBSD_RESULT: ${{ needs.openbsd.result }}
+          MACOS_RESULT: ${{ needs.macos.result }}
+          WINDOWS_RESULT: ${{ needs.windows.result }}
+        shell: bash
+        run: |
+          set -eu
+          sh ci/test-platform-selection.sh
+          group="$(sh ci/platform-selection.sh select "$GITHUB_EVENT_NAME" "$GITHUB_REF" "$REQUESTED_GROUP")"
+          sh ci/platform-selection.sh check "$group" "$LINUX_RESULT" "$FREEBSD_RESULT" "$NETBSD_RESULT" "$OPENBSD_RESULT" "$MACOS_RESULT" "$WINDOWS_RESULT"

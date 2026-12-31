@@ -9,7 +9,7 @@ permissions:
 jobs:
   native:
     # Draft branches and draft PRs do not reserve runner slots.
-    if: (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.event_name != 'push' || !startsWith(github.ref, 'refs/heads/draft/')) && !(github.event_name == 'push' && startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-'))
+    if: (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.event_name != 'push' || !startsWith(github.ref, 'refs/heads/draft/')) && !(github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-unix-') || startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-desktop-') || startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-all-')))
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -55,7 +55,7 @@ jobs:
     # Match the native Linux job's draft/PR gates; qualification uses one VM.
     # Explicit Linux-only test pushes do not qualify FreeBSD. All regular
     # branches, ready PRs and manual runs retain the FreeBSD lane.
-    if: (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.event_name != 'push' || !startsWith(github.ref, 'refs/heads/draft/')) && !(github.event_name == 'push' && startsWith(github.ref, 'refs/heads/tests/agent-linux-native-')) && !(github.event_name == 'push' && startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-'))
+    if: (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.event_name != 'push' || !startsWith(github.ref, 'refs/heads/draft/')) && !(github.event_name == 'push' && startsWith(github.ref, 'refs/heads/tests/agent-linux-native-')) && !(github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-unix-') || startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-desktop-') || startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-all-')))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
