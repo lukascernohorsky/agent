@@ -1,5 +1,7 @@
 name: Linux defensive qualification
 on:
+  push:
+    branches: ['tests/agent-defensive-qualification-20261231']
   workflow_dispatch:
 permissions:
   contents: read
@@ -14,7 +16,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           repository: lukascernohorsky/libai
-          ref: 30ac97d8347cb30a6b5892f3b1802d2c3de23b3294f50019fff27bbc4228c296
+          ref: edc407412f21973e9b158b499519dc36e7456bed6a9049c41794d846e0a5372e
           path: .ci-libai
           persist-credentials: false
       - name: Install ordinary native test tools

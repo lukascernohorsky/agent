@@ -45,3 +45,9 @@ hodnoty namísto indexů velikosti strojového slova. Skutečná kompilace GCC
 naměřila největší rámec 10 912/11 024 B místo 32 816 B; vyhledávání se
 nyní vkládá do volající funkce. Výsledky hledání a limit 4 096 B zůstávají
 stejné. Lokální regresní test prošel běžně i s UBSan.
+
+The deliberately selected `tests/agent-defensive-qualification-20261231`
+ref allows initial qualification before the manual workflow reaches the
+default branch. The candidate uses the exact libai #117 revision
+`edc407412f21973e9b158b499519dc36e7456bed6a9049c41794d846e0a5372e`;
+this is a qualification target, not a new stable SDK claim.
