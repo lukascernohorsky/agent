@@ -8,6 +8,24 @@ if {[info exists ::env(AGENT_EXPECT_TCL_MAJOR)] &&
     [lindex [split [package provide Tk] .] 0] ne $::env(AGENT_EXPECT_TCL_MAJOR)} {
     error "Native Tk family does not match qualification"
 }
+# An unexpected native Tk callback error is a test failure, not a modal
+# bgerror window waiting indefinitely for a human on a CI display.
+# This handler exists only in this test interpreter.
+proc failUnexpectedGuiBackgroundError {message options} {
+    puts stderr "Unexpected GUI background error: $message"
+    if {[dict exists $options -errorinfo]} {
+        puts stderr [dict get $options -errorinfo]
+    }
+    flush stderr
+    exit 1
+}
+interp bgerror {} failUnexpectedGuiBackgroundError
+proc guiQualificationTrace {phase} {
+    if {[info exists ::env(AGENT_GUI_TRACE)] && $::env(AGENT_GUI_TRACE) eq "1"} {
+        puts "Native GUI phase: $phase"
+        flush stdout
+    }
+}
 package require tcltest 2
 namespace import ::tcltest::test
 if {[info exists ::env(AGENT_GUI_TRACE)] && $::env(AGENT_GUI_TRACE) eq "1"} {
@@ -2264,15 +2282,25 @@ test agent-gui-102 {Replace match is explicit, Unicode/literal, local, and a sin
     .draftEditor.body edit reset; update
 } -body {
     set draftEditorQuery {[č]}; set draftEditorReplacement {$x [literal]}
+    guiQualificationTrace {102 before guarded replace}
     .draftEditor.replace.current invoke
     set guarded [list [.draftEditor.body get 1.0 end-1c] [.draftEditor.replace.status cget -text]]
+    guiQualificationTrace {102 before find and replace}
     findDraftEditor
-    .draftEditor.replace.current invoke; update
+    .draftEditor.replace.current invoke
+    guiQualificationTrace {102 replacement returned; processing callbacks}
+    update
     set replaced [.draftEditor.body get 1.0 end-1c]
     set status [.draftEditor.replace.status cget -text]
-    .draftEditor.body edit undo; update
+    guiQualificationTrace {102 before native undo}
+    .draftEditor.body edit undo
+    guiQualificationTrace {102 undo returned; processing callbacks}
+    update
     set undo [expr {[.draftEditor.body get 1.0 end-1c] eq $before}]
-    .draftEditor.body edit redo; update
+    guiQualificationTrace {102 before native redo}
+    .draftEditor.body edit redo
+    guiQualificationTrace {102 redo returned; processing callbacks}
+    update
     list [expr {[lindex $guarded 0] eq $before}] [lindex $guarded 1] \
         [expr {$replaced eq "\$x \[literal\] middle\n\[č\]\n"}] $status $undo \
         [expr {[.draftEditor.body get 1.0 end-1c] eq $replaced}] [.prompt get] \
@@ -2489,7 +2517,9 @@ test agent-gui-112 {Malformed, oversized or empty file is atomic; Select All exc
     set fd [open $draftPath wb]; puts -nonewline $fd [string repeat x 1048577]; close $fd
     set over [insertDraftFile]
     set fd [open $draftPath wb]; puts -nonewline $fd [string repeat x 1048576]; close $fd
+    guiQualificationTrace {112 before exact 1 MiB native file insertion}
     set exact [insertDraftFile]
+    guiQualificationTrace {112 exact insertion returned}
     set length [string length [.draftEditor.body get 1.0 end-1c]]
     list $bad $intact $empty $emptyStatus $undoEmpty $over $exact $length [.prompt get]
 } -cleanup {
@@ -3327,6 +3357,21 @@ test agent-gui-draft-long-line-wrap {Large logical line uses bounded native hori
     set longLine [string repeat x 9000]
     set affected [draftEditorLongLineFallback]
 } -body {
+    # Before any long content, a native short undo/redo must never
+    # switch wrapping or flag the editor as holding long history.
+    .draftEditor.body edit reset
+    .draftEditor.body insert end-1c x
+    .draftEditor.body edit separator
+    .draftEditor.body edit undo; update
+    set shortUndo [expr {[.draftEditor.body get 1.0 end-1c] eq "short" &&
+        [.draftEditor.body cget -wrap] eq "word" &&
+        ![winfo ismapped .draftEditor.hscroll] &&
+        !$::draftEditorLongHistory}]
+    .draftEditor.body edit redo; update
+    set shortRedo [expr {[.draftEditor.body get 1.0 end-1c] eq "shortx" &&
+        [.draftEditor.body cget -wrap] eq "word" &&
+        ![winfo ismapped .draftEditor.hscroll] &&
+        !$::draftEditorLongHistory}]
     .draftEditor.body replace 1.0 end-1c $longLine
     .draftEditor.body edit reset
     .draftEditor.body mark set insert 1.5000
@@ -3361,9 +3406,9 @@ test agent-gui-draft-long-line-wrap {Large logical line uses bounded native hori
     set redone [expr {[.draftEditor.body get 1.0 end-1c] eq "short" &&
         [.draftEditor.body cget -wrap] eq "word" &&
         ![winfo ismapped .draftEditor.hscroll]}]
-    list $initial $scroll $restored $undone $redone [.prompt get] $channel
+    list $shortUndo $shortRedo $initial $scroll $restored $undone $redone [.prompt get] $channel
 } -cleanup {
     closeDraftEditor; .prompt delete 0 end
-} -result {1 1 1 1 1 short {}}
+} -result {1 1 1 1 1 1 1 short {}}
 source [file join $root tests gui-test-finish.tcl]
 finishGuiTests

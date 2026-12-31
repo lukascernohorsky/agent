@@ -1008,6 +1008,7 @@ proc draftEditorNeedsHorizontal {draft} {
     return 0
 }
 proc setDraftEditorWrap {horizontal} {
+    if {$horizontal} {set ::draftEditorLongHistory 1}
     set body .draftEditor.body
     set wrap [expr {$horizontal ? "none" : "word"}]
     if {[$body cget -wrap] eq $wrap} {return}
@@ -1020,7 +1021,7 @@ proc setDraftEditorWrap {horizontal} {
 }
 proc updateDraftEditorWrap {} {
     set body .draftEditor.body
-    if {![winfo exists $body] || ![draftEditorLongLineFallback]} {return}
+    if {![winfo exists $body] || ![draftEditorLongLineFallback] || $::draftEditorUndoActive} {return}
     setDraftEditorWrap [draftEditorNeedsHorizontal [$body get 1.0 end-1c]]
 }
 # Native key/paste/undo and application insertion both go through the
@@ -1031,10 +1032,14 @@ proc updateDraftEditorWrap {} {
 proc draftEditorWrapEnter {command operation} {
     set subcommand [lindex $command 1]
     if {$subcommand eq "edit" && [lindex $command 2] in {undo redo}} {
-        # The native undo stack can restore a long line that is not
-        # present in the current draft.
-        setDraftEditorWrap 1
-    } elseif {$subcommand in {insert replace}} {
+        # Only an editor that has contained a long logical line can
+        # restore one from its undo stack. Ordinary short edits must
+        # not reconfigure the native widget while undo is starting.
+        if {$::draftEditorLongHistory} {
+            setDraftEditorWrap 1
+            set ::draftEditorUndoActive 1
+        }
+    } elseif {!$::draftEditorUndoActive && $subcommand in {insert replace}} {
         set first [expr {$subcommand eq "insert" ? 3 : 4}]
         for {set i $first} {$i < [llength $command]} {incr i 2} {
             if {[draftEditorNeedsHorizontal [lindex $command $i]]} {
@@ -1046,8 +1051,13 @@ proc draftEditorWrapEnter {command operation} {
 }
 proc draftEditorWrapTrace {command code result operation} {
     set subcommand [lindex $command 1]
-    if {$subcommand in {insert delete replace} ||
-        ($subcommand eq "edit" && [lindex $command 2] in {undo redo})} {
+    if {$subcommand eq "edit" && [lindex $command 2] in {undo redo}} {
+        # Tk's compound undo may invoke nested insert/delete commands.
+        # Keep the no-wrap preparation until the outer edit returns,
+        # even if an intermediate text snapshot contains no long line.
+        set ::draftEditorUndoActive 0
+        updateDraftEditorWrap
+    } elseif {!$::draftEditorUndoActive && $subcommand in {insert delete replace}} {
         updateDraftEditorWrap
     }
 }
@@ -1564,6 +1574,8 @@ proc openDraftEditor {{scope current}} {
     set ::draftEditorOriginal $original
     set ::draftEditorQuery {}
     set ::draftEditorReplacement {}
+    set ::draftEditorLongHistory 0
+    set ::draftEditorUndoActive 0
     toplevel .draftEditor
     wm title .draftEditor [expr {$scope eq "parked" ? "Expanded parked draft" : "Expanded composer"}]
     wm transient .draftEditor .

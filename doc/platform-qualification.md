@@ -239,3 +239,40 @@ způsob zobrazení na nativní vodorovný posuv, po zkrácení obnovuje zalamov�
 Bajty, pozice, výběr, undo a limity vstupu zůstávají beze změny. Původní
 test se zachovává, další ověřuje obnovení režimu a posun. Skutečné ověření
 na FreeBSD ještě musí projít.
+
+Sixth Agent [Unix CI #6](https://github.com/lukascernohorsky/agent/actions/runs/53039248881):
+Debian, Fedora, NetBSD and OpenBSD succeeded, while FreeBSD Tk 9.1 passed
+GUI tests 1–101 (including the direct oversized draft tests 94 and 98).
+The job was canceled after test 102, a short Unicode replacement/undo/redo
+fixture, remained active for over 37 minutes. No new kernel OOM evidence
+or final GUI total was recorded. The source of that hang is not confirmed.
+
+The initial long-line display mitigation unnecessarily prepared no-wrap
+for every native undo/redo, even in editors that never held long text.
+Now the per-editor long-history flag enables this preparation only after
+a long logical line has occurred. The compound undo/redo guard keeps
+the display preparation until the outer native edit returns, including
+nested Text commands and error paths. A short-only editor does not
+reconfigure its wrapping; the original long-line display protection and
+all exact bytes, file limits and undo semantics remain unchanged.
+The GUI test interpreter alone fails immediately with a diagnostic stack
+if an unexpected asynchronous callback raises an error, rather than
+waiting for a modal background-error dialog. FreeBSD trace includes phases
+of tests 102 and 112, and the long-line regression now checks short-only
+undo/redo before the long-line cases.
+
+Local Tcl 8.6 execution-trace fixture: 14/14 controls including short-only
+undo/redo without any layout reconfiguration, nested undo/redo after a long
+line, restoration after a failed undo, exact mode transitions, UTF-8 byte
+boundaries and an unaffected windowing system. An actual scheduled Tcl
+callback error in the test-only handler produced the diagnostic stack and
+exit status 1. No working local X display or Tk 9.1 is available; native
+FreeBSD GUI qualification remains required.
+
+Česky: Unix CI #6 prošlo na Debianu, Fedoře, NetBSD a OpenBSD. FreeBSD
+prošlo testy 1–101, ale u krátkého Unicode testu 102 zůstalo viset;
+nová příčina OOM není prokázána. Zbytečné přepnutí zalamování při undo
+krátkého textu bylo odstraněno, ochrana dlouhých řádků a složeného undo
+zůstává. Testovací interpret při nečekané chybě callbacku vypíše
+diagnostiku a skončí neúspěchem místo čekání na dialog. Modelové kontroly
+14/14 prošly, skutečné FreeBSD GUI nadále čeká na ověření.
