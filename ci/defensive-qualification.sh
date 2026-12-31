@@ -8,8 +8,14 @@ case "$2" in /*) ;; *) echo 'absolute report path required' >&2; exit 2;; esac
 report=$2
 case "$report" in *[!A-Za-z0-9_./-]*) echo 'simple path required' >&2; exit 2;; esac
 mkdir "$report"
-test "$(git -C "$sdk" rev-parse HEAD)" = 8bb5a4c44005720d4872d210a0c3a549f3d91899199c7d9d30f677b616e9c18f
-test "$(git -C "$sdk" rev-parse 'HEAD^{tree}')" = ea70c6de82bd78a4f8dc44b97e90d328b5da5eec5d9a0144fbd85a4e2e33983e
+expected_commit=68e02706a58247d57a06b2c873a8ad1d263a73985a6837345c9ec702132c52cf
+expected_tree=0066438a0638892ad49a0dc379e4a1db96744500e020b7d3386f0e003d92ec20
+actual_commit=$(git -C "$sdk" rev-parse HEAD)
+actual_tree=$(git -C "$sdk" rev-parse 'HEAD^{tree}')
+if [ "$actual_commit" != "$expected_commit" ] || [ "$actual_tree" != "$expected_tree" ]; then
+    printf '%s\n' "Unexpected libai SDK commit/tree: $actual_commit / $actual_tree" "Expected: $expected_commit / $expected_tree" >&2
+    exit 1
+fi
 test ! -e build || { echo 'qualification requires a fresh Agent checkout' >&2; exit 2; }
 export LC_ALL=C
 ulimit -c 0

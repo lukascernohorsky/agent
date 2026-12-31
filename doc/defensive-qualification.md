@@ -63,3 +63,7 @@ The FreeBSD policy update in libai #119 was qualified at exact SDK revision
 `68e02706a58247d57a06b2c873a8ad1d263a73985a6837345c9ec702132c52cf` (tree `0066438a0638892ad49a0dc379e4a1db96744500e020b7d3386f0e003d92ec20`): C17 #318, Native #212 and defensive #6 all passed. Agent now pins this exact tested revision in native and defensive workflows and checks both commit and tree. The later main-policy synchronization leaves this SDK tree unchanged.
 
 Česky: Agent používá přesnou kvalifikovanou revizi libai #119. Nativní i instrumentované CI ověřují commit a strom SDK; nová kvalifikace Agenta stále čeká na výsledky.
+
+Defensive CI #3 stopped before compilation because its shell entry point still expected #118, while both workflow checks correctly selected #119. The entry point now validates the same exact #119 commit/tree and prints both expected and observed identity if they differ. No sanitizer or test is disabled. Local shell syntax and selected Git-identity checks passed under sh, dash and Bash; hosted qualification remains required.
+
+Česky: CI #3 zastavilo na neaktuálním pinu SDK ve vstupním skriptu, nikoli na pádu testu. Pin byl sjednocen, kontrola integrity i instrumentace zůstávají povinné.
