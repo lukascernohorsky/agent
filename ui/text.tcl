@@ -4,6 +4,69 @@ namespace eval ::agent {}
 proc ::agent::utf8Bytes {text} {
     string length [encoding convertto utf-8 $text]
 }
+# Prompt and reply are UTF-8 protocol data, not the host's ANSI code page.
+# Anonymous tempfile channels are deleted by Tcl when their last handle
+# closes; passing <@ uses the already-open handle, not a second path lookup.
+proc ::agent::utf8InputChannel {text} {
+    set fd [file tempfile]
+    try {
+        fconfigure $fd -translation binary
+        puts -nonewline $fd [encoding convertto utf-8 $text]
+        flush $fd
+        seek $fd 0
+    } on error {message options} {
+        catch {close $fd}
+        return -options $options $message
+    }
+    return $fd
+}
+proc ::agent::openUtf8Pipe {command input} {
+    set fd [::agent::utf8InputChannel $input]
+    try {
+        return [open [list | {*}$command <@ $fd] r]
+    } finally {close $fd}
+}
+proc ::agent::execUtf8 {command input {mergeError 0}} {
+    set in {}
+    set out {}
+    try {
+        set in [::agent::utf8InputChannel $input]
+        set out [file tempfile]
+        fconfigure $out -translation binary
+        set redirects [expr {$mergeError ? [list 2>@1] : {}}]
+        set rc [catch {exec -keepnewline -- {*}$command <@ $in >@ $out {*}$redirects} message options]
+        seek $out 0
+        # Match Tcl exec's ordinary newline translation but decode the
+        # native agent's UTF-8 rather than the platform system encoding.
+        fconfigure $out -encoding utf-8 -translation auto -eofchar {}
+        set reply [read $out]
+        if {$rc} {
+            if {$mergeError && $reply ne "" && [lindex [dict get $options -errorcode] 0] eq "CHILDSTATUS"} {
+                return -options $options $reply
+            }
+            return -options $options $message
+        }
+        return $reply
+    } finally {
+        try {
+            if {$in ne ""} {close $in}
+        } finally {
+            if {$out ne ""} {close $out}
+        }
+    }
+}
+# Native console channels keep their platform encoding (Windows consoles
+# are Tcl unicode channels; Unix tty channels expose -mode). Redirected
+# terminal streams have a documented UTF-8 wire format.
+proc ::agent::configureUtf8TerminalStreams {} {
+    foreach fd {stdin stdout stderr} {
+        if {$fd ni [chan names]} {continue}
+        if {$::tcl_platform(platform) eq "windows"} {
+            if {[fconfigure $fd -encoding] eq "unicode"} {continue}
+        } elseif {![catch {fconfigure $fd -mode}]} {continue}
+        fconfigure $fd -encoding utf-8 -eofchar {}
+    }
+}
 proc ::agent::promptByteLimit {} {return 1048576}
 # Terminal history stores immutable exact snapshots, newest last. Count and
 # UTF-8 byte budgets bound each direction independently without truncating
@@ -988,15 +1051,10 @@ proc ::agent::terminalDraftSummary {text} {
     set lines [expr {$text eq "" ? 0 : 1 + [regexp -all {\n} $text]}]
     return "Lines: $lines; UTF-8 bytes: [::agent::utf8Bytes $text]"
 }
-# Tcl's exec here-string uses the system encoding. Refuse a staged
-# explicit send rather than silently transcode non-UTF-8 terminal bytes.
-proc ::agent::terminalDraftSendable {text {systemEncoding {}}} {
-    if {$systemEncoding eq ""} {set systemEncoding [encoding system]}
-    if {[catch {::agent::draftFileBytes $text} bytes] ||
-        [catch {encoding convertto $systemEncoding $text} native]} {
-        return 0
-    }
-    return [expr {$text ne "" && $bytes eq $native}]
+# The child wire is explicitly UTF-8; validate without consulting the
+# host's console encoding or ANSI code page.
+proc ::agent::terminalDraftSendable {text} {
+    expr {$text ne "" && ![catch {::agent::draftFileBytes $text}]}
 }
 # This is local input size, not a model's token estimate. The parked
 # draft is independent and does not consume the current prompt's limit.

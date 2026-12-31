@@ -7,7 +7,10 @@ set expected [list \
     {{"model":"abc","messages":[{"role":"user","content":"/help\u000a/draft-end\u000a//draft-abort\u000a"}],"stream":false}} \
     {{"model":"abc","messages":[{"role":"user","content":"/help\u000a/draft-end\u000a//draft-abort\u000a"}],"stream":false}} \
     {{"model":"abc","messages":[{"role":"user","content":"/help\u000a/draft-end\u000a//draft-abort\u000a"},{"role":"assistant","content":"alpha"},{"role":"user","content":"ordinary"}],"stream":false}}]
-set replies {ignored alpha done}
+# The fourth request is a noninteractive exact-byte prompt. The JSON
+# encoder must preserve its BOM, Unicode and CRLF (as escaped controls).
+lappend expected [encoding convertto utf-8 [format {{"model":"abc","messages":[{"role":"user","content":"%s\u000d\u000a"}],"stream":false}} "\ufeff\u010d"]]
+set replies {ignored alpha done wire}
 set calls 0
 set unexpected 0
 proc accept {ch addr port} {
@@ -23,10 +26,10 @@ proc request {ch} {
     set status "400 Bad Request";set body {}
     set payload [string range $buffers($ch) [expr {$end+4}] end]
     incr calls
-    set provider [expr {$calls<=3?"ollama":"llama"}]
-    set ordinal [expr {($calls-1)%3}]
+    set provider [expr {$calls<=4?"ollama":"llama"}]
+    set ordinal [expr {($calls-1)%4}]
     set path [expr {$provider eq "ollama"?"/api/chat":"/v1/chat/completions"}]
-    if { $calls<=6 && [string match "POST $path *" $buffers($ch)] && $payload eq [lindex $expected $ordinal]} {
+    if { $calls<=8 && [string match "POST $path *" $buffers($ch)] && $payload eq [lindex $expected $ordinal]} {
         set status "200 OK";set content [lindex $replies $ordinal]
         if {$provider eq "ollama"} {set body [format {{"message":{"content":"%s"},"done":true}} $content]} else {
             set body [format {{"choices":[{"index":0,"message":{"role":"assistant","content":"%s"},"finish_reason":"stop"}]}} $content]
@@ -55,5 +58,5 @@ set timeout [after 20000 {set ::result 1}]
 vwait ::result
 after cancel $timeout
 close $server
-if {$calls!=6 || $unexpected} {puts stderr "Native draft wire expected exactly six valid requests, received $calls ($unexpected invalid)";exit 1}
+if {${calls}!=8 || $unexpected} {puts stderr "Native draft wire expected exactly eight valid requests, received $calls ($unexpected invalid)";exit 1}
 exit $::result

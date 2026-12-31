@@ -16,5 +16,15 @@ foreach {provider endpoint} {ollama /api/chat llama /v1/chat/completions} {
         flush $fd;seek $fd 0;set report [read $fd]
         if {!$failed || [lindex [dict get $opts -errorcode] 0] ne "CHILDSTATUS" || [lindex [dict get $opts -errorcode] 2]!=1 || ![string match "alpha\ndone\n*" $reply] || [string first {Staged draft retained} $report]<0 || [string first {Lines: 4; bytes: 31} $report]<0 || [string first {No staged draft} $report]<0 || [string first {Lines: 1; bytes: 6} $report]<0 || [string first {Session exit status so far: 1 (request failed)} $report]<0} {error "Unexpected native draft lifecycle for $provider: $report"}
     } finally {close $fd;file delete -- $diagnostic}
+    # Exact raw bytes from the frontend must reach the noninteractive
+    # native agent without Windows CRT newline or EOF translation.
+    set raw [file tempfile]
+    try {
+        fconfigure $raw -translation binary
+        puts -nonewline $raw [encoding convertto utf-8 "\ufeff\u010d\r\n"]
+        flush $raw; seek $raw 0
+        set reply [exec -keepnewline -- $exe $provider $base$endpoint abc <@ $raw]
+        if {$reply ne "wire"} {error "Noninteractive UTF-8/CRLF wire changed for $provider"}
+    } finally {close $raw}
 }
-puts "PASS: actual isolated HTTP staged prompt failure/retry, exact payload, retained history, ordinary send independence, both providers"
+puts "PASS: actual isolated HTTP staged prompt failure/retry, exact payload, retained history, ordinary send independence, both providers; exact noninteractive BOM/UTF-8/CRLF"

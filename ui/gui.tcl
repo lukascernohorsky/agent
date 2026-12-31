@@ -16,7 +16,7 @@ source -encoding utf-8 [file join [file dirname [info script]] nativeui cursor.t
 ::nativeui::cursor::preflight
 package require Tk 8.6 9
 ::nativeui::cursor::initWindows
-source [file join [file dirname [info script]] text.tcl]
+source -encoding utf-8 [file join [file dirname [info script]] text.tcl]
 lassign $argv exe provider url model
 proc captureReadingWidget {widget} {
     set values {}
@@ -321,7 +321,7 @@ proc refreshTranscriptLineChooser {} {
     set total [lindex $::transcriptLineSnapshot 2]
     set ::transcriptLineInput [expr {$total ? [currentTranscriptBookmarkLine] : ""}]
     set ::transcriptLastLineInput $::transcriptLineInput
-    .gotoTranscript.range configure -text [expr {$total ? "Captured retained lines 1–$total" : "No retained lines; refresh after output arrives"}]
+    .gotoTranscript.range configure -text [expr {$total ? "Captured retained lines 1\u2013$total" : "No retained lines; refresh after output arrives"}]
     .gotoTranscript.status configure -text ""
 }
 proc openTranscriptLineChooser {{mode goto}} {
@@ -398,7 +398,7 @@ proc refreshTranscriptOutline {} {
     foreach row $::transcriptOutlineRows {
         lassign $row epoch role start end first last partial
         set label "$role: line $first"
-        if {$first != $last} {append label "–$last"}
+        if {$first != $last} {append label "\u2013$last"}
         if {$partial} {append label " (partly discarded)"}
         .outline.rows insert end $label
     }
@@ -1877,7 +1877,7 @@ proc send {} {
         return
     }
     set snapshot [promptSnapshot]
-    if {[catch {open [list | $exe $provider $url $model << $prompt] r} ch]} {
+    if {[catch {::agent::openUtf8Pipe [list $exe $provider $url $model] $prompt} ch]} {
         incr failedRequests
         .status configure -text "Unable to start agent"
         return

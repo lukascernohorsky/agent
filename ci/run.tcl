@@ -29,18 +29,18 @@ proc run {args} {
     }
 }
 run $make {*}$makeFlags TCLSH=[info nameofexecutable] check
-run [info nameofexecutable] tests/text.test
+run [info nameofexecutable] -encoding utf-8 tests/text.test
 set ::env(AGENT_TEST_MAKE) $make
 run [info nameofexecutable] tests/freebsd-baseline.test
 unset ::env(AGENT_TEST_MAKE)
 run [info nameofexecutable] tests/gui-exit.test
 if {[auto_execok xvfb-run] ne {}} {
     set guiRunner {xvfb-run -a}
-    run {*}$guiRunner [info nameofexecutable] tests/gui.test
+    run {*}$guiRunner [info nameofexecutable] -encoding utf-8 tests/gui.test
     run {*}$guiRunner [info nameofexecutable] tests/nativeui-cursor.gui.test ui
 } elseif {[info exists ::env(DISPLAY)] || $::tcl_platform(platform) eq "windows" || $::tcl_platform(os) eq "Darwin"} {
     set guiRunner {}
-    run [info nameofexecutable] tests/gui.test
+    run [info nameofexecutable] -encoding utf-8 tests/gui.test
     run [info nameofexecutable] tests/nativeui-cursor.gui.test ui
 } elseif {$requireGui} {error "GUI test qualification requires a graphical environment"
 } else {puts "SKIP GUI: no graphical environment"}

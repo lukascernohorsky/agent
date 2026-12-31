@@ -25,6 +25,10 @@
 #include <stdint.h>
 #include <limits.h>
 #include <string.h>
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
 #if defined(AGENT_ENABLE_TOKEN_USAGE) && defined(LIBAI_HAVE_COMPLETION_CACHE_DETAILS) && defined(LIBAI_HAVE_STOP_SEQUENCES)
 #define AGENT_HAVE_CACHE_DETAILS 1
 #endif
@@ -863,6 +867,15 @@ int main(int argc,char **argv)
         fputs("Usage: agent ollama|llama FULL_CHAT_URL MODEL [--interactive] < prompt.txt\n",stderr);
         return 2;
     }
+#ifdef _WIN32
+    /* The single-prompt protocol is bytes, not CRT text input. Keep
+     * interactive console/line-oriented input behavior unchanged. */
+    if((!interactive && !_isatty(_fileno(stdin)) && _setmode(_fileno(stdin),_O_BINARY)==-1) ||
+        (!_isatty(_fileno(stdout)) && _setmode(_fileno(stdout),_O_BINARY)==-1)) {
+        fputs("Unable to configure redirected UTF-8 streams\n",stderr);
+        return 2;
+    }
+#endif
     const char *cache_option=getenv("AGENT_CACHE_DETAILS");
     int cache_details=cache_option && !strcmp(cache_option,"1");
     if(cache_option && strcmp(cache_option,"0") && !cache_details) {

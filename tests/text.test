@@ -1,10 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
+# Tcl startup may decode scripts using a non-UTF-8 system encoding.
+# Re-source explicitly if the literal sentinel was decoded incorrectly.
+if {"é" ne "\u00e9"} {source -encoding utf-8 [info script]; return}
 source [file join [file dirname [file dirname [file normalize [info script]]]] ci freebsd-baseline.tcl]
 ::agent::ci::checkNativeHost
 package require tcltest 2
 namespace import ::tcltest::test
 set root [file dirname [file dirname [file normalize [info script]]]]
-source [file join $root ui text.tcl]
+source -encoding utf-8 [file join $root ui text.tcl]
 set emoji [encoding convertfrom utf-8 [binary format H* f09f9880]]
 test draft-filter-literal-matrix {Literal keep/drop preserves selected survivors, BOM, mixed separators and outside rows} -body {
     set cases 0
@@ -395,20 +398,18 @@ test text-search-ranges-cap {Distinguish exact cap from an additional match} -bo
         [::agent::transcriptMatchRanges matchRangeWidget aa 1 2] \
         [::agent::transcriptMatchRanges matchRangeWidget "a\n" 1 2]
 } -result {{{0 1 1 2 2 3} 0} {{0 1 1 2} 1} {{0 2} 0} {{} 0}}
-# Terminal's existing pipeline uses the system encoding; qualify its
-# byte-budget verdict directly on hosts where it is already UTF-8.
-::tcltest::testConstraint utf8locale [expr {[encoding system] eq "utf-8"}]
+# Terminal child streams now use explicit UTF-8 on every host.
 test text-final-newline {Preserve intentional final newlines and add only if missing} -body {
     list [::agent::withFinalNewline {}] [::agent::withFinalNewline word] \
         [::agent::withFinalNewline "word\n"] [::agent::withFinalNewline "word\n\n"]
 } -result [list "\n" "word\n" "word\n" "word\n\n"]
-test text-terminal-budget {Actual terminal accepts exact UTF-8 bytes and rejects excess} -constraints utf8locale -body {
+test text-terminal-budget {Actual terminal accepts exact UTF-8 bytes and rejects excess} -body {
     set text [string repeat $emoji 262144]
     set terminal [file join $root ui terminal.tcl]
     set absent [file join [::tcltest::temporaryDirectory] "missing-agent-[pid]"]
     set verdicts {}
     foreach {prompt expected expectedStatus} [list $text "Request failed" 1 "${text}x" "Invalid or oversized prompt" 2] {
-        catch {exec -- [info nameofexecutable] $terminal $absent ollama nowhere model << "$prompt\n/quit\n" 2>@1} result options
+        catch {::agent::execUtf8 [list [info nameofexecutable] -encoding utf-8 $terminal $absent ollama nowhere model] "$prompt\n/quit\n" 1} result options
         lappend verdicts [expr {[string first $expected $result] >= 0 && [lindex [dict get $options -errorcode] 0] eq "CHILDSTATUS" && [lindex [dict get $options -errorcode] 2] == $expectedStatus}]
     }
     set verdicts
@@ -418,14 +419,16 @@ test text-terminal-budget {Actual terminal accepts exact UTF-8 bytes and rejects
 proc terminal_run {input} {
     global root mock
     set terminal [file join $root ui terminal.tcl]
-    set rc [catch {exec -keepnewline -- [info nameofexecutable] $terminal \
-        [info nameofexecutable] $mock unused unused << $input 2>@1} out opts]
+    set rc [catch {::agent::execUtf8 [list [info nameofexecutable] -encoding utf-8 $terminal \
+        [info nameofexecutable] $mock unused unused] $input 1} out opts]
     if {!$rc} {return [list 0 $out]}
     set code [dict get $opts -errorcode]
     if {[lindex $code 0] ne "CHILDSTATUS"} {return -options $opts $out}
     return [list [lindex $code 2] $out]
 }
 set mock [::tcltest::makeFile {
+    fconfigure stdin -encoding utf-8 -translation lf -eofchar {}
+    fconfigure stdout -encoding utf-8 -translation lf -eofchar {}
     set x [read stdin]
     if {$x eq "fail"} {exit 1}
     if {$x eq "manylines"} {
@@ -453,7 +456,7 @@ test terminal-invalid-error {Oversize prompts report status 2 and later input wo
 test terminal-error-precedence {Invalid input remains distinct after child failure} -body {
     lindex [terminal_run "[string repeat x 1048577]\nfail\n/quit\n"] 0
 } -result 2
-test terminal-unicode-roundtrip {Ordinary Czech and supplementary characters reach the child and return intact} -constraints utf8locale -body {
+test terminal-unicode-roundtrip {Ordinary Czech and supplementary characters reach the child and return intact} -body {
     set first "P\u0159\u00edli\u0161 \u017elu\u0165ou\u010dk\u00fd k\u016f\u0148"
     set second "Hello $emoji"
     lassign [terminal_run "$first\n$second\n/quit\n"] status out
@@ -461,6 +464,45 @@ test terminal-unicode-roundtrip {Ordinary Czech and supplementary characters rea
     set p2 [string first "reply:$second" $out]
     list $status [expr {$p1 >= 0 && $p2 > $p1}]
 } -result {0 1}
+test terminal-cp1252-wire {Actual terminal under a legacy code page exchanges exact UTF-8 with its subprocess} -setup {
+    set codepageWrapper [::tcltest::makeFile {
+        encoding system cp1252
+        set terminal [lindex $argv 0]
+        set argv [lrange $argv 1 end]
+        set argc [llength $argv]
+        source -encoding utf-8 $terminal
+    } terminal-codepage-wrapper.tcl]
+} -body {
+    set saved [encoding system]
+    set text "čé€$emoji"
+    set command [list [info nameofexecutable] $codepageWrapper [file join $root ui terminal.tcl] \
+        [info nameofexecutable] $mock unused unused]
+    try {
+        encoding system cp1252
+        set response [::agent::execUtf8 $command "$text\n/quit\n" 1]
+        list [expr {[string first "reply:$text" $response] >= 0}] [encoding system]
+    } finally {encoding system $saved}
+} -cleanup {::tcltest::removeFile terminal-codepage-wrapper.tcl} -result {1 cp1252}
+test frontend-pipe-cp1252-wire {Asynchronous GUI pipe launch passes exact UTF-8 bytes and closes its anonymous input channel} -setup {
+    set pipeMock [::tcltest::makeFile {
+        fconfigure stdin -translation binary
+        puts -nonewline [binary encode hex [read stdin]]
+    } frontend-codepage-pipe.tcl]
+} -body {
+    set saved [encoding system]
+    set before [lsort [chan names]]
+    set text "\ufeffčé€$emoji\r\n"
+    try {
+        encoding system cp1252
+        set ch [::agent::openUtf8Pipe [list [info nameofexecutable] $pipeMock] $text]
+        try {
+            fconfigure $ch -encoding utf-8 -translation lf
+            set actual [read $ch]
+        } finally {close $ch}
+        list [expr {$actual eq [binary encode hex [encoding convertto utf-8 $text]]}] \
+            [expr {[lsort [chan names]] eq $before}] [encoding system]
+    } finally {encoding system $saved}
+} -cleanup {::tcltest::removeFile frontend-codepage-pipe.tcl} -result {1 1 cp1252}
 test terminal-whitespace-roundtrip {Keep user-entered spacing and ignore only truly empty input} -body {
     set first "  a  b \t "
     set second " \t "
@@ -598,7 +640,7 @@ test terminal-transcript-local {Replay, literal search, statistics and clear do 
         [expr {[string first "Lines: 0; UTF-8 bytes: 0" $out] >= 0}]
 } -result {0 1 1 1 2 1 1}
 
-test terminal-transcript-save {Explicit export preserves exact UTF-8 LF and refuses an existing file} -constraints utf8locale -setup {
+test terminal-transcript-save {Explicit export preserves exact UTF-8 LF and refuses an existing file} -setup {
     set saved [file join [::tcltest::temporaryDirectory] "terminal transcript [pid].txt"]
     file delete -- $saved
 } -body {
@@ -649,7 +691,7 @@ test transcript-range-snapshot {Reject reordering, eviction, clearing and change
         [catch {::agent::transcriptRangeText $original 1 4}] \
         [catch {::agent::transcriptRangeText "" 1 1}]
 } -result {{1 1} 1 1 1 1 1 1 1}
-test terminal-transcript-range-local {Terminal exact row view/export stays local and refuses prior file} -constraints utf8locale -setup {
+test terminal-transcript-range-local {Terminal exact row view/export stays local and refuses prior file} -setup {
     set saved [file join [::tcltest::temporaryDirectory] "transcript range [pid].txt"]
     file delete -- $saved
 } -body {
@@ -675,7 +717,7 @@ test transcript-stage-plan {Reject occupied, empty, NUL or over-budget excerpt w
         [lindex [::agent::transcriptDraftPlan [string repeat x 1048577] ""] 0] \
         [lindex [::agent::transcriptDraftPlan [string repeat x 1048576] ""] 0]
 } -result [list [list ready "Česky\n/quit\n"] {occupied {}} {empty {}} {invalid {}} over ready]
-test terminal-transcript-stage-local {Actual terminal stages selected rows exactly, refuses overwrite and never sends implicitly} -constraints utf8locale -setup {
+test terminal-transcript-stage-local {Actual terminal stages selected rows exactly, refuses overwrite and never sends implicitly} -setup {
     set saved [file join [::tcltest::temporaryDirectory] "staged transcript [pid].txt"]
     file delete -- $saved
 } -body {
@@ -813,13 +855,18 @@ test terminal-draft-line-plan {Literal delimiters, escaping, blank lines, Unicod
 test terminal-draft-summary {Logical trailing blank line is real draft content} -body {
     lmap text [list {} a "a\n" "a\n\n" $emoji] {::agent::terminalDraftSummary $text}
 } -result {{Lines: 0; UTF-8 bytes: 0} {Lines: 1; UTF-8 bytes: 1} {Lines: 2; UTF-8 bytes: 2} {Lines: 3; UTF-8 bytes: 3} {Lines: 1; UTF-8 bytes: 4}}
-test terminal-draft-send-encoding {A staged send cannot silently transcode non-UTF-8 data} -body {
-    list [::agent::terminalDraftSendable abc cp1252] \
-        [::agent::terminalDraftSendable "č$emoji" utf-8] \
-        [::agent::terminalDraftSendable é cp1252] \
-        [::agent::terminalDraftSendable {} utf-8] \
-        [::agent::terminalDraftSendable "a\u0000b" utf-8]
-} -result {1 1 0 0 0}
+test terminal-draft-send-encoding {Valid staged UTF-8 is independent of the host code page; empty, NUL and oversize still refused} -body {
+    set saved [encoding system]
+    try {
+        encoding system cp1252
+        list [::agent::terminalDraftSendable abc] \
+            [::agent::terminalDraftSendable "č$emoji"] \
+            [::agent::terminalDraftSendable é] \
+            [::agent::terminalDraftSendable {}] \
+            [::agent::terminalDraftSendable "a\u0000b"] \
+            [::agent::terminalDraftSendable [string repeat x 1048577]]
+    } finally {encoding system $saved}
+} -result {1 1 1 0 0 0}
 test terminal-draft-capture {Actual multiline capture treats commands literally, sends only explicitly, preserves trailing blank} -body {
     set text "/help\n/quit\n/draft-send\n/draft-end\n"
     set input "/draft-begin\n/help\n/quit\n/draft-send\n//draft-end\n\n/draft-end\n/status\n/draft-info\n/draft-send\n/draft-info\n/status\n/quit\n"
@@ -851,7 +898,7 @@ test terminal-draft-retains-failed {Failed send retains draft; begin/load cannot
         [regexp -all {Draft already staged; send or discard it first} $out] \
         [expr {[string first {Session: 1 completed, 1 failed, 0 rejected; exit status so far: 1} $out] >= 0}]
 } -result {1 1 1 2 1}
-test terminal-draft-files {Actual staged file load/save is exact, exclusive and independent of send} -constraints utf8locale -setup {
+test terminal-draft-files {Actual staged file load/save is exact, exclusive and independent of send} -setup {
     close [file tempfile sourcePath]; file delete -- $sourcePath
     close [file tempfile copyPath]; file delete -- $copyPath
     set content "Příliš $emoji\n/help\n"
@@ -889,7 +936,7 @@ test draft-file-row-insertion {Exact insertion uses real rows plus EOF, preserve
         [lindex [::agent::draftFileInsertAtRow [string repeat x 1048575] 2 č] 0] \
         [lindex [::agent::draftFileInsertAtRow [string repeat x 1048574] 2 č] 0]
 } -result [list 72 [list ready "\ufeffx"] {empty a} {position a} {position a} {invalid a} over ready]
-test terminal-draft-insert-file-local {Actual terminal inserts exact file, one undo step, redo survives refusal, restore baseline and no send} -constraints utf8locale -setup {
+test terminal-draft-insert-file-local {Actual terminal inserts exact file, one undo step, redo survives refusal, restore baseline and no send} -setup {
     set originalPath [file join [::tcltest::temporaryDirectory] "draft original [pid].txt"]
     set insertPath [file join [::tcltest::temporaryDirectory] "literal \[sample\]; file [pid].txt"]
     set outputPath [file join [::tcltest::temporaryDirectory] "draft result [pid].txt"]
@@ -912,7 +959,7 @@ test terminal-draft-insert-file-local {Actual terminal inserts exact file, one u
         [string match {*Unable to insert valid UTF-8*} $out] \
         [string match {*Session: 0 completed, 0 failed, 0 rejected*} $out]
 } -cleanup {file delete -- $originalPath $insertPath $outputPath $restoredPath} -result {0 1 1 1 1 1 1 1}
-test terminal-draft-file-wire {Actual subprocess receives exact external UTF-8 bytes including CRLF/BOM} -constraints utf8locale -setup {
+test terminal-draft-file-wire {Actual subprocess receives exact external UTF-8 bytes including CRLF/BOM} -setup {
     close [file tempfile wirePath]; file delete -- $wirePath
     set wireContent "\ufeffč$emoji\r\nsecond\r"
     ::agent::writeNewDraftFile $wirePath $wireContent
@@ -922,10 +969,10 @@ test terminal-draft-file-wire {Actual subprocess receives exact external UTF-8 b
     } terminal-draft-binary-mock.tcl]
 } -body {
     set terminal [file join $root ui terminal.tcl]
-    set out [exec -keepnewline -- [info nameofexecutable] $terminal [info nameofexecutable] $binaryMock unused unused << "/draft-load $wirePath\n/draft-send\n/quit\n"]
+    set out [::agent::execUtf8 [list [info nameofexecutable] -encoding utf-8 $terminal [info nameofexecutable] $binaryMock unused unused] "/draft-load $wirePath\n/draft-send\n/quit\n"]
     expr {[string first "wire:[binary encode hex [encoding convertto utf-8 $wireContent]]" $out] >= 0}
 } -cleanup {file delete -- $wirePath; ::tcltest::removeFile terminal-draft-binary-mock.tcl} -result 1
-test terminal-draft-edited-wire {Explicit send receives exact edited UTF-8 bytes including CRLF/BOM} -constraints utf8locale -setup {
+test terminal-draft-edited-wire {Explicit send receives exact edited UTF-8 bytes including CRLF/BOM} -setup {
     close [file tempfile wirePath]; file delete -- $wirePath
     set content "\ufeffč$emoji old\r\nold\r"
     set expected "\ufeffč$emoji new\r\nnew\r"
@@ -936,7 +983,7 @@ test terminal-draft-edited-wire {Explicit send receives exact edited UTF-8 bytes
     } terminal-draft-edited-binary-mock.tcl]
 } -body {
     set terminal [file join $root ui terminal.tcl]
-    set out [exec -keepnewline -- [info nameofexecutable] $terminal [info nameofexecutable] $binaryMock unused unused << "/draft-load $wirePath\n/draft-replace-all old new\n/status\n/draft-send\n/quit\n"]
+    set out [::agent::execUtf8 [list [info nameofexecutable] -encoding utf-8 $terminal [info nameofexecutable] $binaryMock unused unused] "/draft-load $wirePath\n/draft-replace-all old new\n/status\n/draft-send\n/quit\n"]
     list [regexp -all {wire:} $out] \
         [expr {[string first "wire:[binary encode hex [encoding convertto utf-8 $expected]]" $out] >= 0}] \
         [expr {[string first {Session: 0 completed, 0 failed, 0 rejected; exit status so far: 0} $out] >= 0}]
@@ -972,7 +1019,7 @@ test terminal-draft-replace-limits {Atomic refusal for exact byte and count limi
         [lindex [::agent::terminalDraftReplaceAll abc [string repeat é 2049] z] 0] \
         [lindex [::agent::terminalDraftReplaceAll abc a [string repeat é 2049]] 0]
 } -result {ready 1024 1 count 1 over 1 empty invalid invalid query replacement}
-test terminal-draft-edit-commands {Find and replace local draft, preserve exact saved content and no implicit send} -constraints utf8locale -setup {
+test terminal-draft-edit-commands {Find and replace local draft, preserve exact saved content and no implicit send} -setup {
     close [file tempfile inPath]; file delete -- $inPath
     close [file tempfile outPath]; file delete -- $outPath
     set content "\ufeffč $emoji \[old\]\r\n\[old\] \[OLD\]\n"
@@ -1002,7 +1049,7 @@ test terminal-draft-find-bounds {Limit matches and sanitize terminal control tex
         [expr {[string first "Only first 100 matching lines shown" $out] >= 0}] \
         [expr {[string first "\x1b" $out] < 0}] [regexp -all {reply:} $out]
 } -result {0 1 1 1 1 0}
-test terminal-draft-undo-redo {Restore exact BOM/CRLF Unicode, refuse invalid edits without losing undo, never send implicitly} -constraints utf8locale -setup {
+test terminal-draft-undo-redo {Restore exact BOM/CRLF Unicode, refuse invalid edits without losing undo, never send implicitly} -setup {
     close [file tempfile inPath]; file delete -- $inPath
     close [file tempfile undoPath]; file delete -- $undoPath
     close [file tempfile redoPath]; file delete -- $redoPath
@@ -1073,7 +1120,7 @@ test terminal-draft-line-validate {Refuse invalid numbers and text, exact limits
         [lindex $fits 0] [::agent::utf8Bytes [lindex $fits 2]] \
         [lindex $tooLarge 0] [expr {[lindex $tooLarge 2] eq $edge}]
 } -result {1 {unchanged 0 x} {empty-result 0 x} {invalid 0 x} {invalid 0 x} {invalid 0 x} ready replacement ready 1048576 over 1}
-test terminal-draft-line-entry {Actual command, file round-trip, invalid replacement retains undo, explicit request only} -constraints utf8locale -setup {
+test terminal-draft-line-entry {Actual command, file round-trip, invalid replacement retains undo, explicit request only} -setup {
     close [file tempfile inPath]; file delete -- $inPath
     close [file tempfile undoPath]; file delete -- $undoPath
     close [file tempfile redoPath]; file delete -- $redoPath
@@ -1130,7 +1177,7 @@ test terminal-draft-row-validation {Missing, malformed, empty and exact byte lim
         [expr {[lindex $over 2] eq $edge}]
 } -result [list {line 0 x} [list missing 0 "a\n"] [list empty-result 0 "\ufeffa\r\n"] \
     {invalid 0 x} {invalid 0 x} {invalid 0 x} ready replacement ready 1048576 over 1]
-test terminal-draft-row-entry {Actual local line edits and undo, no implicit request} -constraints utf8locale -setup {
+test terminal-draft-row-entry {Actual local line edits and undo, no implicit request} -setup {
     close [file tempfile inPath]; file delete -- $inPath
     close [file tempfile savedPath]; file delete -- $savedPath
     close [file tempfile undoPath]; file delete -- $undoPath
@@ -1224,7 +1271,7 @@ test terminal-draft-range-permutations {All inclusive moves for four mixed-separ
     }
     set cases
 } -result 3200
-test terminal-draft-range-entry {Actual range commands, undo/redo and file bytes; no implicit call} -constraints utf8locale -setup {
+test terminal-draft-range-entry {Actual range commands, undo/redo and file bytes; no implicit call} -setup {
     close [file tempfile inPath]; file delete -- $inPath
     close [file tempfile undoPath]; file delete -- $undoPath
     close [file tempfile redoPath]; file delete -- $redoPath
@@ -1319,7 +1366,7 @@ test terminal-draft-copy-permutations {All inclusive copies across mixed separat
     }
     set cases
 } -result 3200
-test terminal-draft-copy-entry {Actual local copy command, undo/redo and explicit send only} -constraints utf8locale -setup {
+test terminal-draft-copy-entry {Actual local copy command, undo/redo and explicit send only} -setup {
     close [file tempfile inPath]; file delete -- $inPath
     close [file tempfile undoPath]; file delete -- $undoPath
     close [file tempfile redoPath]; file delete -- $redoPath
@@ -1371,7 +1418,7 @@ test agent-draft-range-extract-refusal {Refuse malformed rows, absent rows and i
         [lindex [::agent::draftRangeExtract [string repeat x 1048577] 1 1] 0] \
         [lindex [::agent::draftRangeExtract [string repeat é 524288] 1 1] 0]
 } -result {{line line line line missing line line line line} {missing 0 {}} {missing 0 {}} {invalid 0 {}} over ready}
-test terminal-draft-extract-entry {Actual read-only commands take literal row ranges and path elements; history unchanged, no requests} -constraints utf8locale -setup {
+test terminal-draft-extract-entry {Actual read-only commands take literal row ranges and path elements; history unchanged, no requests} -setup {
     close [file tempfile inPath]; file delete -- $inPath
     close [file tempfile tmpPath]; file delete -- $tmpPath
     set rangePath "$tmpPath selected rows.txt"
@@ -1440,7 +1487,7 @@ test agent-draft-range-replace-refusal {Refuse invalid, ambiguous boundaries, mi
         [::agent::draftRangeReplace "a\n" 1 1 "\ufeff" x]
 } -result [list {line missing invalid invalid ambiguous ambiguous ambiguous unchanged empty invalid count over replacement query} \
     [list ready 1 "\ufeff\nA\nlast"] [list ready 2 "aa\naa\n"] [list missing 0 "a\n"]]
-test terminal-draft-range-replace-entry {Actual command applies one exact local undo/redo step and literal arguments} -constraints utf8locale -setup {
+test terminal-draft-range-replace-entry {Actual command applies one exact local undo/redo step and literal arguments} -setup {
     close [file tempfile inPath]; file delete -- $inPath
     close [file tempfile undoPath]; file delete -- $undoPath
     close [file tempfile redoPath]; file delete -- $redoPath
@@ -1495,7 +1542,7 @@ test draft-comparison-row-matrix {All 225 row permutations preserve exact change
     }
     set count
 } -result 225
-test terminal-draft-comparison-entry {Actual command compares original stage cumulatively through undo, redo, discard and new capture} -constraints utf8locale -setup {
+test terminal-draft-comparison-entry {Actual command compares original stage cumulatively through undo, redo, discard and new capture} -setup {
     close [file tempfile inPath]; file delete -- $inPath
     close [file tempfile outPath]; file delete -- $outPath
     set original "\ufeffa\r\nb\nc"
@@ -1562,7 +1609,7 @@ test draft-row-order-matrix {768 selected row arrangements with mixed exact sepa
     }
     set checked
 } -result 768
-test terminal-draft-order-entry {Actual order command preserves byte-exact history through no-op/refusal, no requests} -constraints utf8locale -setup {
+test terminal-draft-order-entry {Actual order command preserves byte-exact history through no-op/refusal, no requests} -setup {
     close [file tempfile inPath]; file delete -- $inPath
     close [file tempfile undoPath]; file delete -- $undoPath
     close [file tempfile redoPath]; file delete -- $redoPath
@@ -1589,7 +1636,7 @@ test draft-restore-plan {Exact snapshot restoration handles empty baseline and i
     }
     set result
 } -result {ready 1 unchanged 1 ready 1 unchanged 1 ready 1 ready 1 invalid 1 invalid 1 ready 1}
-test terminal-draft-restore-entry {Actual original restore is a single edit; no-op, invalid arguments and no provider dispatch} -constraints utf8locale -setup {
+test terminal-draft-restore-entry {Actual original restore is a single edit; no-op, invalid arguments and no provider dispatch} -setup {
     close [file tempfile inPath]; file delete -- $inPath
     close [file tempfile restoredPath]; file delete -- $restoredPath
     close [file tempfile undoPath]; file delete -- $undoPath
@@ -1651,7 +1698,7 @@ test terminal-draft-history-bytes {Exact UTF-8 byte budget, oldest complete snap
         [expr {[lindex [lindex $newest end] 1] eq "abc"}] \
         [expr {[string index $base end] eq "X"}]
 } -result {1048576 {1 2 3 4} 4 4 1 1}
-test terminal-draft-history-entry {Multiple real edits, undo/redo and divergence preserve literal bytes and explicit dispatch} -constraints utf8locale -setup {
+test terminal-draft-history-entry {Multiple real edits, undo/redo and divergence preserve literal bytes and explicit dispatch} -setup {
     close [file tempfile inPath]; file delete -- $inPath
     close [file tempfile originalPath]; file delete -- $originalPath
     close [file tempfile editPath]; file delete -- $editPath
@@ -1687,7 +1734,7 @@ test terminal-draft-history-failed-send {Failed send retains both multi-level di
         [regexp -all {No draft replacement to undo} $out] [regexp -all {No draft replacement to redo} $out] \
         [regexp -all {> old\n} $out] [regexp -all {reply:last} $out]
 } -result {1 1 1 3 3 1 1 1 1}
-test terminal-draft-indent-entry {Actual commands with undo/redo, refusal/no-op preserving history and no request} -constraints utf8locale -setup {
+test terminal-draft-indent-entry {Actual commands with undo/redo, refusal/no-op preserving history and no request} -setup {
     close [file tempfile inPath]; file delete -- $inPath
     close [file tempfile outPath]; file delete -- $outPath
     set original "\ufeffč $emoji\r\n\nlast"
@@ -1703,7 +1750,7 @@ test terminal-draft-indent-entry {Actual commands with undo/redo, refusal/no-op 
         [regexp -all {Usage: /draft-indent-lines} $out] [regexp -all {Draft replacement redone} $out] \
         [regexp -all {reply:} $out] [expr {[::agent::readDraftFile $outPath] eq $original}]
 } -cleanup {file delete -- $inPath $outPath} -result {0 1 1 1 1 1 2 0 1}
-test terminal-draft-trim-entry {Actual trim command preserves history, exact bytes and local-only state} -constraints utf8locale -setup {
+test terminal-draft-trim-entry {Actual trim command preserves history, exact bytes and local-only state} -setup {
     close [file tempfile inPath]; file delete -- $inPath
     close [file tempfile outPath]; file delete -- $outPath
     set original "\ufeffč $emoji \t\r\n\t \nlast  "
@@ -1718,7 +1765,7 @@ test terminal-draft-trim-entry {Actual trim command preserves history, exact byt
         [regexp -all {Usage: /draft-trim-lines} $out] [regexp -all {Draft replacement redone} $out] \
         [regexp -all {reply:} $out] [expr {[::agent::readDraftFile $outPath] eq "\ufeffč $emoji\r\n\nlast"}]
 } -cleanup {file delete -- $inPath $outPath} -result {0 1 1 1 1 1 0 1}
-test terminal-draft-tabs-entry {Both actual tab conversion commands keep exact text, one undo and no request} -constraints utf8locale -setup {
+test terminal-draft-tabs-entry {Both actual tab conversion commands keep exact text, one undo and no request} -setup {
     close [file tempfile inPath]; file delete -- $inPath
     close [file tempfile outPath]; file delete -- $outPath
     set original "\ufeff \tč $emoji\tX\r\n\t \nlast"
@@ -1734,7 +1781,7 @@ test terminal-draft-tabs-entry {Both actual tab conversion commands keep exact t
         [regexp -all {Usage: /draft-tab-lines} $out] [regexp -all {Draft replacement redone} $out] \
         [regexp -all {reply:} $out] [expr {[::agent::readDraftFile $outPath] eq "\ufeff\tč $emoji\tX\r\n\t \nlast"}]
 } -cleanup {file delete -- $inPath $outPath} -result {0 2 1 1 1 1 0 1}
-test terminal-draft-affix-entry {Real command with literal Tcl list argument, undo, redo, refusal and no request} -constraints utf8locale -setup {
+test terminal-draft-affix-entry {Real command with literal Tcl list argument, undo, redo, refusal and no request} -setup {
     close [file tempfile inPath]; file delete -- $inPath
     close [file tempfile outPath]; file delete -- $outPath
     set original "\ufeffč $emoji\r\n\nlast"
@@ -1750,7 +1797,7 @@ test terminal-draft-affix-entry {Real command with literal Tcl list argument, un
         [regexp -all {Draft replacement redone} $out] [regexp -all {reply:} $out] \
         [expr {[::agent::readDraftFile $outPath] eq $original}]
 } -cleanup {file delete -- $inPath $outPath} -result {0 4 1 1 1 0 1}
-test terminal-draft-reshape-entry {Real join/split command with exact undo redo, refusal and no request} -constraints utf8locale -setup {
+test terminal-draft-reshape-entry {Real join/split command with exact undo redo, refusal and no request} -setup {
     close [file tempfile inPath]; file delete -- $inPath
     close [file tempfile outPath]; file delete -- $outPath
     set original "\ufeffč $emoji\r\n\r\nlast"
@@ -1765,7 +1812,7 @@ test terminal-draft-reshape-entry {Real join/split command with exact undo redo,
         [regexp -all {Draft replacement redone} $out] [regexp -all {reply:} $out] \
         [expr {[::agent::readDraftFile $outPath] eq $original}]
 } -cleanup {file delete -- $inPath $outPath} -result {0 2 1 1 1 0 1}
-test terminal-draft-filter-entry {Preview and application are separate, preview preserves redo, actual terminal never sends} -constraints utf8locale -setup {
+test terminal-draft-filter-entry {Preview and application are separate, preview preserves redo, actual terminal never sends} -setup {
     close [file tempfile inPath]; file delete -- $inPath
     close [file tempfile outPath]; file delete -- $outPath
     set original "\ufeffkeep č $emoji\r\n\t \nkeep č $emoji\n\[x\]\r\nlast"
@@ -1973,7 +2020,7 @@ test draft-eol-refusals {Invalid text, bare CR and expanded output limit preserv
         [lindex [::agent::draftEolPlan x invalid] 0] \
         [expr {[::agent::draftEolPlan $big crlf] eq [list over $big]}]
 } -result [list [list ambiguous "a\rb\n"] [list invalid "a\u0000b"] mode 1]
-test terminal-draft-eol-entry {Actual command loop conversion and no-op preserve undo/redo; nothing sends} -constraints utf8locale -setup {
+test terminal-draft-eol-entry {Actual command loop conversion and no-op preserve undo/redo; nothing sends} -setup {
     close [file tempfile inPath]; file delete -- $inPath
     close [file tempfile outPath]; file delete -- $outPath
     set original "\ufeffč $emoji\r\n\nlast"

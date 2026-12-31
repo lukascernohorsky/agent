@@ -294,3 +294,52 @@ Unix and desktop qualification before promotion.
 na sedmi platformách. Všechny kvalifikační cesty Agenta ověřují přesný
 finální commit a strom. Agentův předchozí Unix CI #7 prošel i na FreeBSD
 s Tk 9.1 (GUI 148/148); nový společný kandidát musí projít vlastními testy.
+
+Eighth Agent [all-platform CI #8](https://github.com/lukascernohorsky/agent/actions/runs/53053510956):
+all five Unix lanes succeeded. The native Windows Tcl 8.6.18 interpreter
+reported system encoding cp1252, then completed text tests with 122
+passes, 28 skips and 14 failures. The 14 failures were literal Unicode
+and byte-budget mismatches; the 28 skips were the former UTF-8 locale
+constraint on real terminal subprocess tests.
+
+The executable Tcl scripts containing Unicode literals now explicitly
+source UTF-8, including direct launch on a legacy code page, and the CI
+entrypoint uses Tcl's startup `-encoding utf-8` option. The frontends'
+native agent input/output is UTF-8 protocol data, not the system ANSI
+encoding: use anonymous temporary Tcl channels and existing `<@`/
+`>@` handle redirection, not a system-encoded here-string. Tcl's
+[Windows temporary-channel implementation](https://github.com/tcltk/tcl/blob/core-8-6-18/win/tclWinPipe.c)
+uses delete-on-close for unnamed temporary files and does not reopen the
+prompt by pathname. Both channels close on every ordinary exit path.
+Native Windows Tcl Unicode console channels and POSIX tty channels
+retain their encoding; redirected terminal streams use UTF-8. The
+noninteractive Windows C input and redirected C output are binary mode
+to preserve Unicode/CRLF bytes, without changing interactive line input.
+The previous locale constraint is removed only because the subprocess
+wire now uses explicit UTF-8. Exact existing file, byte-budget, NUL,
+BOM and CRLF assertions remain; additional native fixtures check both
+providers' noninteractive raw BOM/UTF-8/CRLF payload.
+
+Local Debian Tcl 8.6.16: original suite under an explicit cp1252 source
+environment reproduced Windows exactly (122 passed, 28 skipped, 14
+failed); the original UTF-8 suite was 164/164. Corrected suite passed
+166/166 with zero skips under both UTF-8 and cp1252, including an actual
+terminal subprocess whose system encoding was forced to cp1252 and the
+real GUI pipeline launch helper's exact byte and channel-lifetime check.
+The pinned libai source and Agent candidate also compiled in strict
+native C17 and passed all eight isolated localhost draft-wire scenarios,
+including both exact noninteractive BOM/CRLF requests. This is native
+Debian evidence, not native UCRT validation. The Windows matrix must
+still run the complete suite. Independent local C17 `-Werror` build and
+full CLI/installed qualification against the exact final SDK also passed
+all 14 stop-sequence wire requests; native GUI was unavailable locally.
+
+Česky: Unix část CI #8 prošla. Windows odhalilo nesprávné dekódování
+Tcl zdrojů při cp1252 a 28 přeskočených terminálových testů.
+Explicitní UTF-8 načítání a přenos přes anonymní kanály odstraňuje
+závislost na systémové kódové stránce; nativní konzole si zachová svůj
+režim. Lokální Tcl 8.6.16 přesně reprodukovalo původních 122/164,
+28 přeskočení a 14 chyb. Po opravě prošlo 166/166 při UTF-8 i cp1252
+bez jediného přeskočení; osm nativních lokálních C/HTTP fixture prošlo,
+včetně skutečného BOM/CRLF přenosu. Windows UCRT musí opravu teprve
+potvrdit vlastním CI.

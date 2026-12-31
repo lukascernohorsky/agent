@@ -1,4 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
+# Tcl startup may decode scripts using a non-UTF-8 system encoding.
+# Re-source explicitly if the literal sentinel was decoded incorrectly.
+if {"é" ne "\u00e9"} {source -encoding utf-8 [info script]; return}
 source [file join [file dirname [file dirname [file normalize [info script]]]] ci freebsd-baseline.tcl]
 ::agent::ci::checkNativeHost
 if {$argc!=1} {error "usage: stop-loopback.tcl PATH_TO_AGENT"}

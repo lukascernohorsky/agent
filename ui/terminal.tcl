@@ -8,7 +8,8 @@ if {[llength $argv] != 4} {
     puts stderr "Usage: tclsh terminal.tcl AGENT PROVIDER URL MODEL"
     exit 2
 }
-source [file join [file dirname [info script]] text.tcl]
+source -encoding utf-8 [file join [file dirname [info script]] text.tcl]
+::agent::configureUtf8TerminalStreams
 lassign $argv exe provider url model
 proc safeText {s} {
     regsub -all {[\x00-\x08\x0b-\x1f\x7f-\x9f]} $s {?}
@@ -27,7 +28,7 @@ proc showTranscriptPage {result} {
     }
     return $anchor
 }
-puts "Agent terminal — /help for local commands, /quit to exit"
+puts "Agent terminal \u2014 /help for local commands, /quit to exit"
 set status 0
 set completed 0
 set failed 0
@@ -818,7 +819,7 @@ while {1} {
                 if {$draft eq ""} {
                     puts "No staged draft"
                 } elseif {![::agent::terminalDraftSendable $draft]} {
-                    puts "Staged draft requires valid UTF-8 terminal encoding; draft retained"
+                    puts "Staged draft is not valid UTF-8; draft retained"
                     incr rejected
                     set status 2
                 } else {
@@ -840,7 +841,7 @@ while {1} {
         set status 2
         continue
     }
-    if {[catch {exec -keepnewline -- $exe $provider $url $model << $prompt} reply]} {
+    if {[catch {::agent::execUtf8 [list $exe $provider $url $model] $prompt} reply]} {
         incr failed
         puts stderr "Request failed"
         if {$sendStaged} {puts "Staged draft retained"}
