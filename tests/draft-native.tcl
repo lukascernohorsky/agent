@@ -11,7 +11,7 @@ proc invoke {provider input} {
     set in [file tempfile inpath]
     set diag [file tempfile diagpath]
     try {
-        fconfigure $in -translation binary -encoding binary
+        fconfigure $in -translation binary
         puts -nonewline $in $input
         flush $in; seek $in 0
         set failed [catch {exec -keepnewline -- $exe $provider http://127.0.0.1:1/no-chat abc --interactive <@ $in 2>@ $diag} reply opts]

@@ -2,10 +2,40 @@
 source [file join [file dirname [file dirname [file normalize [info script]]]] ci freebsd-baseline.tcl]
 ::agent::ci::checkNativeHost
 package require Tk 8.6 9
+puts "Native Tk [package provide Tk] ([tk windowingsystem])"
+if {[info exists ::env(AGENT_EXPECT_TCL_MAJOR)] &&
+    $::env(AGENT_EXPECT_TCL_MAJOR) ne "any" &&
+    [lindex [split [package provide Tk] .] 0] ne $::env(AGENT_EXPECT_TCL_MAJOR)} {
+    error "Native Tk family does not match qualification"
+}
+# An unexpected native Tk callback error is a test failure, not a modal
+# bgerror window waiting indefinitely for a human on a CI display.
+# This handler exists only in this test interpreter.
+proc failUnexpectedGuiBackgroundError {message options} {
+    puts stderr "Unexpected GUI background error: $message"
+    if {[dict exists $options -errorinfo]} {
+        puts stderr [dict get $options -errorinfo]
+    }
+    flush stderr
+    exit 1
+}
+interp bgerror {} failUnexpectedGuiBackgroundError
+proc guiQualificationTrace {phase} {
+    if {[info exists ::env(AGENT_GUI_TRACE)] && $::env(AGENT_GUI_TRACE) eq "1"} {
+        puts "Native GUI phase: $phase"
+        flush stdout
+    }
+}
 package require tcltest 2
 namespace import ::tcltest::test
+if {[info exists ::env(AGENT_GUI_TRACE)] && $::env(AGENT_GUI_TRACE) eq "1"} {
+    # Preserve ordinary failures and totals, but identify the last active
+    # native test if the GUI interpreter is killed by the test host.
+    ::tcltest::configure -verbose [concat [::tcltest::configure -verbose] {start pass}]
+}
 set root [file dirname [file dirname [file normalize [info script]]]]
-set argv [list [file join $root build agent] ollama http://127.0.0.1:1/api/chat abc]
+set exeext [expr {$::tcl_platform(platform) eq "windows" ? ".exe" : ""}]
+set argv [list [file join $root build agent$exeext] ollama http://127.0.0.1:1/api/chat abc]
 source [file join $root ui gui.tcl]
 update
 test agent-gui-1 {Empty prompt does not launch a request} -body {
@@ -1178,14 +1208,27 @@ test agent-gui-57 {Native wheel and page movement pause follow but horizontal ge
     update
 } -body {
     if {[focus] ne ".log"} {error "Transcript did not gain keyboard focus"}
-    if {[tk windowingsystem] eq "x11"} {
+    # Tk 8.6/X11 dispatches wheel buttons through its Text class. Tk 9
+    # converts physical X11 wheel buttons to MouseWheel; synthetic
+    # Button-4/5 events do not exercise that class binding.
+    set logClass [winfo class .log]
+    set wheelButtons [expr {[tk windowingsystem] eq "x11" &&
+        [bind $logClass <Button-4>] ne "" &&
+        [bind $logClass <Shift-Button-5>] ne ""}]
+    if {$wheelButtons} {
+        puts "Native transcript wheel: X11 Button-4/Shift-Button-5"
         event generate .log <Shift-Button-5>
     } else {
+        if {[bind $logClass <MouseWheel>] eq "" ||
+            [bind $logClass <Shift-MouseWheel>] eq ""} {
+            error "Transcript Text class has no native wheel bindings"
+        }
+        puts "Native transcript wheel: MouseWheel/Shift-MouseWheel"
         event generate .log <Shift-MouseWheel> -delta -120
     }
     update
     set horizontal $followTranscript
-    if {[tk windowingsystem] eq "x11"} {
+    if {$wheelButtons} {
         event generate .log <Button-4>
     } else {
         event generate .log <MouseWheel> -delta 120
@@ -2239,15 +2282,25 @@ test agent-gui-102 {Replace match is explicit, Unicode/literal, local, and a sin
     .draftEditor.body edit reset; update
 } -body {
     set draftEditorQuery {[č]}; set draftEditorReplacement {$x [literal]}
+    guiQualificationTrace {102 before guarded replace}
     .draftEditor.replace.current invoke
     set guarded [list [.draftEditor.body get 1.0 end-1c] [.draftEditor.replace.status cget -text]]
+    guiQualificationTrace {102 before find and replace}
     findDraftEditor
-    .draftEditor.replace.current invoke; update
+    .draftEditor.replace.current invoke
+    guiQualificationTrace {102 replacement returned; processing callbacks}
+    update
     set replaced [.draftEditor.body get 1.0 end-1c]
     set status [.draftEditor.replace.status cget -text]
-    .draftEditor.body edit undo; update
+    guiQualificationTrace {102 before native undo}
+    .draftEditor.body edit undo
+    guiQualificationTrace {102 undo returned; processing callbacks}
+    update
     set undo [expr {[.draftEditor.body get 1.0 end-1c] eq $before}]
-    .draftEditor.body edit redo; update
+    guiQualificationTrace {102 before native redo}
+    .draftEditor.body edit redo
+    guiQualificationTrace {102 redo returned; processing callbacks}
+    update
     list [expr {[lindex $guarded 0] eq $before}] [lindex $guarded 1] \
         [expr {$replaced eq "\$x \[literal\] middle\n\[č\]\n"}] $status $undo \
         [expr {[.draftEditor.body get 1.0 end-1c] eq $replaced}] [.prompt get] \
@@ -2464,7 +2517,9 @@ test agent-gui-112 {Malformed, oversized or empty file is atomic; Select All exc
     set fd [open $draftPath wb]; puts -nonewline $fd [string repeat x 1048577]; close $fd
     set over [insertDraftFile]
     set fd [open $draftPath wb]; puts -nonewline $fd [string repeat x 1048576]; close $fd
+    guiQualificationTrace {112 before exact 1 MiB native file insertion}
     set exact [insertDraftFile]
+    guiQualificationTrace {112 exact insertion returned}
     set length [string length [.draftEditor.body get 1.0 end-1c]]
     list $bad $intact $empty $emptyStatus $undoEmpty $over $exact $length [.prompt get]
 } -cleanup {
@@ -3296,5 +3351,64 @@ test agent-gui-draft-file-row-parity {Native row-boundary file insertion matches
     rename tk_getOpenFile {}; rename realGetDraftFile tk_getOpenFile
     file delete -- $draftPath; closeDraftEditor; .prompt delete 0 end
 } -result {1 1 1 old {}}
+test agent-gui-draft-long-line-wrap {Large logical line uses bounded native horizontal layout on affected Tk; normal wrapping and undo restore} -setup {
+    closeDraftEditor; .prompt delete 0 end; .prompt insert 0 short
+    openDraftEditor; update
+    set longLine [string repeat x 9000]
+    set affected [draftEditorLongLineFallback]
+} -body {
+    # Before any long content, a native short undo/redo must never
+    # switch wrapping or flag the editor as holding long history.
+    .draftEditor.body edit reset
+    .draftEditor.body insert end-1c x
+    .draftEditor.body edit separator
+    .draftEditor.body edit undo; update
+    set shortUndo [expr {[.draftEditor.body get 1.0 end-1c] eq "short" &&
+        [.draftEditor.body cget -wrap] eq "word" &&
+        ![winfo ismapped .draftEditor.hscroll] &&
+        !$::draftEditorLongHistory}]
+    .draftEditor.body edit redo; update
+    set shortRedo [expr {[.draftEditor.body get 1.0 end-1c] eq "shortx" &&
+        [.draftEditor.body cget -wrap] eq "word" &&
+        ![winfo ismapped .draftEditor.hscroll] &&
+        !$::draftEditorLongHistory}]
+    .draftEditor.body replace 1.0 end-1c $longLine
+    .draftEditor.body edit reset
+    .draftEditor.body mark set insert 1.5000
+    .draftEditor.body tag add sel 1.2 1.5
+    .draftEditor.body see insert
+    update
+    set initial [expr {[.draftEditor.body get 1.0 end-1c] eq $longLine &&
+        [.draftEditor.body index insert] eq "1.5000" &&
+        [.draftEditor.body tag ranges sel] eq {1.2 1.5} &&
+        [.draftEditor.body cget -wrap] eq ($affected ? "none" : "word") &&
+        [winfo ismapped .draftEditor.hscroll] == $affected}]
+    set scroll 1
+    if {$affected} {
+        .draftEditor.body xview moveto 1
+        update
+        set scroll [expr {[lindex [.draftEditor.body xview] 0] > 0.0}]
+    }
+    .draftEditor.body edit separator
+    .draftEditor.body replace 1.0 end-1c short
+    .draftEditor.body edit separator
+    update
+    set restored [expr {[.draftEditor.body get 1.0 end-1c] eq "short" &&
+        [.draftEditor.body cget -wrap] eq "word" &&
+        ![winfo ismapped .draftEditor.hscroll]}]
+    .draftEditor.body edit undo
+    update
+    set undone [expr {[.draftEditor.body get 1.0 end-1c] eq $longLine &&
+        [.draftEditor.body cget -wrap] eq ($affected ? "none" : "word") &&
+        [winfo ismapped .draftEditor.hscroll] == $affected}]
+    .draftEditor.body edit redo
+    update
+    set redone [expr {[.draftEditor.body get 1.0 end-1c] eq "short" &&
+        [.draftEditor.body cget -wrap] eq "word" &&
+        ![winfo ismapped .draftEditor.hscroll]}]
+    list $shortUndo $shortRedo $initial $scroll $restored $undone $redone [.prompt get] $channel
+} -cleanup {
+    closeDraftEditor; .prompt delete 0 end
+} -result {1 1 1 1 1 1 1 short {}}
 source [file join $root tests gui-test-finish.tcl]
 finishGuiTests

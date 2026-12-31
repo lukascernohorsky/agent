@@ -9,7 +9,7 @@ permissions:
 jobs:
   linux:
     # Draft branches and draft PRs do not reserve runner slots.
-    if: (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.event_name != 'push' || !startsWith(github.ref, 'refs/heads/draft/'))
+    if: (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.event_name != 'push' || !startsWith(github.ref, 'refs/heads/draft/')) && !(github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-unix-') || startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-desktop-') || startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-all-')))
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6

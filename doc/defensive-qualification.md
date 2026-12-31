@@ -67,3 +67,34 @@ The FreeBSD policy update in libai #119 was qualified at exact SDK revision
 Defensive CI #3 stopped before compilation because its shell entry point still expected #118, while both workflow checks correctly selected #119. The entry point now validates the same exact #119 commit/tree and prints both expected and observed identity if they differ. No sanitizer or test is disabled. Local shell syntax and selected Git-identity checks passed under sh, dash and Bash; hosted qualification remains required.
 
 Česky: CI #3 zastavilo na neaktuálním pinu SDK ve vstupním skriptu, nikoli na pádu testu. Pin byl sjednocen, kontrola integrity i instrumentace zůstávají povinné.
+
+The earlier matrix candidate pinned libai #120 at commit `0b863f79c6a57e73e68f6a45c5e6e3b4ee23b5b02d331af7349a82ef4264379e`,
+tree `049f5cc0c8c38ef1372d93a0d0ac57c98cabd2cc8b8c7b52565bca61578d246c` in all native, defensive and extended entrypoints. Its
+[Unix qualification CI #3](https://github.com/lukascernohorsky/libai/actions/runs/53025189778)
+passed all five native jobs (Debian 13, Fedora 44, FreeBSD 15.2, NetBSD 11.1,
+OpenBSD 8.0) and the scope verifier; Windows and macOS were skipped in that
+scope. This is SDK evidence for Unix only: Agent and SDK desktop
+qualification are not implied and remain separate.
+
+Česky: Aktuální kandidát používá libai #120 s přesně ověřeným commitem i
+stromem ve všech třech kvalifikačních cestách. Unix CI #3 libai prošlo
+5/5 nativními úlohami i kontrolou rozsahu; Windows a macOS byly přeskočeny.
+Výsledky nejsou kvalifikací Agenta ani desktopové části SDK.
+
+The final libai #120 SDK at `48cbe2cbbd5e03b51e60c4b0b9681646933ede6572966855c847998097dddb80`
+(tree `7f50e25a38d26213249ebf90b71cdb27936eeb9781ce1e4cf481152327cd8d2b`)
+passed [desktop CI #6](https://github.com/lukascernohorsky/libai/actions/runs/53039031609)
+(Windows and macOS) and [Unix CI #7](https://github.com/lukascernohorsky/libai/actions/runs/53046008816)
+(Debian, Fedora, FreeBSD, NetBSD and OpenBSD); each native platform passed
+CTest 73/73 and installed SDK consumer 1/1. This exact commit is now in
+libai develop and is pinned by all Agent qualification entrypoints.
+Agent [Unix CI #7](https://github.com/lukascernohorsky/agent/actions/runs/53046359475)
+passed all five native Unix jobs with the prior SDK, including FreeBSD
+Tk 9.1 GUI 148/148 (short Unicode undo/redo and exact 1 MiB insertion).
+The merged Agent candidate with the final SDK must pass its own native
+Unix and desktop qualification before promotion.
+
+Česky: Finální SDK libai #120 prošlo desktopovým CI #6 a Unix CI #7
+na sedmi platformách. Všechny kvalifikační cesty Agenta ověřují přesný
+finální commit a strom. Agentův předchozí Unix CI #7 prošel i na FreeBSD
+s Tk 9.1 (GUI 148/148); nový společný kandidát musí projít vlastními testy.

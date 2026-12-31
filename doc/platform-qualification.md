@@ -1,0 +1,296 @@
+# Extended native platform qualification
+
+The existing C17, Native make (Ubuntu GNU/BSD make and FreeBSD 15.2 Tcl/Tk 8.6)
+and optional defensive workflows remain required. The additional
+`Extended native platform qualification` workflow provides independent,
+initially opt-in native jobs for the following environments:
+
+| Platform | Toolchain and test environment |
+| --- | --- |
+| Debian Trixie | GNU make/GCC, distro Tcl/Tk, X11 in the Linux container |
+| Fedora 44 | GNU make/GCC, distro Tcl/Tk, X11 in the Linux container |
+| FreeBSD 15.2 | native BSD make/cc, Tcl/Tk 9, real amd64 VM/X11 |
+| NetBSD 11.1 | native BSD make/cc, pkgsrc Tcl/Tk, real amd64 VM/X11 |
+| OpenBSD 8.0 | native BSD make/cc, Tcl/Tk 8.6, real amd64 VM/X11 |
+| macOS | native hosted runner, clang/Homebrew Tcl/Tk 9, native Tk |
+| Windows 2025 | MSYS2 UCRT64 build tools; native Windows PE CLI and Tk |
+
+Each job independently checks the exact source revisions and the pinned
+libai commit and tree, runs libai's ordinary native SDK suite (Make on Unix,
+native CMake/Ninja/CTest on Windows), stages that
+SDK, compiles the actual Agent linked against the staged archive, and
+requires the existing native Agent C, Tcl, real Tk, both token modes,
+local mock and loopback HTTP, and installed executable/frontend tests.
+The Tcl/Tk variant and actual OS are recorded; a missing GUI or failed
+command is a failed qualification, not permission to skip.
+Windows uses UCRT64 for its build environment, not a Linux cross-compile.
+The workflow checks actual PE x86-64 linkage and fails on a direct
+msys-2.0.dll dependency. Tests execute with installed UCRT64 dependencies
+available; this is not yet a standalone redistributable-package check or
+actual Windows 10 qualification. The existing Windows 10+ target policy
+is not changed.
+Native executable names explicitly include `.exe` on Windows for both
+staging and byte comparison (direct native Windows Makefile usage:
+`make EXEEXT=.exe`); Unix names are unchanged.
+
+First qualification: push an explicit group ref only after the SDK and
+current normal Agent jobs are green:
+
+- `tests/agent-platform-qualification-unix-*`: Debian, Fedora, FreeBSD 9,
+  NetBSD and OpenBSD (5 jobs).
+- `tests/agent-platform-qualification-desktop-*`: macOS and Windows (2 jobs).
+- `tests/agent-platform-qualification-all-*`: all seven platform jobs.
+
+The dedicated push launches only the requested group in the extended
+workflow; ordinary branches and ready PRs keep their existing native/C17
+checks. After the workflow is available for manual dispatch, choose
+`unix`, `desktop` or `all` as appropriate. A final summary requires success
+from all selected and skipped from all unselected groups; only an all-group
+qualification can emit the full-platform marker.
+The macOS lane is serialized within this repository; coordinate it with
+other repositories before starting a full run. Do not start a duplicate
+runner for an unchanged candidate. A workflow definition is not evidence
+that a particular OS passed: record actual hosted results first.
+
+## Česky
+
+Dosavadní C17, GNU/BSD make v Ubuntu, skutečný FreeBSD 15.2 s Tcl/Tk 8.6
+a instrumentované testy zůstávají. Rozšíření doplňuje Debian, Fedora,
+FreeBSD s Tcl/Tk 9, NetBSD, OpenBSD, macOS a Windows (nativní PE z UCRT64).
+Každý běh sestaví a otestuje přesně připnutý libai, nainstaluje jej do
+odděleného prefixu, sestaví Agent a provede C/Tcl/Tk, oba režimy tokenů,
+lokální mock/loopback a skutečné instalační testy. GUI nelze mlčky přeskočit,
+skutečný systém a verze Tcl/Tk jsou v logu. Běhy rozšíření se zpočátku
+spouštějí pouze výslovným test refem nebo ručně, nikoli každým commitem.
+Skupiny unix (5 úloh), desktop (2 úlohy) a all (7 úloh) se ověřují odděleně;
+souhrn vyžaduje úspěch všech zvolených a přeskočení všech nezvolených úloh.
+Pouze úplný běh smí zaznamenat full-platform úspěch.
+Kvalifikaci jednotlivých systémů lze prohlásit až po skutečných výsledcích CI.
+
+Local initial validation on Debian 13.7 amd64 with GCC 14.2 and Tcl 8.6.16:
+strict native SDK plus installed consumers passed (57/57 libai Tcl tests);
+Agent native C, 164/164 text, 5/5 FreeBSD policy, 1/1 modeled GUI exit,
+actual local mock/loopback and staged installation passed. This host had no
+X display, so real Tk GUI qualification remains required in the hosted lanes.
+A separate Linux `.exe` suffix build and installed-byte comparison passed;
+it deliberately does not count as Windows (the binaries are ELF64).
+
+The Linux container provenance check uses only per-command Git
+safe-directory settings for the Agent checkout and its exact `.ci-libai`
+checkout, preserving exact commit and tree checks without global or
+wildcard trust.
+
+The minimal Fedora container explicitly installs `diffutils`: the shared
+libai native Make pipeline uses `cmp` for build-input/output identity checks.
+The Fedora libai CI exposed this missing tool before tests; this is a
+prerequisite correction, not a claim that Agent Fedora has passed.
+
+Česky: Minimální Fedora musí mít `diffutils`, protože nativní build libai
+používá `cmp` ke kontrole totožnosti vstupů a výstupů. Oprava předpokladu
+nevypovídá o dokončené kvalifikaci Agenta na Fedoře.
+
+The earlier matrix candidate pinned libai #120 at commit `0b863f79c6a57e73e68f6a45c5e6e3b4ee23b5b02d331af7349a82ef4264379e`,
+tree `049f5cc0c8c38ef1372d93a0d0ac57c98cabd2cc8b8c7b52565bca61578d246c` in all native, defensive and extended entrypoints. Its
+[Unix qualification CI #3](https://github.com/lukascernohorsky/libai/actions/runs/53025189778)
+passed all five native jobs (Debian 13, Fedora 44, FreeBSD 15.2, NetBSD 11.1,
+OpenBSD 8.0) and the scope verifier; Windows and macOS were skipped in that
+scope. This is SDK evidence for Unix only: Agent and SDK desktop
+qualification are not implied and remain separate.
+
+Česky: Aktuální kandidát používá libai #120 s přesně ověřeným commitem i
+stromem ve všech třech kvalifikačních cestách. Unix CI #3 libai prošlo
+5/5 nativními úlohami i kontrolou rozsahu; Windows a macOS byly přeskočeny.
+Výsledky nejsou kvalifikací Agenta ani desktopové části SDK.
+
+First Agent [Unix CI #1](https://github.com/lukascernohorsky/agent/actions/runs/53026140741):
+NetBSD 11.1 and OpenBSD 8.0 each passed native Tcl/Tk 8.6.18, text tests
+164/164, real X11 GUI tests 147/147 and installed/mock/loopback checks.
+The overall scope failed: Fedora 44 did not provide the legacy
+`xorg-x11-utils` package; Debian started Tcl in a non-UTF-8 locale
+(14 text failures and 28 UTF-8-constrained skips); FreeBSD's package catalogue
+no longer contained `tcl90` and `tk90`.
+The Fedora lane now requests [xdpyinfo](https://packages.fedoraproject.org/pkgs/xdpyinfo/xdpyinfo/fedora-44.html),
+whose display probe is needed when xvfb-run is unavailable. The FreeBSD
+ports [rename](https://cgit.freebsd.org/ports/commit/Mk?id=441bc7f0904b21b777c7a8815a10476b5faaa71d)
+changed the Tcl/Tk 9 origins to `lang/tcl` and `x11-toolkits/tk`;
+select the actual unique Tcl 9 executable and check its major without a
+Tcl 8 fallback. Unix qualification keeps a working UTF-8 locale or selects
+and verifies a native one before running any Tcl fixture, refusing a
+non-UTF-8 result. None of these corrections changes or skips any test.
+
+Česky: První Unix CI Agenta prokázalo skutečný úspěch NetBSD/OpenBSD,
+nikoli celého rozsahu. Fedora používá samostatné xdpyinfo, FreeBSD aktuální
+porty Tcl/Tk 9 a skutečný zjištěný interpret. Nativní UTF-8 je ověřeno
+před testy, aby se Unicode testy tiše nepřeskakovaly. Ostatní opravené
+systémy čekají na další skutečnou kvalifikaci.
+
+Second Agent [Unix CI #2](https://github.com/lukascernohorsky/agent/actions/runs/53026928482):
+Debian 13, NetBSD and OpenBSD passed all 164 text and 147 real Tk tests,
+with zero skips, as well as native SDK and installed consumers. Fedora
+(Tcl 9.0.2) and FreeBSD (native Tcl 9.1.0) reached the text suite after
+successful SDK and C checks, but both had 25 text failures and zero skips.
+Twenty-four failures explicitly reported that the `binary` encoding alias
+is no longer supported; the remaining failure observed differing saved
+transcript bytes after a caught write error. [Tcl TIP 699](https://core.tcl-lang.org/tips/doc/main/tip/699.md)
+removes that alias in Tcl 9; `-translation binary` still configures exact
+binary I/O on both Tcl 8.6 and 9. All four active occurrences in the Agent
+Tcl source/tests used both options, so only the redundant alias is removed.
+No fixture, Unicode/BOM/CRLF wire assertion, expected byte length, exclusive
+creation guard or GUI test is weakened. Fedora/FreeBSD remain unqualified
+until a subsequent actual native run succeeds.
+
+Česky: Unix CI #2 prošlo na Debianu, NetBSD a OpenBSD se 164/164 textovými
+a 147/147 skutečnými Tk testy. Fedora a FreeBSD s Tcl 9 odhalily odstraněný
+alias `-encoding binary`; odstranili jsme jen přebytečnou volbu a zachovali
+přesný binární režim `-translation binary` i všechny očekávané bajty.
+Nové Tcl9 běhy stále čekají na skutečné ověření.
+
+Local confirmation (Debian amd64 Tcl 8.6.16): the exact original and corrected
+`tests/text.test` suites both passed 164/164, zero skips or failures, including
+actual terminal subprocess BOM/CRLF and exact UTF-8 byte wire assertions.
+A native Tcl 9 interpreter was not available locally; Fedora/FreeBSD reruns
+must demonstrate the correction in their actual Tcl 9 environments.
+
+Third Agent [Unix CI #3](https://github.com/lukascernohorsky/agent/actions/runs/53027789562):
+Debian, NetBSD and OpenBSD passed; the two Tcl 9 lanes passed 164/164 text
+tests and 57/57 libai Tcl tests, demonstrating the binary-I/O correction.
+Both then failed GUI test 57 because the simulated X11 Button-4 paused
+follow but did not move the Text viewport. Fedora finished 146/147 GUI
+tests; FreeBSD's GUI interpreter was killed before reporting a total.
+Upstream [Tk 8.6 Text bindings](https://github.com/tcltk/tk/blob/core-8-6-16/library/text.tcl)
+bind X11 buttons directly; [Tk 9.0.2 Text bindings](https://github.com/tcltk/tk/blob/core-9-0-2/library/text.tcl)
+and [Tk 9.1.0 Text bindings](https://github.com/tcltk/tk/blob/core-9-1-0/library/text.tcl)
+use MouseWheel instead. On X11 [Tk 9's event handling](https://github.com/tcltk/tk/blob/core-9-0-2/generic/tkEvent.c)
+converts physical wheel buttons to MouseWheel. Agent already binds both forms
+to pause follow. Test 57 now selects the actual class-supported event and
+requires its original exact movement and follow assertions. No production
+GUI changes or test skips are involved. FreeBSD reports kernel/memory
+diagnostics on qualification failure without changing the failure status.
+The cause of its kill signal is not yet established; native reruns remain
+required.
+
+Česky: Unix CI #3 potvrdilo opravu binárního I/O (164/164 na Tcl 9).
+Test 57 nyní používá konkrétní nativní Tk událost podle skutečné vazby
+třídy Text, beze změny očekávaného posunu a stavu follow. FreeBSD po
+selhání vypíše paměťovou a kernelovou diagnostiku; příčina SIGKILL není
+potvrzena. Fedora a FreeBSD stále čekají na skutečnou GUI kvalifikaci.
+
+Fourth Agent [Unix CI #4](https://github.com/lukascernohorsky/agent/actions/runs/53031171412):
+Debian, NetBSD and OpenBSD passed all native tests and staged consumers
+again. Fedora (Tcl/Tk 9.0.2) passed all 147/147 real X11 GUI tests,
+including the corrected wheel assertion, then failed the archive mode
+assertion. [Tcl 9's Unix permissions formatter](https://github.com/tcltk/tcl/blob/core-9-0-2/unix/tclUnixFCmd.c)
+uses alternate octal form; [Tcl 9 format](https://github.com/tcltk/tcl/blob/core-9-0-2/doc/format.n)
+adds a 0o prefix, while scan %o reads octal digits. The test now obtains
+the numeric mode from file stat, preserving the exact 0600 assertion
+and unchanged C exclusive/private file creation.
+
+FreeBSD 15.2/Tk 9.1.0 reached the corrected wheel event without a reported
+test-57 failure but was killed before the GUI total. Kernel diagnostics
+confirmed out-of-swap and failed memory reclaim killed both tclsh9.1 and
+Xvfb in the 4 GiB guest with 1 GiB swap. This is not a passed GUI suite.
+The FreeBSD lane enables per-test start/pass logs to identify the native
+test active at an eventual repeat; it keeps the original suite, limits,
+failure status, and memory diagnostics. The cause of the excessive
+memory consumption is not yet isolated. No VM memory increase or skipped
+test is used to conceal it.
+
+Česky: Unix CI #4 potvrdilo opravu kolečka na Fedoře (147/147 skutečných
+GUI testů), ale později selhal test oprávnění archivu kvůli formátu
+oktalové hodnoty Tcl 9. Číselný režim ze stat zachovává přesnou kontrolu
+0600. FreeBSD kernel prokázal vyčerpání paměti/swapu a ukončení
+Tcl/Tk/Xvfb bez celkového výsledku. Sledujeme začátky a úspěchy jednotlivých
+testů, abychom určili aktivní test; žádný test ani paměťový limit neměníme.
+
+Fifth Agent Unix CI: Debian, Fedora, NetBSD and OpenBSD succeeded, including
+the numeric archive-mode assertion on Tcl 9. The FreeBSD job
+`164211939756`
+passed GUI tests 1–111, including wheel 57, before kernel memory reclaim killed
+Tcl/Tk and Xvfb during test 112. That existing native regression inserts an
+exact 1 MiB single-line UTF-8 file and scrolls the caret to the insertion end.
+
+The Tk 9.1.0 [Text layout source](https://github.com/tcltk/tk/blob/core-9-1-0/generic/tkTextDisp.c)
+shows a plausible direct cause: CharLayoutProc copies the remaining logical
+segment into a DString and then shortens its logical length;
+[Tcl 9.1.0 DStringSetLength](https://github.com/tcltk/tcl/blob/core-9-1-0/generic/tclUtil.c)
+retains its allocation when shortened. MeasureUp retains a list of the
+display lines it builds before freeing them, as reached from Text see.
+A very long wrapped logical line can therefore require disproportionately
+large temporary storage. This source-based diagnosis is not an isolated
+native reproducer of the Tk dependency defect.
+
+On X11 Tk 9.1 the expanded draft switches to native no-wrap with a horizontal
+scrollbar only while a logical line exceeds 8192 UTF-8 bytes. The display
+threshold does not alter text, caret, selection, undo, or the 1 MiB file and
+prompt limits; normal wrapping is restored once all lines are short again.
+Widget execution traces prepare the display mode before large inserts and
+undo/redo, and restore it synchronously after insert, replace, delete,
+undo and redo before subsequent native scrolling. Test 112 remains
+unchanged; a further native GUI regression checks exact bytes, caret,
+selection, horizontal movement, restored wrapping and undo/redo. Actual
+FreeBSD qualification is still required; no increase of VM RAM or swap or
+waiver of any existing assertion.
+
+Česky: Unix CI #5 potvrdilo opravu archivu, zbývá FreeBSD Tk 9.1. Test 112
+ukončila paměťová chyba při vložení přesného 1 MiB dlouhého řádku.
+Zdroj Tk ukazuje neúměrnou dočasnou alokaci při rozvržení zalomeného řádku.
+Na zasaženém Tk 9.1/X11 přepíná editor při dlouhém logickém řádku pouze
+způsob zobrazení na nativní vodorovný posuv, po zkrácení obnovuje zalamování.
+Bajty, pozice, výběr, undo a limity vstupu zůstávají beze změny. Původní
+test se zachovává, další ověřuje obnovení režimu a posun. Skutečné ověření
+na FreeBSD ještě musí projít.
+
+Sixth Agent [Unix CI #6](https://github.com/lukascernohorsky/agent/actions/runs/53039248881):
+Debian, Fedora, NetBSD and OpenBSD succeeded, while FreeBSD Tk 9.1 passed
+GUI tests 1–101 (including the direct oversized draft tests 94 and 98).
+The job was canceled after test 102, a short Unicode replacement/undo/redo
+fixture, remained active for over 37 minutes. No new kernel OOM evidence
+or final GUI total was recorded. The source of that hang is not confirmed.
+
+The initial long-line display mitigation unnecessarily prepared no-wrap
+for every native undo/redo, even in editors that never held long text.
+Now the per-editor long-history flag enables this preparation only after
+a long logical line has occurred. The compound undo/redo guard keeps
+the display preparation until the outer native edit returns, including
+nested Text commands and error paths. A short-only editor does not
+reconfigure its wrapping; the original long-line display protection and
+all exact bytes, file limits and undo semantics remain unchanged.
+The GUI test interpreter alone fails immediately with a diagnostic stack
+if an unexpected asynchronous callback raises an error, rather than
+waiting for a modal background-error dialog. FreeBSD trace includes phases
+of tests 102 and 112, and the long-line regression now checks short-only
+undo/redo before the long-line cases.
+
+Local Tcl 8.6 execution-trace fixture: 14/14 controls including short-only
+undo/redo without any layout reconfiguration, nested undo/redo after a long
+line, restoration after a failed undo, exact mode transitions, UTF-8 byte
+boundaries and an unaffected windowing system. An actual scheduled Tcl
+callback error in the test-only handler produced the diagnostic stack and
+exit status 1. No working local X display or Tk 9.1 is available; native
+FreeBSD GUI qualification remains required.
+
+Česky: Unix CI #6 prošlo na Debianu, Fedoře, NetBSD a OpenBSD. FreeBSD
+prošlo testy 1–101, ale u krátkého Unicode testu 102 zůstalo viset;
+nová příčina OOM není prokázána. Zbytečné přepnutí zalamování při undo
+krátkého textu bylo odstraněno, ochrana dlouhých řádků a složeného undo
+zůstává. Testovací interpret při nečekané chybě callbacku vypíše
+diagnostiku a skončí neúspěchem místo čekání na dialog. Modelové kontroly
+14/14 prošly, skutečné FreeBSD GUI nadále čeká na ověření.
+
+The final libai #120 SDK at `48cbe2cbbd5e03b51e60c4b0b9681646933ede6572966855c847998097dddb80`
+(tree `7f50e25a38d26213249ebf90b71cdb27936eeb9781ce1e4cf481152327cd8d2b`)
+passed [desktop CI #6](https://github.com/lukascernohorsky/libai/actions/runs/53039031609)
+(Windows and macOS) and [Unix CI #7](https://github.com/lukascernohorsky/libai/actions/runs/53046008816)
+(Debian, Fedora, FreeBSD, NetBSD and OpenBSD); each native platform passed
+CTest 73/73 and installed SDK consumer 1/1. This exact commit is now in
+libai develop and is pinned by all Agent qualification entrypoints.
+Agent [Unix CI #7](https://github.com/lukascernohorsky/agent/actions/runs/53046359475)
+passed all five native Unix jobs with the prior SDK, including FreeBSD
+Tk 9.1 GUI 148/148 (short Unicode undo/redo and exact 1 MiB insertion).
+The merged Agent candidate with the final SDK must pass its own native
+Unix and desktop qualification before promotion.
+
+Česky: Finální SDK libai #120 prošlo desktopovým CI #6 a Unix CI #7
+na sedmi platformách. Všechny kvalifikační cesty Agenta ověřují přesný
+finální commit a strom. Agentův předchozí Unix CI #7 prošel i na FreeBSD
+s Tk 9.1 (GUI 148/148); nový společný kandidát musí projít vlastními testy.

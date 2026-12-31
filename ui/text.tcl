@@ -167,7 +167,7 @@ proc ::agent::writeNewDraftFile {path text} {
     set bytes [::agent::draftFileBytes $text]
     set fd [open [file normalize $path] {WRONLY CREAT EXCL} 0600]
     try {
-        fconfigure $fd -translation binary -encoding binary
+        fconfigure $fd -translation binary
         puts -nonewline $fd $bytes
     } finally {close $fd}
 }

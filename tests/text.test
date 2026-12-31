@@ -917,7 +917,7 @@ test terminal-draft-file-wire {Actual subprocess receives exact external UTF-8 b
     set wireContent "\ufeffč$emoji\r\nsecond\r"
     ::agent::writeNewDraftFile $wirePath $wireContent
     set binaryMock [::tcltest::makeFile {
-        fconfigure stdin -translation binary -encoding binary
+        fconfigure stdin -translation binary
         puts -nonewline "wire:[binary encode hex [read stdin]]"
     } terminal-draft-binary-mock.tcl]
 } -body {
@@ -931,7 +931,7 @@ test terminal-draft-edited-wire {Explicit send receives exact edited UTF-8 bytes
     set expected "\ufeffč$emoji new\r\nnew\r"
     ::agent::writeNewDraftFile $wirePath $content
     set binaryMock [::tcltest::makeFile {
-        fconfigure stdin -translation binary -encoding binary
+        fconfigure stdin -translation binary
         puts -nonewline "wire:[binary encode hex [read stdin]]"
     } terminal-draft-edited-binary-mock.tcl]
 } -body {

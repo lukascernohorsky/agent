@@ -123,7 +123,8 @@ try {
 # The installed native binary exposes the catalog commands but makes no
 # requests without an explicitly configured endpoint. Do not rely on a
 # caller's environment to keep this preflight local.
-set agent [file join $prefix bin agent]
+set exeext [expr {$::tcl_platform(platform) eq "windows" ? ".exe" : ""}]
+set agent [file join $prefix bin agent$exeext]
 if {[file executable $agent] && [string first {Model catalog: AGENT_MODELS_URL} [exec -- $agent --help]]>=0} {
     foreach key {AGENT_OLLAMA_NUM_CTX AGENT_OLLAMA_NUM_PREDICT AGENT_CONTEXT_TOKENS AGENT_CONTEXT_RESERVE AGENT_LLAMA_MAX_TOKENS AGENT_OLLAMA_PS_URL AGENT_MODELS_URL AGENT_MODEL_INFO_URL} {unset -nocomplain ::env($key)}
     set fd [file tempfile diagnostic]
