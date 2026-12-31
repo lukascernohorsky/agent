@@ -13,10 +13,30 @@ case "$platform" in
   *) echo "Unexpected platform: $platform" >&2; exit 2 ;;
 esac
 export AGENT_EXPECT_PLATFORM="$platform"
+# A minimal container may start Tcl 8.6 in ISO-8859-1 even though every
+# repository fixture is UTF-8. Keep an existing UTF-8 interpreter locale;
+# otherwise select a native locale and confirm it with that exact Tcl.
+if [ "$platform" != Windows ]; then
+    encoding_probe='puts [encoding system]'
+    observed="$(printf '%s\n' "$encoding_probe" | "$tclsh")"
+    if [ "$observed" != utf-8 ]; then
+        selected_locale=
+        for candidate in C.UTF-8 C.utf8 en_US.UTF-8 en_US.utf8; do
+            codeset="$(LC_ALL="$candidate" LANG="$candidate" locale charmap 2>/dev/null)" || continue
+            case "$codeset" in UTF-8|utf-8|UTF8|utf8) ;; *) continue;; esac
+            encoding="$(printf '%s\n' "$encoding_probe" | LC_ALL="$candidate" LANG="$candidate" "$tclsh")" || continue
+            if [ "$encoding" = utf-8 ]; then selected_locale="$candidate"; break; fi
+        done
+        [ -n "$selected_locale" ] || { echo "No verified native UTF-8 locale for Tcl" >&2; exit 1; }
+        export LANG="$selected_locale" LC_ALL="$selected_locale"
+    fi
+    echo "Native qualification locale: LANG=${LANG-} LC_ALL=${LC_ALL-}"
+fi
 "$tclsh" <<'TCL'
 set actual $::tcl_platform(os)
 if {$::tcl_platform(platform) eq "windows"} {set actual Windows}
-puts "Native Tcl [info patchlevel] / $actual / $::tcl_platform(machine)"
+puts "Native Tcl [info patchlevel] / $actual / $::tcl_platform(machine) / encoding [encoding system]"
+if {$::tcl_platform(platform) ne "windows" && [encoding system] ne "utf-8"} {puts stderr "UTF-8 qualification encoding required"; exit 1}
 if {$actual ne $::env(AGENT_EXPECT_PLATFORM)} {puts stderr "Wrong native platform: $actual"; exit 1}
 set expected $::env(AGENT_EXPECT_TCL_MAJOR)
 if {$expected ne "any" && [lindex [split [info patchlevel] .] 0] ne $expected} {puts stderr "Wrong native Tcl family"; exit 1}

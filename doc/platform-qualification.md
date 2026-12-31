@@ -101,3 +101,25 @@ qualification are not implied and remain separate.
 stromem ve všech třech kvalifikačních cestách. Unix CI #3 libai prošlo
 5/5 nativními úlohami i kontrolou rozsahu; Windows a macOS byly přeskočeny.
 Výsledky nejsou kvalifikací Agenta ani desktopové části SDK.
+
+First Agent [Unix CI #1](https://github.com/lukascernohorsky/agent/actions/runs/53026140741):
+NetBSD 11.1 and OpenBSD 8.0 each passed native Tcl/Tk 8.6.18, text tests
+164/164, real X11 GUI tests 147/147 and installed/mock/loopback checks.
+The overall scope failed: Fedora 44 did not provide the legacy
+`xorg-x11-utils` package; Debian started Tcl in a non-UTF-8 locale
+(14 text failures and 28 UTF-8-constrained skips); FreeBSD's package catalogue
+no longer contained `tcl90` and `tk90`.
+The Fedora lane now requests [xdpyinfo](https://packages.fedoraproject.org/pkgs/xdpyinfo/xdpyinfo/fedora-44.html),
+whose display probe is needed when xvfb-run is unavailable. The FreeBSD
+ports [rename](https://cgit.freebsd.org/ports/commit/Mk?id=441bc7f0904b21b777c7a8815a10476b5faaa71d)
+changed the Tcl/Tk 9 origins to `lang/tcl` and `x11-toolkits/tk`;
+select the actual unique Tcl 9 executable and check its major without a
+Tcl 8 fallback. Unix qualification keeps a working UTF-8 locale or selects
+and verifies a native one before running any Tcl fixture, refusing a
+non-UTF-8 result. None of these corrections changes or skips any test.
+
+Česky: První Unix CI Agenta prokázalo skutečný úspěch NetBSD/OpenBSD,
+nikoli celého rozsahu. Fedora používá samostatné xdpyinfo, FreeBSD aktuální
+porty Tcl/Tk 9 a skutečný zjištěný interpret. Nativní UTF-8 je ověřeno
+před testy, aby se Unicode testy tiše nepřeskakovaly. Ostatní opravené
+systémy čekají na další skutečnou kvalifikaci.

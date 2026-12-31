@@ -42,7 +42,7 @@ jobs:
               apt-get install -y --no-install-recommends git ca-certificates build-essential pkg-config libcurl4-openssl-dev tcl tk xvfb xauth x11-utils fonts-dejavu-core
               ;;
             fedora)
-              dnf install -y git ca-certificates gcc make diffutils pkgconf-pkg-config libcurl-devel tcl tk xorg-x11-server-Xvfb xorg-x11-xauth xorg-x11-utils dejavu-sans-fonts
+              dnf install -y git ca-certificates gcc make diffutils pkgconf-pkg-config libcurl-devel tcl tk xorg-x11-server-Xvfb xorg-x11-xauth xdpyinfo dejavu-sans-fonts
               ;;
           esac
       - uses: actions/checkout@v6
@@ -111,13 +111,27 @@ jobs:
           mem: 4096
           copyback: false
           prepare: |
-            pkg install -y curl pkgconf tcl90 tk90 xorg-vfbserver xdpyinfo xauth dejavu
+            pkg install -y curl pkgconf lang/tcl x11-toolkits/tk xorg-vfbserver xdpyinfo xauth dejavu
           run: |
             set -eu
             test "$(uname -s)" = FreeBSD
             test "$(uname -r)" = "$(freebsd-version -r)"
-            tclsh9.0 ci/check-native-host.tcl
-            sh ci/qualify-platform.sh FreeBSD make tclsh9.0 9
+            # The ports origin now supplies Tcl/Tk 9.x. Do not assume a minor
+            # executable name and do not silently downgrade to Tcl 8.
+            tcl=
+            for candidate in /usr/local/bin/tclsh9.*; do
+              [ -x "$candidate" ] || continue
+              patchlevel="$(printf '%s\n' 'puts [info patchlevel]' | "$candidate")"
+              case "$patchlevel" in 9.*) ;; *) continue;; esac
+              if [ -n "$tcl" ]; then
+                echo "Ambiguous installed Tcl 9 interpreter" >&2
+                exit 1
+              fi
+              tcl="$candidate"
+            done
+            test -n "$tcl" || { echo "Missing native Tcl 9 interpreter" >&2; exit 1; }
+            "$tcl" ci/check-native-host.tcl
+            sh ci/qualify-platform.sh FreeBSD make "$tcl" 9
   netbsd:
     if: (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-unix-') || startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-all-'))) || (github.event_name == 'workflow_dispatch' && (inputs.platform == 'unix' || inputs.platform == 'all'))
     runs-on: ubuntu-24.04
