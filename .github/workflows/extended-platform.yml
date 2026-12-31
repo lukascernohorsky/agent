@@ -131,7 +131,7 @@ jobs:
             done
             test -n "$tcl" || { echo "Missing native Tcl 9 interpreter" >&2; exit 1; }
             "$tcl" ci/check-native-host.tcl
-            if sh ci/qualify-platform.sh FreeBSD make "$tcl" 9; then
+            if AGENT_GUI_TRACE=1 sh ci/qualify-platform.sh FreeBSD make "$tcl" 9; then
               :
             else
               rc=$?

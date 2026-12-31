@@ -27,8 +27,10 @@ try {
     set exact [binary format H* 414753455353310a4f000000036162630000000200000002686900000003610062]
     expect {[bytes $path] eq $exact} {Archive bytes changed or path collision overwrote data}
     if {$::tcl_platform(platform) eq "unix"} {
-        scan [file attributes $path -permissions] %o perms
-        expect {($perms & 0777)==0600} {Archive was not created with private POSIX permissions}
+        # Tcl 9 formats -permissions with an explicit 0o prefix, whereas
+        # scan %o expects bare octal digits. stat supplies the actual mode.
+        file stat $path archiveStat
+        expect {($archiveStat(mode) & 0o777)==0o600} {Archive was not created with private POSIX permissions}
     }
     lassign [invoke ollama abc "/history-load $path\nagain\n/history\n/quit\n"] reply report
     expect {$reply eq "second\n" && [regexp -all {Archive fixture CHAT 3} $report]==1 && [string first {Archive fixture CHAT 1} $report]<0 && [string first {History: 2 turns, 16 bytes} $report]>=0} {Fresh process did not restore exact user/assistant pair for next chat}

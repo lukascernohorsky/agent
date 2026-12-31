@@ -174,3 +174,30 @@ Test 57 nyní používá konkrétní nativní Tk událost podle skutečné vazby
 třídy Text, beze změny očekávaného posunu a stavu follow. FreeBSD po
 selhání vypíše paměťovou a kernelovou diagnostiku; příčina SIGKILL není
 potvrzena. Fedora a FreeBSD stále čekají na skutečnou GUI kvalifikaci.
+
+Fourth Agent [Unix CI #4](https://github.com/lukascernohorsky/agent/actions/runs/53031171412):
+Debian, NetBSD and OpenBSD passed all native tests and staged consumers
+again. Fedora (Tcl/Tk 9.0.2) passed all 147/147 real X11 GUI tests,
+including the corrected wheel assertion, then failed the archive mode
+assertion. [Tcl 9's Unix permissions formatter](https://github.com/tcltk/tcl/blob/core-9-0-2/unix/tclUnixFCmd.c)
+uses alternate octal form; [Tcl 9 format](https://github.com/tcltk/tcl/blob/core-9-0-2/doc/format.n)
+adds a 0o prefix, while scan %o reads octal digits. The test now obtains
+the numeric mode from file stat, preserving the exact 0600 assertion
+and unchanged C exclusive/private file creation.
+
+FreeBSD 15.2/Tk 9.1.0 reached the corrected wheel event without a reported
+test-57 failure but was killed before the GUI total. Kernel diagnostics
+confirmed out-of-swap and failed memory reclaim killed both tclsh9.1 and
+Xvfb in the 4 GiB guest with 1 GiB swap. This is not a passed GUI suite.
+The FreeBSD lane enables per-test start/pass logs to identify the native
+test active at an eventual repeat; it keeps the original suite, limits,
+failure status, and memory diagnostics. The cause of the excessive
+memory consumption is not yet isolated. No VM memory increase or skipped
+test is used to conceal it.
+
+Česky: Unix CI #4 potvrdilo opravu kolečka na Fedoře (147/147 skutečných
+GUI testů), ale později selhal test oprávnění archivu kvůli formátu
+oktalové hodnoty Tcl 9. Číselný režim ze stat zachovává přesnou kontrolu
+0600. FreeBSD kernel prokázal vyčerpání paměti/swapu a ukončení
+Tcl/Tk/Xvfb bez celkového výsledku. Sledujeme začátky a úspěchy jednotlivých
+testů, abychom určili aktivní test; žádný test ani paměťový limit neměníme.
