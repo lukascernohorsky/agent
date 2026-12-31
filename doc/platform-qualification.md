@@ -123,3 +123,30 @@ nikoli celého rozsahu. Fedora používá samostatné xdpyinfo, FreeBSD aktuáln
 porty Tcl/Tk 9 a skutečný zjištěný interpret. Nativní UTF-8 je ověřeno
 před testy, aby se Unicode testy tiše nepřeskakovaly. Ostatní opravené
 systémy čekají na další skutečnou kvalifikaci.
+
+Second Agent [Unix CI #2](https://github.com/lukascernohorsky/agent/actions/runs/53026928482):
+Debian 13, NetBSD and OpenBSD passed all 164 text and 147 real Tk tests,
+with zero skips, as well as native SDK and installed consumers. Fedora
+(Tcl 9.0.2) and FreeBSD (native Tcl 9.1.0) reached the text suite after
+successful SDK and C checks, but both had 25 text failures and zero skips.
+Twenty-four failures explicitly reported that the `binary` encoding alias
+is no longer supported; the remaining failure observed differing saved
+transcript bytes after a caught write error. [Tcl TIP 699](https://core.tcl-lang.org/tips/doc/main/tip/699.md)
+removes that alias in Tcl 9; `-translation binary` still configures exact
+binary I/O on both Tcl 8.6 and 9. All four active occurrences in the Agent
+Tcl source/tests used both options, so only the redundant alias is removed.
+No fixture, Unicode/BOM/CRLF wire assertion, expected byte length, exclusive
+creation guard or GUI test is weakened. Fedora/FreeBSD remain unqualified
+until a subsequent actual native run succeeds.
+
+Česky: Unix CI #2 prošlo na Debianu, NetBSD a OpenBSD se 164/164 textovými
+a 147/147 skutečnými Tk testy. Fedora a FreeBSD s Tcl 9 odhalily odstraněný
+alias `-encoding binary`; odstranili jsme jen přebytečnou volbu a zachovali
+přesný binární režim `-translation binary` i všechny očekávané bajty.
+Nové Tcl9 běhy stále čekají na skutečné ověření.
+
+Local confirmation (Debian amd64 Tcl 8.6.16): the exact original and corrected
+`tests/text.test` suites both passed 164/164, zero skips or failures, including
+actual terminal subprocess BOM/CRLF and exact UTF-8 byte wire assertions.
+A native Tcl 9 interpreter was not available locally; Fedora/FreeBSD reruns
+must demonstrate the correction in their actual Tcl 9 environments.
