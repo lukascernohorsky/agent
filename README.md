@@ -511,6 +511,8 @@ planned, not enabled by these frontends: A09–A11 permissions and reviewed
 tools; A12–A15 VCS, MCP, ACP and optional IDE integration; A16–A20 remote
 sessions, service mode, delegation, adapters and packaging.
 
+The approved joint [native appearance plan (UI-N01–UI-N09)](doc/native-appearance-plan.md) covers Agent's graphical frontend and IDE's three launch profiles. UI-N09 (system cursor theme and size on first main/dialog window map) comes first, followed by the shared, independently shipped appearance package and adaptive appearance stages. Native qualification requires actual GUI evidence; CLI, terminal, headless builds and libai remain free of GUI dependencies. This plan adds no new mandatory runtime dependency.
+
 ## Optional frontends
 
 For local use from the checkout, after building the CLI:
