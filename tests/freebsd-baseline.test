@@ -4,21 +4,21 @@ namespace import ::tcltest::test
 set root [file dirname [file dirname [file normalize [info script]]]]
 source [file join $root ci freebsd-baseline.tcl]
 ::agent::ci::checkNativeHost
-test freebsd-release-minimum {Accept minimum and newer release patch levels} -body {
-    lmap version {15.2-RELEASE 15.2-RELEASE-p0 15.2-RELEASE-p12 15.3-RELEASE 16.0-RELEASE-p2} {
+test freebsd-release-minimum {Accept minimum and newer release patch levels, development branches and prereleases} -body {
+    lmap version {15.2-RELEASE 15.2-RELEASE-p0 15.2-RELEASE-p12 15.3-RELEASE 16.0-RELEASE-p2 15.2-STABLE 15.10-STABLE 15.2-CURRENT 16.0-CURRENT 15.2-BETA1 15.2-RC1 16.0-BETA10 16.0-RC2} {
         ::agent::ci::isFreeBSDRelease $version
     }
-} -result {1 1 1 1 1}
+} -result {1 1 1 1 1 1 1 1 1 1 1 1 1}
 test freebsd-release-older {Reject older releases even with patch levels} -body {
-    lmap version {14.4-RELEASE-p12 15.0-RELEASE 15.1-RELEASE-p90} {
+    lmap version {14.4-RELEASE-p12 15.0-RELEASE 15.1-RELEASE-p90 15.1-STABLE 15.1-CURRENT 15.1-BETA9 15.1-RC9} {
         ::agent::ci::isFreeBSDRelease $version
     }
-} -result {0 0 0}
-test freebsd-release-nonrelease {Reject STABLE CURRENT RC and malformed versions} -body {
-    lmap version {15.2-STABLE 15.3-CURRENT 16.0-CURRENT 15.2-RC1 15.2-BETA2 15.2-RELEASE-p 15.2-RELEASE-px 15.2 15.02-RELEASE {} {15.2-RELEASE extra}} {
+} -result {0 0 0 0 0 0 0}
+test freebsd-release-nonrelease {Reject malformed versions} -body {
+    lmap version {15.2-STABLE-p1 15.3-CURRENT-p1 15.02-CURRENT 15.2-RC0 15.2-BETA 15.2-BETA01 15.2-RC1-p1 15.2-RELEASE-p 15.2-RELEASE-px 15.2 15.02-RELEASE {} {15.2-RELEASE extra}} {
         ::agent::ci::isFreeBSDRelease $version
     }
-} -result {0 0 0 0 0 0 0 0 0 0 0}
+} -result {0 0 0 0 0 0 0 0 0 0 0 0 0}
 test freebsd-release-pair {Require independently eligible kernel and userland} -body {
     set results {}
     foreach {kernel userland} {
@@ -28,11 +28,19 @@ test freebsd-release-pair {Require independently eligible kernel and userland} -
         15.2-RELEASE 15.1-RELEASE-p9
         16.0-CURRENT 15.2-RELEASE
         15.2-RELEASE 15.3-STABLE
+        15.2-STABLE 15.2-STABLE
+        16.0-CURRENT 16.0-CURRENT
+        15.1-STABLE 16.0-CURRENT
+        16.0-CURRENT 15.1-STABLE
+        15.2-BETA1 15.2-RC1
+        16.0-RC2 15.2-RELEASE
+        15.1-RC9 16.0-BETA2
+        16.0-RC2 15.1-BETA9
     } {
         lappend results [catch {::agent::ci::checkFreeBSDVersions $kernel $userland}]
     }
     set results
-} -result {0 0 1 1 1 1}
+} -result {0 0 1 1 0 0 0 0 1 1 0 0 1 1}
 test freebsd-test-entry-points {Reject a modeled failed host gate before running direct tests} -body {
     set work [file join [::tcltest::temporaryDirectory] agent-host-gate-[pid]]
     if {[file exists $work]} {error "Use a fresh modeled fixture"}
