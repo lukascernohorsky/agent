@@ -6,6 +6,8 @@ set stage {}
 set libai {}
 set fixture {}
 set requireGui 0
+set exeext [expr {$::tcl_platform(platform) eq "windows" ? ".exe" : ""}]
+set makeFlags [list EXEEXT=$exeext]
 foreach arg $argv {
     if {[regexp {^--make=(make|bmake|gmake)$} $arg -> value]} {set make $value
     } elseif {[regexp {^--stage=(.+)$} $arg -> value]} {set stage [file normalize $value]
@@ -26,7 +28,7 @@ proc run {args} {
         return -options $options $message
     }
 }
-run $make TCLSH=[info nameofexecutable] check
+run $make {*}$makeFlags TCLSH=[info nameofexecutable] check
 run [info nameofexecutable] tests/text.test
 set ::env(AGENT_TEST_MAKE) $make
 run [info nameofexecutable] tests/freebsd-baseline.test
@@ -40,30 +42,30 @@ if {[auto_execok xvfb-run] ne {}} {
 } else {puts "SKIP GUI: no graphical environment"}
 if {$libai ne {}} {
     set flags [list LIBAI_INCLUDE=[file join $libai include libai] LIBAI_ARCHIVE=[file join $libai lib libai.a]]
-    run $make {*}$flags all
+    run $make {*}$makeFlags {*}$flags all
     # An omitted fixture must remain omitted, rather than accidentally
     # inheriting the Makefile's sibling-checkout default.
-    run $make {*}$flags LIBAI_FIXTURE=$fixture TCLSH=[info nameofexecutable] check-token-toggle
-    run $make {*}$flags TCLSH=[info nameofexecutable] check-cache-details
-    run $make {*}$flags TCLSH=[info nameofexecutable] check-runtime-context
-    run $make {*}$flags TCLSH=[info nameofexecutable] check-model-catalog
-    run $make {*}$flags TCLSH=[info nameofexecutable] check-model-info
-    run $make {*}$flags TCLSH=[info nameofexecutable] check-session-archive
-    run $make {*}$flags TCLSH=[info nameofexecutable] check-history-turn-tools
-    run $make {*}$flags TCLSH=[info nameofexecutable] check-output-capture
+    run $make {*}$makeFlags {*}$flags LIBAI_FIXTURE=$fixture TCLSH=[info nameofexecutable] check-token-toggle
+    run $make {*}$makeFlags {*}$flags TCLSH=[info nameofexecutable] check-cache-details
+    run $make {*}$makeFlags {*}$flags TCLSH=[info nameofexecutable] check-runtime-context
+    run $make {*}$makeFlags {*}$flags TCLSH=[info nameofexecutable] check-model-catalog
+    run $make {*}$makeFlags {*}$flags TCLSH=[info nameofexecutable] check-model-info
+    run $make {*}$makeFlags {*}$flags TCLSH=[info nameofexecutable] check-session-archive
+    run $make {*}$makeFlags {*}$flags TCLSH=[info nameofexecutable] check-history-turn-tools
+    run $make {*}$makeFlags {*}$flags TCLSH=[info nameofexecutable] check-output-capture
     if {$fixture ne {}} {
         set ::env(AGENT_REQUIRE_OPTIONS) 1
         set ::env(AGENT_REQUIRE_RESPONSE_FORMAT) 1
         set ::env(AGENT_REQUIRE_STOP_SEQUENCES) 1
-        try {run $make {*}$flags LIBAI_FIXTURE=$fixture TCLSH=[info nameofexecutable] integration} finally {unset ::env(AGENT_REQUIRE_OPTIONS) ::env(AGENT_REQUIRE_RESPONSE_FORMAT) ::env(AGENT_REQUIRE_STOP_SEQUENCES)}
+        try {run $make {*}$makeFlags {*}$flags LIBAI_FIXTURE=$fixture TCLSH=[info nameofexecutable] integration} finally {unset ::env(AGENT_REQUIRE_OPTIONS) ::env(AGENT_REQUIRE_RESPONSE_FORMAT) ::env(AGENT_REQUIRE_STOP_SEQUENCES)}
     } else {
-        run $make {*}$flags TCLSH=[info nameofexecutable] check-native-draft
+        run $make {*}$makeFlags {*}$flags TCLSH=[info nameofexecutable] check-native-draft
     }
     if {$stage ne {}} {
-        run $make {*}$flags install DESTDIR=$stage PREFIX=/usr/local
-        run [file join $stage usr local bin agent] --version
-        set installed [file join $stage usr local bin agent]
-        foreach path [list [file join $root build agent] $installed] {
+        run $make {*}$makeFlags {*}$flags install DESTDIR=$stage PREFIX=/usr/local
+        run [file join $stage usr local bin agent$exeext] --version
+        set installed [file join $stage usr local bin agent$exeext]
+        foreach path [list [file join $root build agent$exeext] $installed] {
             set channel [open $path rb]
             try {lappend binaryBytes [read $channel]} finally {close $channel}
         }
@@ -71,7 +73,7 @@ if {$libai ne {}} {
         run $installed --help-commands
         run [info nameofexecutable] tests/response-format-local.tcl $installed
         run [info nameofexecutable] tests/stop-local.tcl $installed
-        run $make install-frontends DESTDIR=$stage PREFIX=/usr/local
+        run $make {*}$makeFlags install-frontends DESTDIR=$stage PREFIX=/usr/local
         run [info nameofexecutable] tests/install-frontends.tcl [file join $stage usr local]
     }
 } elseif {$stage ne {} || $fixture ne {}} {error "Specify --with-libai for integration or installation"}

@@ -1,0 +1,317 @@
+name: Extended native platform qualification
+# First qualify this independent lane intentionally; no new runner on draft/main pushes.
+on:
+  push:
+    branches: ['tests/agent-platform-qualification-*']
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Native platform group to qualify
+        type: choice
+        options: [all, linux, freebsd, netbsd, openbsd, macos, windows]
+        default: all
+permissions:
+  contents: read
+concurrency:
+  group: agent-platform-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  LIBAI_REVISION: 68e02706a58247d57a06b2c873a8ad1d263a73985a6837345c9ec702132c52cf
+  LIBAI_TREE: 0066438a0638892ad49a0dc379e4a1db96744500e020b7d3386f0e003d92ec20
+jobs:
+  linux:
+    if: github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'linux'
+    runs-on: ubuntu-24.04
+    container: ${{ matrix.image }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: debian:trixie
+            distro: debian
+          - image: fedora:44
+            distro: fedora
+    steps:
+      - name: Install native dependencies
+        run: |
+          set -eu
+          case "${{ matrix.distro }}" in
+            debian)
+              apt-get update
+              apt-get install -y --no-install-recommends git ca-certificates build-essential pkg-config libcurl4-openssl-dev tcl tk xvfb xauth x11-utils fonts-dejavu-core
+              ;;
+            fedora)
+              dnf install -y git ca-certificates gcc make pkgconf-pkg-config libcurl-devel tcl tk xorg-x11-server-Xvfb xorg-x11-xauth xorg-x11-utils dejavu-sans-fonts
+              ;;
+          esac
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: lukascernohorsky/libai
+          ref: ${{ env.LIBAI_REVISION }}
+          path: .ci-libai
+          persist-credentials: false
+      - name: Verify source revisions and SDK tree
+        shell: bash
+        run: |
+          set -eu
+          git rev-parse HEAD
+          git rev-parse 'HEAD^{tree}'
+          test "$(git -C .ci-libai rev-parse HEAD)" = "$LIBAI_REVISION"
+          test "$(git -C .ci-libai rev-parse 'HEAD^{tree}')" = "$LIBAI_TREE"
+          git -C .ci-libai rev-parse HEAD
+          git -C .ci-libai rev-parse 'HEAD^{tree}'
+      - name: Full native CLI and Tk qualification
+        shell: bash
+        run: |
+          set -euo pipefail
+          sh ci/qualify-platform.sh Linux make tclsh any 2>&1 | tee native-platform.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: agent-platform-${{ matrix.distro }}
+          path: native-platform.log
+          if-no-files-found: warn
+  freebsd-tcl9:
+    if: github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'freebsd'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: lukascernohorsky/libai
+          ref: ${{ env.LIBAI_REVISION }}
+          path: .ci-libai
+          persist-credentials: false
+      - name: Verify source revisions and SDK tree
+        shell: bash
+        run: |
+          set -eu
+          git rev-parse HEAD
+          git rev-parse 'HEAD^{tree}'
+          test "$(git -C .ci-libai rev-parse HEAD)" = "$LIBAI_REVISION"
+          test "$(git -C .ci-libai rev-parse 'HEAD^{tree}')" = "$LIBAI_TREE"
+          git -C .ci-libai rev-parse HEAD
+          git -C .ci-libai rev-parse 'HEAD^{tree}'
+      - name: Native FreeBSD 15.2 and Tcl/Tk 9
+        uses: vmactions/freebsd-vm@ce0e1b31d546d0c27ad43c9ec18f10bca2487915 # v1.6.1
+        with:
+          release: "15.2"
+          arch: x86_64
+          cpu: 2
+          mem: 4096
+          copyback: false
+          prepare: |
+            pkg install -y curl pkgconf tcl90 tk90 xorg-vfbserver xdpyinfo xauth dejavu
+          run: |
+            set -eu
+            test "$(uname -s)" = FreeBSD
+            test "$(uname -r)" = "$(freebsd-version -r)"
+            tclsh9.0 ci/check-native-host.tcl
+            sh ci/qualify-platform.sh FreeBSD make tclsh9.0 9
+  netbsd:
+    if: github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'netbsd'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: lukascernohorsky/libai
+          ref: ${{ env.LIBAI_REVISION }}
+          path: .ci-libai
+          persist-credentials: false
+      - name: Verify source revisions and SDK tree
+        shell: bash
+        run: |
+          set -eu
+          git rev-parse HEAD
+          git rev-parse 'HEAD^{tree}'
+          test "$(git -C .ci-libai rev-parse HEAD)" = "$LIBAI_REVISION"
+          test "$(git -C .ci-libai rev-parse 'HEAD^{tree}')" = "$LIBAI_TREE"
+          git -C .ci-libai rev-parse HEAD
+          git -C .ci-libai rev-parse 'HEAD^{tree}'
+      - name: Native NetBSD 11.1
+        uses: vmactions/netbsd-vm@5957cf330aef2e6ddc63c604364c99ce2e02b91d # v1.5.3
+        with:
+          release: "11.1"
+          arch: x86_64
+          cpu: 2
+          mem: 4096
+          copyback: false
+          prepare: |
+            set -eu
+            # Match the qualified IDE NetBSD setup: minimal VM needs X11 sets.
+            if [ ! -f /usr/X11R7/lib/libX11.so.7 ] || [ ! -f /usr/X11R7/include/X11/Xlib.h ]; then
+              sets="$(mktemp -d /tmp/agent-xsets.XXXXXX)"
+              trap 'rm -rf "$sets"' EXIT
+              release="$(uname -r)"
+              arch="$(uname -m)"
+              url="https://cdn.NetBSD.org/pub/NetBSD/NetBSD-$release/$arch/binary/sets"
+              ftp -o "$sets/SHA512" "$url/SHA512"
+              for set in xbase xcomp xfont xserver; do
+                ftp -o "$sets/$set.tar.xz" "$url/$set.tar.xz"
+                expected="$(awk -v name="$set.tar.xz" '$2 == "(" name ")" {print $4}' "$sets/SHA512")"
+                test -n "$expected"
+                test "$(cksum -a SHA512 -q "$sets/$set.tar.xz")" = "$expected"
+                tar -xpf "$sets/$set.tar.xz" -C /
+              done
+            fi
+            test -f /usr/X11R7/lib/libX11.so.7
+            test -f /usr/X11R7/include/X11/Xlib.h
+            /usr/sbin/pkg_add -u curl pkgconf tcl tk dejavu-ttf
+            export PATH="/usr/X11R7/bin:/usr/pkg/bin:$PATH"
+            if ! command -v Xvfb >/dev/null 2>&1; then
+              /usr/sbin/pkg_add -u modular-xorg-server
+            fi
+            if ! command -v xdpyinfo >/dev/null 2>&1; then
+              /usr/sbin/pkg_add -u xdpyinfo
+            fi
+          run: |
+            set -eu
+            export PATH="/usr/pkg/bin:/usr/X11R7/bin:$PATH"
+            sh ci/qualify-platform.sh NetBSD make tclsh any
+  openbsd:
+    if: github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'openbsd'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: lukascernohorsky/libai
+          ref: ${{ env.LIBAI_REVISION }}
+          path: .ci-libai
+          persist-credentials: false
+      - name: Verify source revisions and SDK tree
+        shell: bash
+        run: |
+          set -eu
+          git rev-parse HEAD
+          git rev-parse 'HEAD^{tree}'
+          test "$(git -C .ci-libai rev-parse HEAD)" = "$LIBAI_REVISION"
+          test "$(git -C .ci-libai rev-parse 'HEAD^{tree}')" = "$LIBAI_TREE"
+          git -C .ci-libai rev-parse HEAD
+          git -C .ci-libai rev-parse 'HEAD^{tree}'
+      - name: Native OpenBSD 8.0
+        uses: vmactions/openbsd-vm@f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3 # v1.4.9
+        with:
+          release: "8.0"
+          arch: x86_64
+          cpu: 2
+          mem: 4096
+          copyback: false
+          prepare: |
+            pkg_add curl tcl%8.6 tk%8.6
+          run: |
+            set -eu
+            export PATH="/usr/local/bin:/usr/X11R6/bin:$PATH"
+            sh ci/qualify-platform.sh OpenBSD make tclsh8.6 8
+  macos:
+    if: github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'macos'
+    runs-on: macos-latest
+    timeout-minutes: 40
+    concurrency:
+      group: agent-macos-arm64
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: lukascernohorsky/libai
+          ref: ${{ env.LIBAI_REVISION }}
+          path: .ci-libai
+          persist-credentials: false
+      - name: Verify source revisions and SDK tree
+        shell: bash
+        run: |
+          set -eu
+          git rev-parse HEAD
+          git rev-parse 'HEAD^{tree}'
+          test "$(git -C .ci-libai rev-parse HEAD)" = "$LIBAI_REVISION"
+          test "$(git -C .ci-libai rev-parse 'HEAD^{tree}')" = "$LIBAI_TREE"
+          git -C .ci-libai rev-parse HEAD
+          git -C .ci-libai rev-parse 'HEAD^{tree}'
+      - name: Install native dependencies
+        run: brew install tcl-tk curl pkgconf
+      - name: Full native CLI and Tk qualification
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$(brew --prefix tcl-tk)/bin:$(brew --prefix curl)/bin:$PATH"
+          export PKG_CONFIG_PATH="$(brew --prefix curl)/lib/pkgconfig:$(brew --prefix tcl-tk)/lib/pkgconfig"
+          sh ci/qualify-platform.sh Darwin make tclsh 9 2>&1 | tee native-platform.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: agent-platform-macos
+          path: native-platform.log
+          if-no-files-found: warn
+  windows:
+    if: github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'windows'
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: lukascernohorsky/libai
+          ref: ${{ env.LIBAI_REVISION }}
+          path: .ci-libai
+          persist-credentials: false
+      - name: Verify source revisions and SDK tree
+        shell: bash
+        run: |
+          set -eu
+          git rev-parse HEAD
+          git rev-parse 'HEAD^{tree}'
+          test "$(git -C .ci-libai rev-parse HEAD)" = "$LIBAI_REVISION"
+          test "$(git -C .ci-libai rev-parse 'HEAD^{tree}')" = "$LIBAI_TREE"
+          git -C .ci-libai rev-parse HEAD
+          git -C .ci-libai rev-parse 'HEAD^{tree}'
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: >-
+            make
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-curl
+            mingw-w64-ucrt-x86_64-tcl
+            mingw-w64-ucrt-x86_64-tk
+      - name: Full native Windows PE CLI and Tk qualification
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          sh ci/qualify-platform.sh Windows make tclsh any 2>&1 | tee native-platform.log
+          objdump -f build/agent.exe
+          objdump -f build/agent.exe | grep -q 'file format pei-x86-64'
+          objdump -p build/agent.exe | grep 'DLL Name:' | tee native-dlls.log
+          if grep -qi 'msys-2\.0\.dll' native-dlls.log; then
+            echo 'Unexpected MSYS runtime dependency' >&2
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: agent-platform-windows
+          path: |
+            native-platform.log
+            native-dlls.log
+          if-no-files-found: warn

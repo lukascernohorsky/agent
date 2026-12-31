@@ -2,10 +2,17 @@
 source [file join [file dirname [file dirname [file normalize [info script]]]] ci freebsd-baseline.tcl]
 ::agent::ci::checkNativeHost
 package require Tk 8.6 9
+puts "Native Tk [package provide Tk] ([tk windowingsystem])"
+if {[info exists ::env(AGENT_EXPECT_TCL_MAJOR)] &&
+    $::env(AGENT_EXPECT_TCL_MAJOR) ne "any" &&
+    [lindex [split [package provide Tk] .] 0] ne $::env(AGENT_EXPECT_TCL_MAJOR)} {
+    error "Native Tk family does not match qualification"
+}
 package require tcltest 2
 namespace import ::tcltest::test
 set root [file dirname [file dirname [file normalize [info script]]]]
-set argv [list [file join $root build agent] ollama http://127.0.0.1:1/api/chat abc]
+set exeext [expr {$::tcl_platform(platform) eq "windows" ? ".exe" : ""}]
+set argv [list [file join $root build agent$exeext] ollama http://127.0.0.1:1/api/chat abc]
 source [file join $root ui gui.tcl]
 update
 test agent-gui-1 {Empty prompt does not launch a request} -body {

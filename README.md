@@ -1438,3 +1438,5 @@ as 16-bit integers, with a compile-time limit check, instead of machine-sized
 indices. No heap allocation, new provider call or change to matching semantics
 is introduced. The existing byte-oriented oracle and repeated full-length
 literal checks cover both roles.
+
+For expanded native OS coverage and the opt-in matrix, see [platform qualification](doc/platform-qualification.md).
