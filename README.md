@@ -353,6 +353,12 @@ Order and duplicates are preserved; an asterisk marks every exact match
 of the selected model. The display escapes non-printing, non-ASCII and
 backslash bytes as `\xNN` without changing the model identifier.
 
+With libai ranked-index support, `/models-find LITERAL` searches the last
+observed catalog locally (ASCII case-insensitive exact, prefix, then
+substring matches). It retains original entry numbers and duplicates;
+`/model N` still uses the original number. Searching never refreshes the
+catalog, selects a model, clears history or sends a prompt.
+
 Use `/model N` to select the numbered entry explicitly, without contacting
 the server. A different model requires empty, complete local chat history;
 use `/clear` first if needed. No history is discarded implicitly, and

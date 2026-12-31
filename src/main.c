@@ -437,6 +437,28 @@ static void catalog_show(const client *c,const model_catalog *catalog)
         fputc('\n',stderr);
     }
 }
+#ifdef LIBAI_HAVE_MODEL_LIST_RANKED_INDICES
+static void catalog_find(const client *c,const model_catalog *catalog,const char *arg,size_t n)
+{
+    while(n && (*arg==' ' || *arg=='\t')) {++arg;--n;}
+    if(!n) {fputs("Usage: /models-find LITERAL\n",stderr);return;}
+    if(!catalog->observed) {fputs("Model catalog unavailable; use /models-refresh\n",stderr);return;}
+    size_t indices[AGENT_MODELS_MAX],count;
+    if(libai_model_list_query_ranked_indices(&catalog->current,
+        (ide_provider_text){arg,n},LIBAI_MODEL_QUERY_ASCII_ICASE,
+        indices,AGENT_MODELS_MAX,&count)) {
+        fputs("Model catalog search unavailable\n",stderr);return;
+    }
+    fprintf(stderr,"Model catalog matches: %zu (original entry numbers)\n",count);
+    for(size_t i=0;i<count;++i) {
+        ide_provider_text id;
+        if(libai_model_list_get(&catalog->current,indices[i],&id)) return;
+        fprintf(stderr,"  %zu%s ",indices[i]+1,strlen(c->model)==id.len && !memcmp(c->model,id.data,id.len)?" *":"  ");
+        print_model(stderr,id.data,id.len);
+        fputc('\n',stderr);
+    }
+}
+#endif
 static void catalog_refresh(const client *c,model_catalog *catalog)
 {
     if(!c->models_url || !*c->models_url) {
@@ -681,6 +703,7 @@ static void help_topic(FILE *stream,const char *topic,size_t length)
         {"provider","/provider: show configured provider, model and requested generation/response/stop settings without a request."},
         {"models","/models: show the last explicit model catalog observation locally."},
         {"models-refresh","/models-refresh: explicitly list models using the configured full endpoint."},
+        {"models-find","/models-find LITERAL: rank matches in the last local catalog; preserve original entry numbers."},
         {"model","/model N: select a numbered catalog entry locally; changing models requires empty history."},
         {"trim","/trim BYTES: discard oldest complete turns until the local byte limit is met."},
         {"trim-preview","/trim-preview BYTES: predict byte-limit trimming without changing history."},
@@ -775,7 +798,7 @@ int main(int argc,char **argv)
         puts("Usage: agent ollama|llama FULL_CHAT_URL MODEL [--interactive] < prompt.txt");
         puts("       agent --help | --help-commands | --version");
         puts("Read a single prompt from stdin, or use --interactive for line-oriented conversations.");
-        puts("Interactive commands: /help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes [N] /keep-turns N /keep-preview N /status /context-refresh /models /models-refresh /model N /model-info /history-save PATH /history-load PATH /history-find LITERAL /history-turn N /history-remove-preview N /history-remove N /draft-begin /draft-end /draft-abort /draft-show /draft-info /draft-send /draft-discard /output /output-total");
+        puts("Interactive commands: /help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes [N] /keep-turns N /keep-preview N /status /context-refresh /models /models-refresh /models-find LITERAL /model N /model-info /history-save PATH /history-load PATH /history-find LITERAL /history-turn N /history-remove-preview N /history-remove N /draft-begin /draft-end /draft-abort /draft-show /draft-info /draft-send /draft-discard /output /output-total");
 #ifdef AGENT_ENABLE_TOKEN_USAGE
         puts("                      /usage");
 #endif
@@ -1049,7 +1072,7 @@ int main(int argc,char **argv)
                 continue;
             }
             if(n==5 && !memcmp(prompt,"/help",5)) {
-                fputs("/help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes [N] /keep-turns N /keep-preview N /status /context-refresh /models /models-refresh /model N /model-info /history-save PATH /history-load PATH /history-find LITERAL /history-turn N /history-remove-preview N /history-remove N /draft-begin /draft-end /draft-abort /draft-show /draft-info /draft-send /draft-discard /output /output-total",stderr);
+                fputs("/help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes [N] /keep-turns N /keep-preview N /status /context-refresh /models /models-refresh /models-find LITERAL /model N /model-info /history-save PATH /history-load PATH /history-find LITERAL /history-turn N /history-remove-preview N /history-remove N /draft-begin /draft-end /draft-abort /draft-show /draft-info /draft-send /draft-discard /output /output-total",stderr);
 #ifdef AGENT_ENABLE_TOKEN_USAGE
                 fputs(" /usage",stderr);
 #endif
@@ -1217,6 +1240,14 @@ int main(int argc,char **argv)
                 else catalog_refresh(&c,&catalog);
 #else
                 else fputs("Model catalog requires a newer libai build\n",stderr);
+#endif
+                continue;
+            }
+            if(n>=12 && !memcmp(prompt,"/models-find",12) && (n==12 || prompt[12]==' ' || prompt[12]=='\t')) {
+#if defined(LIBAI_HAVE_MODEL_LIST) && defined(LIBAI_HAVE_MODEL_LIST_RANKED_INDICES)
+                catalog_find(&c,&catalog,prompt+12,n-12);
+#else
+                fputs("Ranked model search requires a newer libai build\n",stderr);
 #endif
                 continue;
             }

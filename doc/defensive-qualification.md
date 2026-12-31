@@ -51,3 +51,10 @@ ref allows initial qualification before the manual workflow reaches the
 default branch. The candidate uses the exact libai #117 revision
 `edc407412f21973e9b158b499519dc36e7456bed6a9049c41794d846e0a5372e`;
 this is a qualification target, not a new stable SDK claim.
+
+31 December: libai #118 (`8bb5a4c44005720d4872d210a0c3a549f3d91899199c7d9d30f677b616e9c18f`,
+tree `ea70c6de82bd78a4f8dc44b97e90d328b5da5eec5d9a0144fbd85a4e2e33983e`)
+passed C17, both native make lanes and the instrumented Linux lane. The
+Agent candidate pins that exact SDK. Its existing inert CLI catalog
+fixture additionally checks ranked local search with original numbers;
+older SDKs report unavailability rather than executing a prompt.

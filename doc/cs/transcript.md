@@ -615,6 +615,12 @@ vyprázdní. Pořadí i duplicity se zachovávají, hvězdička označuje přesn
 shodu s vybraným modelem. Nezobrazitelné a ne-ASCII bajty i zpětné lomítko
 se zobrazí jako `\xNN`, ale identifikátor ve skutečnosti zůstává beze změny.
 
+S podporou řazených indexů libai příkaz `/models-find LITERAL` vyhledává
+místně v posledním katalogu: nejprve přesná shoda, poté prefix a podřetězec
+(bez rozlišení velikosti ASCII písmen). Čísla i duplicity zůstávají
+původní, `/model N` vybírá původní číslo. Vyhledání neobnovuje katalog,
+nemění model ani historii a neposílá dotaz.
+
 Příkazem `/model N` vyberete očíslovanou položku místně, bez požadavku.
 Změna modelu vyžaduje prázdnou a úplnou historii (`/clear`), nic se nemaže
 bez výslovného příkazu. Výběr stejného modelu nic nemění. Vybraný model

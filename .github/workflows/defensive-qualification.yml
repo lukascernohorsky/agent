@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           repository: lukascernohorsky/libai
-          ref: edc407412f21973e9b158b499519dc36e7456bed6a9049c41794d846e0a5372e
+          ref: 8bb5a4c44005720d4872d210a0c3a549f3d91899199c7d9d30f677b616e9c18f
           path: .ci-libai
           persist-credentials: false
       - name: Install ordinary native test tools

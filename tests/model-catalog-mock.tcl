@@ -37,5 +37,16 @@ foreach {provider endpoint} {ollama /api/tags llama /v1/models} {
     lassign [invoke $provider "/models-refresh\n/model 4\n/provider\n/quit\n"] reply report
     expect {$reply eq {} && [regexp -all {Catalog fixture GET } $report]==1 && [string first {Selected model: strange\x1B\x5Cid} $report]>=0 && [string first {Model: strange\x1B\x5Cid} $report]>=0 && [string first "\x1b" $report]<0} {Selected unsafe display bytes were not escaped}
 
+    if {[string first {Catalog fixture ranked available} $report]>=0} {
+        set ::env(AGENT_CATALOG_FIXTURE_RANKED) 1
+        try {
+            lassign [invoke $provider "/models-find def\n/models-refresh\n/models-find\n/models-find DEF\n/models-find xyz\n/model 3\n/models-find def\n/provider\n/quit\n"] reply report
+            expect {$reply eq {} && [regexp -all {Catalog fixture GET } $report]==1 && [string first {Catalog fixture CHAT} $report]<0} {Ranked search dispatched a request or chat}
+            expect {[string first {Model catalog unavailable} $report]>=0 && [string first {Usage: /models-find LITERAL} $report]>=0 && [string first {Model catalog matches: 0} $report]>=0} {Ranked search did not report empty or unavailable catalog}
+            expect {[regexp {Model catalog matches: 5 \(original entry numbers\)\n  3   def\n  4   Def\n  5   def\n  2   def-long\n  1   x-def} $report]} {Ranked results did not retain original numbers and exact/prefix/interior ordering}
+            expect {[string first {Selected model: def (local selection; no request made)} $report]>=0 && [string first {Model: def} $report]>=0 && [regexp {Model catalog matches: 5 \(original entry numbers\)\n  3 \* def\n  4   Def\n  5 \* def} $report]} {Ranked display changed selection or exact duplicate markers}
+        } finally {unset ::env(AGENT_CATALOG_FIXTURE_RANKED)}
+    }
+
 }
 puts "PASS: exact model catalog lifecycle and selection for both providers ($mode), no network"

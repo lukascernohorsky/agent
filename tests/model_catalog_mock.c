@@ -3,6 +3,7 @@
  * point. Any other operation is a failure; no sockets are used. */
 #include "llama_provider.h"
 #include "ollama_tags.h"
+#include "model_list.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -27,8 +28,16 @@ ide_provider_result agent_catalog_provider_execute(const ide_provider *provider,
             REQUIRE(!strcmp(provider_name,"llama") && cfg->models_url && !strcmp(cfg->models_url,"http://127.0.0.1:1/v1/models") && cfg->timeout_ms==10000 && !cfg->chat_url);
         }
         fprintf(stderr,"Catalog fixture GET %u\n",++calls);
+#ifdef LIBAI_HAVE_MODEL_LIST_RANKED_INDICES
+        if(calls==1) fputs("Catalog fixture ranked available\n",stderr);
+#endif
         switch(calls) {
         case 1:
+            if(getenv("AGENT_CATALOG_FIXTURE_RANKED")) {
+                REQUIRE(!emit(sink,arg,"x-def") && !emit(sink,arg,"def-long") &&
+                    !emit(sink,arg,"def") && !emit(sink,arg,"Def") && !emit(sink,arg,"def"));
+                return IDE_PROVIDER_OK;
+            }
             REQUIRE(!emit(sink,arg,"test:current") && !emit(sink,arg,"def") && !emit(sink,arg,"def") && !emit(sink,arg,"strange\033\\id"));
             return IDE_PROVIDER_OK;
         case 2:

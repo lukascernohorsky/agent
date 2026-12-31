@@ -8,8 +8,8 @@ case "$2" in /*) ;; *) echo 'absolute report path required' >&2; exit 2;; esac
 report=$2
 case "$report" in *[!A-Za-z0-9_./-]*) echo 'simple path required' >&2; exit 2;; esac
 mkdir "$report"
-test "$(git -C "$sdk" rev-parse HEAD)" = edc407412f21973e9b158b499519dc36e7456bed6a9049c41794d846e0a5372e
-test "$(git -C "$sdk" rev-parse 'HEAD^{tree}')" = 3a612d11c65b9998ca4ec9cac5b52a7f4a250e07bfc32504e19c82379780fb36
+test "$(git -C "$sdk" rev-parse HEAD)" = 8bb5a4c44005720d4872d210a0c3a549f3d91899199c7d9d30f677b616e9c18f
+test "$(git -C "$sdk" rev-parse 'HEAD^{tree}')" = ea70c6de82bd78a4f8dc44b97e90d328b5da5eec5d9a0144fbd85a4e2e33983e
 test ! -e build || { echo 'qualification requires a fresh Agent checkout' >&2; exit 2; }
 export LC_ALL=C
 ulimit -c 0
