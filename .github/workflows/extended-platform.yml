@@ -131,7 +131,16 @@ jobs:
             done
             test -n "$tcl" || { echo "Missing native Tcl 9 interpreter" >&2; exit 1; }
             "$tcl" ci/check-native-host.tcl
-            sh ci/qualify-platform.sh FreeBSD make "$tcl" 9
+            if sh ci/qualify-platform.sh FreeBSD make "$tcl" 9; then
+              :
+            else
+              rc=$?
+              echo "FreeBSD qualification failed; memory and kernel diagnostics:" >&2
+              swapinfo -h || :
+              sysctl hw.physmem vm.stats.vm.v_free_count || :
+              dmesg | tail -n 40 || :
+              exit "$rc"
+            fi
   netbsd:
     if: (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-unix-') || startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-all-'))) || (github.event_name == 'workflow_dispatch' && (inputs.platform == 'unix' || inputs.platform == 'all'))
     runs-on: ubuntu-24.04

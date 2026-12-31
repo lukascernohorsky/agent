@@ -1185,14 +1185,27 @@ test agent-gui-57 {Native wheel and page movement pause follow but horizontal ge
     update
 } -body {
     if {[focus] ne ".log"} {error "Transcript did not gain keyboard focus"}
-    if {[tk windowingsystem] eq "x11"} {
+    # Tk 8.6/X11 dispatches wheel buttons through its Text class. Tk 9
+    # converts physical X11 wheel buttons to MouseWheel; synthetic
+    # Button-4/5 events do not exercise that class binding.
+    set logClass [winfo class .log]
+    set wheelButtons [expr {[tk windowingsystem] eq "x11" &&
+        [bind $logClass <Button-4>] ne "" &&
+        [bind $logClass <Shift-Button-5>] ne ""}]
+    if {$wheelButtons} {
+        puts "Native transcript wheel: X11 Button-4/Shift-Button-5"
         event generate .log <Shift-Button-5>
     } else {
+        if {[bind $logClass <MouseWheel>] eq "" ||
+            [bind $logClass <Shift-MouseWheel>] eq ""} {
+            error "Transcript Text class has no native wheel bindings"
+        }
+        puts "Native transcript wheel: MouseWheel/Shift-MouseWheel"
         event generate .log <Shift-MouseWheel> -delta -120
     }
     update
     set horizontal $followTranscript
-    if {[tk windowingsystem] eq "x11"} {
+    if {$wheelButtons} {
         event generate .log <Button-4>
     } else {
         event generate .log <MouseWheel> -delta 120

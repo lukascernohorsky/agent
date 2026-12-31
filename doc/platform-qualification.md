@@ -150,3 +150,27 @@ Local confirmation (Debian amd64 Tcl 8.6.16): the exact original and corrected
 actual terminal subprocess BOM/CRLF and exact UTF-8 byte wire assertions.
 A native Tcl 9 interpreter was not available locally; Fedora/FreeBSD reruns
 must demonstrate the correction in their actual Tcl 9 environments.
+
+Third Agent [Unix CI #3](https://github.com/lukascernohorsky/agent/actions/runs/53027789562):
+Debian, NetBSD and OpenBSD passed; the two Tcl 9 lanes passed 164/164 text
+tests and 57/57 libai Tcl tests, demonstrating the binary-I/O correction.
+Both then failed GUI test 57 because the simulated X11 Button-4 paused
+follow but did not move the Text viewport. Fedora finished 146/147 GUI
+tests; FreeBSD's GUI interpreter was killed before reporting a total.
+Upstream [Tk 8.6 Text bindings](https://github.com/tcltk/tk/blob/core-8-6-16/library/text.tcl)
+bind X11 buttons directly; [Tk 9.0.2 Text bindings](https://github.com/tcltk/tk/blob/core-9-0-2/library/text.tcl)
+and [Tk 9.1.0 Text bindings](https://github.com/tcltk/tk/blob/core-9-1-0/library/text.tcl)
+use MouseWheel instead. On X11 [Tk 9's event handling](https://github.com/tcltk/tk/blob/core-9-0-2/generic/tkEvent.c)
+converts physical wheel buttons to MouseWheel. Agent already binds both forms
+to pause follow. Test 57 now selects the actual class-supported event and
+requires its original exact movement and follow assertions. No production
+GUI changes or test skips are involved. FreeBSD reports kernel/memory
+diagnostics on qualification failure without changing the failure status.
+The cause of its kill signal is not yet established; native reruns remain
+required.
+
+Česky: Unix CI #3 potvrdilo opravu binárního I/O (164/164 na Tcl 9).
+Test 57 nyní používá konkrétní nativní Tk událost podle skutečné vazby
+třídy Text, beze změny očekávaného posunu a stavu follow. FreeBSD po
+selhání vypíše paměťovou a kernelovou diagnostiku; příčina SIGKILL není
+potvrzena. Fedora a FreeBSD stále čekají na skutečnou GUI kvalifikaci.
