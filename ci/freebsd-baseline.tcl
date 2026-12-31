@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 # Native FreeBSD qualification requires both running kernel and userland
-# to be release builds at or above 15.2. No STABLE/CURRENT/RC fallback.
+# to be RELEASE, STABLE or CURRENT at or above 15.2; no RC/BETA fallback.
 namespace eval ::agent::ci {}
 proc ::agent::ci::isFreeBSDRelease {version} {
-    if {![regexp {^([1-9][0-9]*)\.(0|[1-9][0-9]*)-RELEASE(-p(0|[1-9][0-9]*))?$} \
+    if {![regexp {^([1-9][0-9]*)\.(0|[1-9][0-9]*)-(?:RELEASE(?:-p(?:0|[1-9][0-9]*))?|STABLE|CURRENT)$} \
             $version -> major minor]} {
         return 0
     }
@@ -11,7 +11,7 @@ proc ::agent::ci::isFreeBSDRelease {version} {
 }
 proc ::agent::ci::checkFreeBSDVersions {running userland} {
     if {![isFreeBSDRelease $running] || ![isFreeBSDRelease $userland]} {
-        error "Native FreeBSD tests require kernel and userland 15.2-RELEASE or newer; running: $running; userland: $userland"
+        error "Native FreeBSD tests require kernel and userland 15.2 or newer (RELEASE, STABLE or CURRENT); running: $running; userland: $userland"
     }
 }
 proc ::agent::ci::checkNativeHost {} {
