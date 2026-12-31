@@ -28,3 +28,20 @@ nativní testy Agenta bez skutečného poskytovatele, ASan/UBSan a kontrolu
 účetnictví. Naměřené hodnoty slouží jako výchozí bod; varování 32/64 KiB
 se prověřují, ale první běh ještě neurčuje pevný limit. Běžné nativní a
 grafické testy se nadále vyžadují.
+
+Follow-up: the bounded KMP prefix table was narrowed from machine-sized
+indices to 16-bit values with a compile-time proof of the existing
+4,096-byte query bound. In the actual optimized GCC builds, the largest
+reported frame after this change is 10,912 bytes with token accounting off
+and 11,024 bytes with it on, rather than the historical 32,816 bytes.
+The compiler now inlines the history search, so the new maximum includes
+the caller's frame. Existing exact byte and role matching behavior is
+unchanged. The native history fixture, including the repeated full-length
+literal in both roles, passed normally and with UBSan; the manual hosted
+ASan/UBSan/leak lane remains pending.
+
+**Česky:** Ohraničená prefixová tabulka vyhledávání používá 16bitové
+hodnoty namísto indexů velikosti strojového slova. Skutečná kompilace GCC
+naměřila největší rámec 10 912/11 024 B místo 32 816 B; vyhledávání se
+nyní vkládá do volající funkce. Výsledky hledání a limit 4 096 B zůstávají
+stejné. Lokální regresní test prošel běžně i s UBSan.

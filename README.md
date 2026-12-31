@@ -1419,3 +1419,10 @@ The GUI's existing **Insert UTF-8 text file** action provides the same
 local insertion at the caret or selected range in the expanded draft editor.
 
 [Optional defensive qualification](doc/defensive-qualification.md) records stack usage and instrumented ordinary native tests separately from the normal CI matrix.
+
+The local history search keeps its exact 4,096-byte literal query limit and
+linear matching algorithm. Its bounded prefix workspace now stores values
+as 16-bit integers, with a compile-time limit check, instead of machine-sized
+indices. No heap allocation, new provider call or change to matching semantics
+is introduced. The existing byte-oriented oracle and repeated full-length
+literal checks cover both roles.

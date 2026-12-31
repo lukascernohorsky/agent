@@ -72,6 +72,13 @@ int main(void)
     memset(match,0xa5,sizeof match);
     CHECK(agent_session_find(&copy,query,sizeof query+1,match)==-1 && agent_session_find(&copy,query,0,match)==-1);
     for(size_t i=0;i<sizeof match;i++) CHECK(match[i]==0xa5);
+    agent_session_clear(&copy);
+    CHECK(!agent_session_append(&copy,query,sizeof query,query,sizeof query));
+    expected=copy;
+    for(size_t repeat=0;repeat<32;repeat++) {
+        CHECK(!agent_session_find(&copy,query,sizeof query,match) && match[0]==3);
+        CHECK(!memcmp(&copy,&expected,sizeof copy));
+    }
     puts("PASS: indexed removal at every turn, exact binary role search oracle, maximum bounds, atomic validation and scrubbed tails");
     return 0;
 }

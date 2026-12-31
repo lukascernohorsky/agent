@@ -2,6 +2,7 @@
 #ifndef AGENT_SESSION_H
 #define AGENT_SESSION_H
 #include <stddef.h>
+#include <stdint.h>
 #include <string.h>
 #define AGENT_SESSION_BYTES 1048576u
 #define AGENT_SESSION_MESSAGES 256u
@@ -196,12 +197,16 @@ static inline int agent_session_remove_turn(agent_session *s,size_t turn)
     return 0;
 }
 #define AGENT_HISTORY_QUERY_MAX 4096u
+/* Each entry counts a proper prefix, never the entire query. */
+_Static_assert(AGENT_HISTORY_QUERY_MAX > 0u &&
+    AGENT_HISTORY_QUERY_MAX - 1u <= UINT16_MAX,
+    "history query limit must fit compact prefix table");
 #define AGENT_HISTORY_MATCH_USER 1u
 #define AGENT_HISTORY_MATCH_ASSISTANT 2u
 /* Exact byte search in a single role, linear even for repetitive queries.
  * Do not concatenate messages or depend on NUL-terminated replies. */
 static inline int agent_history_contains(const char *text,size_t n,
-    const char *query,size_t qn,const size_t *prefix)
+    const char *query,size_t qn,const uint16_t *prefix)
 {
     size_t j=0;
     for(size_t i=0;i<n;++i) {
@@ -216,12 +221,12 @@ static inline int agent_session_find(const agent_session *s,const char *query,si
     unsigned char matches[AGENT_SESSION_MESSAGES/2])
 {
     if(!matches || !query || !qn || qn>AGENT_HISTORY_QUERY_MAX || agent_session_validate(s)) return -1;
-    size_t prefix[AGENT_HISTORY_QUERY_MAX];
+    uint16_t prefix[AGENT_HISTORY_QUERY_MAX];
     prefix[0]=0;
     for(size_t i=1,j=0;i<qn;++i) {
         while(j && query[i]!=query[j]) j=prefix[j-1];
         if(query[i]==query[j]) ++j;
-        prefix[i]=j;
+        prefix[i]=(uint16_t)j;
     }
     memset(matches,0,AGENT_SESSION_MESSAGES/2);
     for(size_t i=0;i<s->count;i++) {
