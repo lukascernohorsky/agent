@@ -11,7 +11,7 @@ proc bytes {path} {
     set fd [open $path rb]
     try {return [read $fd]} finally {close $fd}
 }
-foreach name {terminal.tcl gui.tcl text.tcl} {
+foreach name {terminal.tcl gui.tcl text.tcl nativeui/cursor.tcl nativeui/pkgIndex.tcl} {
     set path [file join $installed $name]
     if {![file isfile $path] || [bytes $path] ne [bytes [file join $root ui $name]]} {
         error "Missing or differing installed frontend: $name"

@@ -209,3 +209,46 @@ Jde o plán doplňující stávající vývoj. Opravy dialogů, kurzoru a vlastn
 vzhledu se zavádějí postupně se samostatnou kvalifikací, dokumentací
 a kontrolou společného balíčku. Po úspěšném ověření lze změny začleňovat
 do main; stable vyžaduje příslušnou kompletní kvalifikaci.
+
+## UI-N09 startup slice (candidate; platform qualification pending)
+
+Version 0.1 of `nativeui::cursor` has the canonical checked-in source
+in IDE `library/nativeui/`, copied byte-for-byte to Agent
+`ui/nativeui/` together with its package index. Both install locally;
+no sibling checkout, network access or automatic package download is
+needed. The identical pure Tcltest contract is
+`tests/nativeui-cursor.test`. Maintain both copies and test their hashes
+when changing the shared API.
+
+Before Tk initialization, IDE's GUI entry point and the direct Agent
+GUI launcher (`tclsh ui/gui.tcl AGENT PROVIDER URL MODEL`, or its
+installed equivalent) can supplement missing `XCURSOR_THEME` and
+`XCURSOR_SIZE` from known XFCE, GNOME and KDE desktop settings when
+an X11-compatible DISPLAY and optional bounded settings query are
+available. Explicit environment values are never overwritten, even
+if empty. Missing/unsupported settings commands or compatible
+`timeout`/`gtimeout` utility, malformed settings and errors fall back
+without adding any dependency. Existing `wish gui.tcl ...` launches
+remain supported, but their display is already initialized, so they
+use existing hints and native Tk defaults without late mutation.
+Windows and macOS receive no Xcursor environment changes.
+
+The GUI bootstrap asks Tk to inherit the pointer by default at low
+option database priority, retaining user resources and explicitly chosen
+text, resize, busy and drag cursor roles. The GUI fixture tests actual
+main/dialog widget creation, repeated mapping and option preservation;
+it does not measure rendered cursor images or dimensions. Real desktop
+theme/size and live changes still require native platform-specific
+qualification and, if necessary, optional native adapters. No claim is
+made that Tk settings hints fix X11 named glyph cursors. CLI/headless
+and libai have no appearance package load.
+
+**CZ:** První kandidát UI-N09 čte volitelně XFCE/GNOME/KDE nastavení
+kurzoru ještě před inicializací Tk, pokud existuje použitelné X11 DISPLAY
+a časově omezený adaptér. Přednost má vždy explicitní prostředí; chybějící
+pomocné nástroje nebrání spuštění. Pro Agent lze použít `tclsh ui/gui.tcl ...`;
+stávající `wish` zůstává funkční bez pozdních změn Xcursor. Společný balíček
+je součástí obou samostatných instalací. GUI test ověřuje dědění kurzoru
+a zachování explicitních rolí v hlavním i dialogových oknech, nikoli
+skutečný motiv ani velikost vykresleného kurzoru. Ty a dynamické změny
+vyžadují kvalifikaci v reálném desktopu.

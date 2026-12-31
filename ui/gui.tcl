@@ -7,7 +7,15 @@ if {[llength $argv] != 4} {
     puts stderr "Usage: wish gui.tcl AGENT PROVIDER URL MODEL"
     exit 2
 }
+# A direct Tcl launcher can supply Xcursor hints before Tk initializes.
+# Existing wish invocations and GUI tests with Tk already loaded retain
+# their native defaults; no late mutation of desktop settings.
+set ::agentNativeUiWait [expr {[package provide Tk] eq {} &&
+    [file normalize [info script]] eq [file normalize $argv0]}]
+source -encoding utf-8 [file join [file dirname [info script]] nativeui cursor.tcl]
+::nativeui::cursor::preflight
 package require Tk 8.6 9
+::nativeui::cursor::initWindows
 source [file join [file dirname [info script]] text.tcl]
 lassign $argv exe provider url model
 proc captureReadingWidget {widget} {
@@ -1922,3 +1930,5 @@ if {[tk windowingsystem] eq "aqua"} {
 }
 wm protocol . WM_DELETE_WINDOW quit
 focus .prompt
+# tclsh, unlike wish, must keep the GUI open after the script returns.
+if {$::agentNativeUiWait && [winfo exists .]} {tkwait window .}

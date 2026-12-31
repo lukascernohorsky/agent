@@ -17,6 +17,7 @@ build/agent: $(AGENT_SOURCES) src/agent.h src/session.h src/session_archive.h sr
 
 check:
 	$(TCLSH) ci/check-native-host.tcl
+	$(TCLSH) tests/nativeui-cursor.test
 	mkdir -p build
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -Isrc tests/core.c src/agent.c -o build/core
 	./build/core
@@ -37,6 +38,8 @@ install:
 install-frontends:
 	mkdir -p "$(DESTDIR)$(PREFIX)/share/agent"
 	cp ui/terminal.tcl ui/gui.tcl ui/text.tcl "$(DESTDIR)$(PREFIX)/share/agent"/
+	mkdir -p "$(DESTDIR)$(PREFIX)/share/agent/nativeui"
+	cp ui/nativeui/cursor.tcl ui/nativeui/pkgIndex.tcl "$(DESTDIR)$(PREFIX)/share/agent/nativeui"/
 
 clean:
 	rm -rf build
