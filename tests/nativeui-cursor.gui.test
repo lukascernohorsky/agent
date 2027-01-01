@@ -75,6 +75,43 @@ test nativeui-gui-5 {Optional X11 cursor extension applies inherited root and di
     set directExplicit [::nativeui::cursor::native_apply_x11 .nativeProbe]
     list [package present nativeui::xcursor] $pre $root $mapped $child $explicit $directExplicit [.nativeProbe cget -cursor] [.nativeProbe.text cget -cursor]
 } -cleanup {destroy .nativeProbe} -result {0.1 1 1 1 0 0 0 watch xterm}
+::tcltest::testConstraint nativeCursorImage [expr {[::tcltest::testConstraint nativeCursor] &&
+    [info exists ::env(NATIVEUI_XCURSOR_IMAGE_HELPER)] &&
+    [file isfile $::env(NATIVEUI_XCURSOR_IMAGE_HELPER)] &&
+    [info exists ::env(XCURSOR_THEME)] && [info exists ::env(XCURSOR_SIZE)]}]
+if {[info exists ::env(NATIVEUI_REQUIRE_XCURSOR_IMAGE)] && $::env(NATIVEUI_REQUIRE_XCURSOR_IMAGE) eq "1" &&
+    ![::tcltest::testConstraint nativeCursorImage]} {
+    error "Native cursor image qualification requires the built X11 adapter, helper, theme and size"
+}
+proc verifyCursorImage {window} {
+    set result [exec -- python3 $::env(NATIVEUI_XCURSOR_IMAGE_HELPER) [winfo id $window] $::env(XCURSOR_THEME) $::env(XCURSOR_SIZE)]
+    puts $result
+    expr {[string match *NATIVE_CURSOR_IMAGE_VERIFIED* $result]}
+}
+test nativeui-gui-6 {Actual server cursor image matches requested theme and size on root and dialog} -constraints nativeCursorImage -body {
+    # A blank inherited child demonstrates root's cursor without warping
+    # onto a Text or Entry widget that correctly owns a different cursor.
+    frame .nativeRootProbe -width 30 -height 30 -cursor {}
+    place .nativeRootProbe -x 10 -y 10
+    raise .
+    raise .nativeRootProbe
+    update
+    set rootApplied [::nativeui::cursor::apply_native .]
+    set rootImage [verifyCursorImage .nativeRootProbe]
+    toplevel .nativeImage -padx 16 -pady 16
+    wm geometry .nativeImage +20+20
+    text .nativeImage.text -width 20 -height 3 -cursor xterm
+    pack .nativeImage.text
+    update
+    raise .nativeImage
+    update
+    set dialogApplied [::nativeui::cursor::apply_native .nativeImage]
+    set dialogImage [verifyCursorImage .nativeImage]
+    list $rootApplied $rootImage $dialogApplied $dialogImage
+} -cleanup {
+    catch {destroy .nativeImage}
+    catch {destroy .nativeRootProbe}
+} -result {1 1 1 1}
 set failed $::tcltest::numTests(Failed)
 ::tcltest::testConstraint interactive 1
 ::tcltest::cleanupTests

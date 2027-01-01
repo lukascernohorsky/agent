@@ -39,7 +39,7 @@ jobs:
           case "${{ matrix.distro }}" in
             debian)
               apt-get update
-              apt-get install -y --no-install-recommends git ca-certificates build-essential pkg-config libcurl4-openssl-dev python3 tcl tk xvfb xauth x11-utils fonts-dejavu-core
+              apt-get install -y --no-install-recommends git ca-certificates build-essential pkg-config libcurl4-openssl-dev python3 tcl8.6 tk8.6 tcl8.6-dev tk8.6-dev libx11-dev libxcursor1 libxfixes3 adwaita-icon-theme xvfb xauth x11-utils fonts-dejavu-core
               ;;
             fedora)
               dnf install -y git ca-certificates gcc make diffutils pkgconf-pkg-config libcurl-devel python3 tcl tk xorg-x11-server-Xvfb xorg-x11-xauth xdpyinfo dejavu-sans-fonts
@@ -71,7 +71,20 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          AGENT_QUALIFY_PTY=1 sh ci/qualify-platform.sh Linux make tclsh any 2>&1 | tee native-platform.log
+          if [ "${{ matrix.distro }}" = debian ]; then
+            # Explicit optional backend qualification on Debian Tcl/Tk 8.6.
+            pkg-config --exists tcl8.6 tk8.6 x11
+            make -C ui/nativeui -f nativecursor.mk TCL_PC=tcl8.6 TK_PC=tk8.6
+            test -s ui/nativeui/nativecursor.so
+            test -r /usr/share/icons/Adwaita/cursors/left_ptr
+            export XCURSOR_THEME=Adwaita XCURSOR_SIZE=48 XCURSOR_PATH=/usr/share/icons
+            export NATIVEUI_REQUIRE_XCURSOR=1 NATIVEUI_REQUIRE_XCURSOR_IMAGE=1
+            export NATIVEUI_XCURSOR_IMAGE_HELPER="$PWD/tests/nativecursor-image.py"
+            python3 "$NATIVEUI_XCURSOR_IMAGE_HELPER" --reference Adwaita 48
+            AGENT_QUALIFY_PTY=1 sh ci/qualify-platform.sh Linux make tclsh8.6 8 2>&1 | tee native-platform.log
+          else
+            AGENT_QUALIFY_PTY=1 sh ci/qualify-platform.sh Linux make tclsh any 2>&1 | tee native-platform.log
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -335,3 +335,18 @@ Tcl/Tk. Použije systémovou knihovnu Xcursor pouze u zděděného kurzoru hlavn
 okna či dialogu, bez změny explicitních rolí. Pokud rozšíření nebo knihovna
 není dostupná, Tk funguje jako dříve. Skutečný vykreslený motiv a velikost
 kurzoru ještě vyžadují ověření na reálném desktopu.
+
+### Explicit Debian X11 qualification gate
+
+The existing Debian Tcl/Tk 8.6 extended native lane explicitly builds the
+optional adapter, selects the installed Adwaita left_ptr at nominal 48,
+requires both native API and actual server image tests, and runs its real
+Xvfb GUI fixtures for source/build and staged installation. The CI-only
+Python helper uses XFixes to capture the actual pointer image while it is
+placed over an inherited root child or blank dialog client area; exact
+pixel, dimension and hotspot comparison against Xcursor's known theme
+image is required. Missing module, display, theme image, helper, extension
+or mismatched image fails qualification. All other lanes retain their
+ordinary adapter-free fallback; no new product runtime dependency. This
+gate is aimed at the tested Debian X11 theme/size, not proof of every
+desktop, dynamically changing cursor settings, or Wayland/macOS/Windows.
