@@ -16,8 +16,8 @@ concurrency:
   group: agent-platform-${{ github.ref }}
   cancel-in-progress: false
 env:
-  LIBAI_REVISION: bd4a5cddbe056a9a0e861521ce474560739206f80d9d4cc6dae9b7ad2118ca5e
-  LIBAI_TREE: 1478a940f191ecc3ee01aaa71ba5747c631215900d78d47aaab7a8ec1b00b222
+  LIBAI_REVISION: 335920a757d370ff4cbc35929a3d8f5c8ee6dd04d615eed28ebeecf57387dc9b
+  LIBAI_TREE: 6701a4e9d821a9bdd8a636d61fbd9ed0b0ccdad5348ce26da1e9b826b91df0fb
 jobs:
   linux:
     if: (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-unix-') || startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-all-') || (github.ref == 'refs/heads/develop' && contains(github.event.head_commit.message, '[agent-full]')))) || (github.event_name == 'workflow_dispatch' && (inputs.platform == 'unix' || inputs.platform == 'all'))
