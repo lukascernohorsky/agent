@@ -24,6 +24,12 @@ a kontextový náhled vpravo, v úzkém terminálu pod sebou.
 - `/preview file PATH`: explicitní výběr místního souboru pouze pro čtení,
   např. `/preview file {soubor s mezerami.txt}`. `/preview refresh` obnoví
   právě připnutý snímek; `/preview info` ukáže cestu, bajty a řádky.
+  Ve viditelném náhledu souboru `/preview goto LINE` přejde na řádek,
+  `/preview find LITERAL` hledá doslovně v připnutém snímku (jeden prvek
+  seznamu Tcl, rozlišuje velikost písmen, nejvýše 4096 bajtů UTF-8).
+  `/preview find-next` přejde na další nepřekrývající se výskyt bez cyklení.
+  Náhled se posune i vodorovně, neúspěšné hledání jej nemění. Obnovení
+  nebo nový výběr hledání resetuje; F5 jej zachová.
 - `/preview next`, `/preview prev`: svislý posun; `/preview right`,
   `/preview left`: vodorovný posun; `/preview off`: skrytí.
 

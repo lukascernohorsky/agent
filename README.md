@@ -105,6 +105,12 @@ Use the normal terminal frontend commands, plus:
   file (one literal Tcl list element, e.g. `/preview file {notes with spaces.txt}`).
   `/preview refresh` rereads the selected file explicitly; `/preview info`
   reports its snapshot path, bytes and logical rows.
+  With a visible file preview, `/preview goto LINE` jumps to a logical row;
+  `/preview find LITERAL` searches its existing snapshot (one literal Tcl list
+  element, case-sensitive, up to 4096 UTF-8 bytes), and `/preview find-next`
+  advances to the next nonoverlapping match without wrapping. The view moves
+  horizontally to show the match; a failed search retains the current view.
+  Successful refresh or selection resets the search; F5 retains it.
 - `/preview next` / `/preview prev`: vertical navigation;
   `/preview right` / `/preview left`: horizontal character navigation;
   `/preview off`: hide the preview.
