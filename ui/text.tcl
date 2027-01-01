@@ -67,6 +67,54 @@ proc ::agent::configureUtf8TerminalStreams {} {
         fconfigure $fd -encoding utf-8 -eofchar {}
     }
 }
+# Display bounds are not request limits. Keep each native composer page
+# small even when the exact editable draft is much larger.
+proc ::agent::composerInlineFits {text} {
+    expr {[string length $text] <= 4096 && [::agent::utf8Bytes $text] <= 4096}
+}
+# Tcl 8.6 may count a supplementary character as two surrogate units.
+# Page boundaries must not split a valid surrogate pair.
+proc ::agent::composerSafeBoundary {text index direction} {
+    set n [string length $text]
+    set index [expr {max(0,min($n,$index))}]
+    if {$index > 0 && $index < $n} {
+        scan [string index $text $index] %c next
+        scan [string index $text [expr {$index-1}]] %c previous
+        if {$previous >= 0xd800 && $previous <= 0xdbff &&
+            $next >= 0xdc00 && $next <= 0xdfff} {
+            incr index $direction
+        }
+    }
+    return $index
+}
+# Return a half-open page range in the same character units as Tcl/Tk.
+# 1024 units fit in at most 4096 UTF-8 bytes.
+proc ::agent::composerPageSpan {text start} {
+    set n [string length $text]
+    if {[::agent::composerInlineFits $text]} {return [list 0 $n]}
+    set start [::agent::composerSafeBoundary $text [expr {max(0,min($n-1,$start))}] -1]
+    set stop [::agent::composerSafeBoundary $text [expr {min($n,$start+1024)}] -1]
+    return [list $start $stop]
+}
+proc ::agent::composerCursorPage {text cursor {first {}} {last {}}} {
+    set cursor [::agent::composerSafeBoundary $text $cursor -1]
+    set right $cursor
+    if {$last ne ""} {set right [expr {max($right,$last)}]}
+    set start [expr {max(0,$right-1024)}]
+    if {$first ne ""} {set start [expr {min($start,$first)}]}
+    # Move a potential split forward here so a caret at the right edge
+    # remains inside the requested page.
+    return [::agent::composerPageSpan $text [::agent::composerSafeBoundary $text $start 1]]
+}
+proc ::agent::composerReplacePage {text start length replacement} {
+    set n [string length $text]
+    if {$start < 0 || $length < 0 || $start+$length > $n ||
+        [::agent::composerSafeBoundary $text $start -1] != $start ||
+        [::agent::composerSafeBoundary $text [expr {$start+$length}] -1] != $start+$length} {
+        error "Invalid composer page range"
+    }
+    return "[string range $text 0 [expr {$start-1}]]$replacement[string range $text [expr {$start+$length}] end]"
+}
 proc ::agent::promptByteLimit {} {return 1048576}
 # Terminal history stores immutable exact snapshots, newest last. Count and
 # UTF-8 byte budgets bound each direction independently without truncating

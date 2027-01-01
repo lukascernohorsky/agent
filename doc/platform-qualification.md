@@ -395,3 +395,69 @@ aniž by měnily GUI události, limity nebo očekávané výsledky. Lokální
 harness prošel 2/2 včetně ověření skutečného návratového kódu po chybě.
 Přesná příčina původního Aqua zablokování a nativní kvalifikace zůstávají
 neověřené.
+
+Ninth Agent all-platform CI (candidate `8faec3f0`) completed all five
+Unix lanes. Windows native Tcl 8.6.18 proved 166/166 text tests without
+skips/failures and GUI harness 2/2; its native GUI tests 1–3 passed,
+but test 4 remained active until cancellation. macOS Tcl/Tk 9.1 Aqua
+passed GUI tests 1–10, then test 11 entered an update without returning
+before cancellation. The test trace localized both stalls to native
+composer operations: tests 4 and 11 put over 1 MiB ASCII or exactly
+1 MiB supplementary Unicode into one native ttk Entry and process
+focus/display events. The macOS test 4 updates had already taken
+36 and 7 seconds. Neither desktop GUI suite is qualified.
+
+The upstream [Tk 8.6.18 Entry implementation](https://github.com/tcltk/tk/blob/core-8-6-18/generic/ttk/ttkEntry.c)
+and [Tk 9.1.0 Entry implementation](https://github.com/tcltk/tk/blob/core-9-1-0/generic/ttk/ttkEntry.c)
+construct the native text layout from the entire display string, not
+just the visible width. This is a concrete common bottleneck in the
+active fixtures, not a proven platform font-backend defect. Insertion
+validation occurs before EntrySetValue, which updates the layout;
+a rejected prevalidation does not install the proposed native value.
+
+The production composer now retains its exact full draft separately
+from a bounded native Entry page. Native key/paste/insert validation
+applies the complete edit to that model; a large proposed display value
+is diverted before native layout and the synchronous widget-command
+leave trace renders a small page, with an idle fallback for validation
+initiated directly by Tk. Ordinary inline content remains
+one native Entry. When the draft exceeds the display bound, the
+Previous/Next page controls and explicit Clear full prompt control
+appear. Editing and selection use the native page; navigation does not
+send or alter draft bytes. The UTF-8 prompt request limit remains exactly
+1048576 bytes; oversized drafts remain editable and are rejected only
+when sending. Page slicing preserves supplementary surrogate boundaries,
+and send, byte-budget, parked/failed snapshots, local previews and the
+existing expanded editor use the full draft model rather than a visible
+slice. The expanded editor remains available as before; no claim is
+made that all native large Text-widget operations are fixed.
+
+The existing GUI tests 4 and 11 still use actual native insertion,
+focus/update and keyboard Return for oversized ASCII and exact/oversized
+emoji; additional assertions prove the complete model and bounded
+native display. The exact-limit editable-tail test 78 still inserts
+Unicode with the native command and checks 1048578-byte rejection.
+A new GUI regression exercises complete page round-trip, native
+selection and clipboard paste, cursor/selection snapshot restoration,
+page navigation without dispatch and explicit full clear. All previous
+tests remain.
+
+Local Debian Tcl 8.6.16: full text suite 168/168 under UTF-8 and cp1252
+with zero skips/failures, including exact 1 MiB/oversize page splicing
+and surrogate-safe page coverage. The actual Tcl validation and
+execution-leave implementation was exercised against a local inert
+native-command model (15 controls): oversized ASCII, exact emoji, tail append,
+page round-trip, cursor/selection, native-style selection replacement,
+page-only deletion, full clear, external model changes and surrogate
+boundary protection all passed. A real Windows or Aqua display was
+unavailable locally, so the model is not a native GUI qualification.
+
+Česky: CI #9 potvrdilo opravu textových testů Windows (166/166) a
+lokalizovalo zablokování GUI na obou desktopových systémech při
+zobrazení obřího nativního jednořádkového Entry. Nový model zachovává
+celý text a omezuje pouze viditelnou stránku, nikoli délku vstupu.
+Nativní vložení a Return zůstaly v původních regresích; další test
+ověřuje stránky, výběr, schránku a úplné vymazání bez odeslání.
+Lokálně prošlo 168/168 Tcl testů při UTF-8 i cp1252, bez přeskočení.
+Skutečné nativní desktopové GUI a případné další dlouhé Text operace
+ještě musí ověřit CI.

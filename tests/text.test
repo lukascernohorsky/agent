@@ -9,6 +9,38 @@ namespace import ::tcltest::test
 set root [file dirname [file dirname [file normalize [info script]]]]
 source -encoding utf-8 [file join $root ui text.tcl]
 set emoji [encoding convertfrom utf-8 [binary format H* f09f9880]]
+test composer-page-unicode-boundaries {Bound native pages without splitting supplementary text or losing exact bytes} -body {
+    set text "[string repeat a 1023]$emoji[string repeat b 4200]\u010d"
+    set n [string length $text]
+    set start 0
+    set joined {}
+    set pages 0
+    while {$start < $n && $pages < 16} {
+        lassign [::agent::composerPageSpan $text $start] first last
+        if {$first != $start || $last <= $first} {error "Composer page failed to advance"}
+        set slice [string range $text $first [expr {$last-1}]]
+        if {![::agent::composerInlineFits $slice]} {error "Composer page exceeds visible byte bound"}
+        append joined $slice
+        set start $last
+        incr pages
+    }
+    lassign [::agent::composerCursorPage $text $n] tailFirst tailLast
+    list [expr {$joined eq $text && $start == $n}] [expr {$pages > 1}] \
+        [expr {$tailLast == $n && $tailFirst < $tailLast}] \
+        [::agent::composerPageSpan "short \u010d" 2]
+} -result {1 1 1 {0 7}}
+test composer-page-splice-exact {Page edit preserves outside text, exact byte limits and original draft} -body {
+    set original "[string repeat x 1048575]a"
+    set n [string length $original]
+    lassign [::agent::composerCursorPage $original $n] first last
+    set previous [string range $original $first [expr {$last-1}]]
+    set edited [::agent::composerReplacePage $original $first [string length $previous] "$previous\u010d"]
+    set restored [::agent::composerReplacePage $edited $first [expr {[string length $previous]+1}] $previous]
+    list [::agent::utf8Bytes $original] [::agent::utf8Bytes $edited] \
+        [expr {$edited eq "$original\u010d" && $restored eq $original}] \
+        [catch {::agent::composerReplacePage $original -1 1 x}] \
+        [catch {::agent::composerReplacePage $original $n 1 x}]
+} -result {1048576 1048578 1 1 1}
 test draft-filter-literal-matrix {Literal keep/drop preserves selected survivors, BOM, mixed separators and outside rows} -body {
     set cases 0
     foreach literal [list {[x]} {a*b?} {\\} "č$emoji" "\t" {;} {#} "é"] {

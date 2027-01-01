@@ -64,6 +64,13 @@ set inFlightPrompt {}
 set requestSerial 0
 set draftPreviewScope {}
 set composerText {}
+set composerVisibleText {}
+set composerPageStart 0
+set composerPageLength 0
+set composerRendering 0
+set composerModelWriting 0
+set composerPendingRender {}
+set composerRenderAfter {}
 set composerRevision 0
 set parkedRevision 0
 set draftEditorRevision {}
@@ -96,7 +103,14 @@ set previewSystemPalette {}
 ttk::scrollbar .scroll -orient vertical -command scrollTranscript
 ttk::scrollbar .hscroll -orient horizontal -command [list .log xview]
 ttk::frame .composer
-ttk::entry .prompt -textvariable composerText
+ttk::entry .prompt -textvariable composerVisibleText
+ttk::frame .composer.pages
+ttk::button .composer.pages.previous -text "Previous page" -command [list composerNavigatePage previous]
+ttk::button .composer.pages.next -text "Next page" -command [list composerNavigatePage next]
+ttk::button .composer.pages.discard -text "Clear full prompt" -command clearPromptModel
+ttk::label .composer.pages.position -text ""
+pack .composer.pages.previous .composer.pages.next .composer.pages.discard -side left
+pack .composer.pages.position -side left -padx 4
 ttk::menubutton .draft -text Draft -menu .draft.menu
 menu .draft.menu -tearoff 0
 .draft.menu add command -label "Park current prompt" -command [list promptDraft park]
@@ -184,6 +198,8 @@ grid .draft -in .composer -row 0 -column 1
 grid .send -in .composer -row 0 -column 2
 grid .draftFeedback -in .composer -row 1 -column 0 -columnspan 3 -sticky w
 grid .promptBudget -in .composer -row 2 -column 0 -columnspan 3 -sticky w
+grid .composer.pages -row 3 -column 0 -columnspan 3 -sticky ew
+grid remove .composer.pages
 grid columnconfigure .composer 0 -weight 1
 grid .status -row 3 -column 0 -sticky w
 grid .clear -row 3 -column 1 -sticky e
@@ -571,7 +587,7 @@ proc stageTranscriptSelection {} {
     }
     # The native entry may not preserve some multiline representations.
     # Roll back rather than silently changing the selected excerpt.
-    if {[catch {showPromptSnapshot [list $text end {} {}]}] || [.prompt get] ne $text} {
+    if {[catch {showPromptSnapshot [list $text end {} {}]}] || $::composerText ne $text} {
         showPromptSnapshot $before
         .transcriptFeedback configure -text "Composer cannot preserve this selection"
         return 0
@@ -829,6 +845,122 @@ proc logText {s {role {}}} {
 }
 # Explicit session-only prompt parking: never sends, saves to disk,
 # or silently replaces a pending draft. Preserve native cursor/selection.
+# The full draft is independent of the bounded native Entry layout.
+# Normal drafts still edit the ordinary Entry in one piece. Large drafts
+# use editable native pages; no content is truncated, normalized or sent
+# by page navigation.
+proc composerStore {text} {
+    set saved $::composerModelWriting
+    set ::composerModelWriting 1
+    try {
+        if {$::composerText ne $text} {set ::composerText $text}
+    } finally {set ::composerModelWriting $saved}
+}
+proc updateComposerPageControls {} {
+    if {[::agent::composerInlineFits $::composerText]} {
+        if {[winfo manager .composer.pages] ne ""} {grid remove .composer.pages}
+        return
+    }
+    set n [string length $::composerText]
+    set stop [expr {$::composerPageStart+$::composerPageLength}]
+    .composer.pages.position configure -text "Large draft: viewing [expr {$::composerPageStart+1}]-$stop of $n positions; full prompt retained"
+    .composer.pages.previous configure -state [expr {$::composerPageStart > 0 ? "normal" : "disabled"}]
+    .composer.pages.next configure -state [expr {$stop < $n ? "normal" : "disabled"}]
+    if {[winfo manager .composer.pages] eq ""} {grid .composer.pages}
+}
+proc renderComposerPage {start cursor first last} {
+    lassign [::agent::composerPageSpan $::composerText $start] start stop
+    set ::composerPageStart $start
+    set ::composerPageLength [expr {$stop-$start}]
+    set page [string range $::composerText $start [expr {$stop-1}]]
+    set ::composerRendering 1
+    set validation [.prompt cget -validate]
+    try {
+        .prompt configure -validate none
+        set ::composerVisibleText $page
+        if {[.prompt get] ne $page} {error "Native composer cannot preserve this page"}
+        .prompt selection clear
+        .prompt icursor [expr {max(0,min($::composerPageLength,$cursor-$start))}]
+        if {$first ne "" && $last ne "" && $last > $start && $first < $stop} {
+            .prompt selection range [expr {max(0,$first-$start)}] [expr {min($::composerPageLength,$last-$start)}]
+        }
+    } finally {
+        try {.prompt configure -validate $validation} finally {set ::composerRendering 0}
+    }
+    updateComposerPageControls
+}
+proc composerModelChanged {args} {
+    if {$::composerModelWriting || $::composerRendering || ![winfo exists .prompt]} {return}
+    cancelComposerPending
+    set cursor [string length $::composerText]
+    lassign [::agent::composerCursorPage $::composerText $cursor] start stop
+    renderComposerPage $start $cursor {} {}
+}
+# ttk Entry key validation runs before its native text layout changes.
+# A large proposed edit is retained in the model and diverted into a
+# small page. The synchronous execution-leave trace renders that page
+# before the widget command returns to the native key/paste binding.
+proc validateComposerEdit {proposed action index inserted} {
+    if {$::composerRendering || $action ni {0 1}} {return 1}
+    if {$::composerPendingRender ne {}} {error "Composer page update pending"}
+    # Reject only an edit that would split a supplementary pair. Normal
+    # native caret/selection indices remain page-local.
+    if {[::agent::composerSafeBoundary $::composerVisibleText $index -1] != $index ||
+        (!$action && [::agent::composerSafeBoundary $::composerVisibleText [expr {$index+[string length $inserted]}] -1] != $index+[string length $inserted])} {return 0}
+    set text [::agent::composerReplacePage $::composerText $::composerPageStart $::composerPageLength $proposed]
+    set cursor [expr {$::composerPageStart+$index+($action ? [string length $inserted] : 0)}]
+    composerStore $text
+    if {![::agent::composerInlineFits $proposed] || ($text ne "" && $proposed eq "") ||
+        ([::agent::composerInlineFits $text] && ($::composerPageStart != 0 || $proposed ne $text))} {
+        lassign [::agent::composerCursorPage $text $cursor] start stop
+        set ::composerPendingRender [list $start $cursor {} {}]
+        # Ordinary widget-command edits flush synchronously on leave.
+        # Also service a validation initiated directly by Tk (e.g. IME).
+        set ::composerRenderAfter [after idle flushComposerPending]
+        return 0
+    }
+    set ::composerPageLength [string length $proposed]
+    return 1
+}
+proc cancelComposerPending {} {
+    if {$::composerRenderAfter ne ""} {
+        after cancel $::composerRenderAfter
+        set ::composerRenderAfter {}
+    }
+    set ::composerPendingRender {}
+}
+proc flushComposerPending {} {
+    set page $::composerPendingRender
+    cancelComposerPending
+    if {$page ne "" && [winfo exists .prompt]} {renderComposerPage {*}$page}
+}
+proc composerNativeEditLeave {command code result operation} {
+    if {$::composerRendering} {return}
+    if {$::composerPendingRender ne {}} {
+        flushComposerPending
+    } elseif {$code == 0 && ([string first [lindex $command 1] insert] == 0 ||
+        [string first [lindex $command 1] delete] == 0)} {
+        updateComposerPageControls
+    }
+}
+proc composerNavigatePage {direction} {
+    set n [string length $::composerText]
+    if {$direction eq "previous"} {
+        if {$::composerPageStart == 0} {return}
+        set start [expr {max(0,$::composerPageStart-1024)}]
+    } elseif {$direction eq "next"} {
+        set start [expr {$::composerPageStart+$::composerPageLength}]
+        if {$start >= $n} {return}
+    } else {return}
+    set start [::agent::composerSafeBoundary $::composerText $start -1]
+    renderComposerPage $start $start {} {}
+    focus .prompt
+}
+proc clearPromptModel {} {
+    cancelComposerPending
+    composerStore {}
+    renderComposerPage 0 0 {} {}
+}
 proc scheduleComposerBudget {args} {
     global composerBudgetPending
     if {$composerBudgetPending eq {}} {
@@ -839,7 +971,7 @@ proc updateComposerBudget {} {
     global composerBudgetPending parkedPrompt
     set composerBudgetPending {}
     if {[winfo exists .promptBudget] && [winfo exists .prompt]} {
-        .promptBudget configure -text [::agent::composerByteBudget [.prompt get] $parkedPrompt]
+        .promptBudget configure -text [::agent::composerByteBudget $::composerText $parkedPrompt]
     }
 }
 proc closeDraftPreview {} {
@@ -853,7 +985,7 @@ proc invalidateDraftPreview {scope args} {
 }
 proc openDraftPreview {scope} {
     global parkedPrompt draftPreviewScope
-    lassign [::agent::draftPreview $scope [.prompt get] $parkedPrompt] state title text bytes
+    lassign [::agent::draftPreview $scope $::composerText $parkedPrompt] state title text bytes
     if {$state ne "ready"} {
         closeDraftPreview
         .draftFeedback configure -text [expr {$state eq "empty" ? "$title is empty" : "$title exceeds preview limit ($bytes UTF-8 bytes)"}]
@@ -1444,7 +1576,7 @@ proc applyDraftEditor {} {
         unchanged {closeDraftEditor; return 1}
         apply {
             # Never silently flatten or normalize the native entry value.
-            if {[catch {showPromptSnapshot $snapshot}] || [.prompt get] ne $text} {
+            if {[catch {showPromptSnapshot $snapshot}] || $::composerText ne $text} {
                 showPromptSnapshot $before
                 set ::draftEditorRevision $::composerRevision
                 .draftEditor.status configure -text "Composer cannot preserve this text; draft not applied"
@@ -1568,7 +1700,7 @@ proc openDraftEditor {{scope current}} {
         set revision $::parkedRevision
         set tooLarge "Parked prompt exceeds draft editor byte limit"
     } else {
-        set original [.prompt get]
+        set original $::composerText
         set revision $::composerRevision
         set tooLarge "Current prompt exceeds draft editor byte limit"
     }
@@ -1759,18 +1891,19 @@ proc promptSnapshot {} {
     set first {}
     set last {}
     if {[.prompt selection present]} {
-        set first [.prompt index sel.first]
-        set last [.prompt index sel.last]
+        set first [expr {$::composerPageStart+[.prompt index sel.first]}]
+        set last [expr {$::composerPageStart+[.prompt index sel.last]}]
     }
-    return [list [.prompt get] [.prompt index insert] $first $last]
+    return [list $::composerText [expr {$::composerPageStart+[.prompt index insert]}] $first $last]
 }
 proc showPromptSnapshot {snapshot} {
     lassign $snapshot text cursor first last
-    .prompt delete 0 end
-    .prompt insert 0 $text
-    .prompt selection clear
-    if {$first ne ""} {.prompt selection range $first $last}
-    .prompt icursor $cursor
+    if {$cursor eq "end"} {set cursor [string length $text]}
+    set cursor [::agent::composerSafeBoundary $text $cursor -1]
+    cancelComposerPending
+    composerStore $text
+    lassign [::agent::composerCursorPage $text $cursor $first $last] start stop
+    renderComposerPage $start $cursor $first $last
     focus .prompt
 }
 # Failed requests have an independent, bounded session-only recovery slot.
@@ -1783,7 +1916,7 @@ proc failedPromptAction {action} {
     }
     switch -- $action {
         restore {
-            if {[.prompt get] ne {}} {
+            if {$::composerText ne {}} {
                 .draftFeedback configure -text "Current prompt not empty; park failed prompt instead"
                 return 0
             }
@@ -1858,16 +1991,16 @@ proc promptDraft {action} {
 proc send {} {
     global exe provider url model channel output completed failedRequests rejected inFlightPrompt requestSerial
     if {$channel ne ""} return
-    set prompt [.prompt get]
+    set prompt $::composerText
     if {$prompt eq ""} return
     if {$prompt eq "/help"} {
-        .prompt delete 0 end
+        clearPromptModel
         logText "Local commands: /help, /status\n"
         logText "Each ordinary prompt starts an independent request; this frontend does not keep conversation history.\n"
         return
     }
     if {$prompt eq "/status"} {
-        .prompt delete 0 end
+        clearPromptModel
         logText "[::agent::sessionCounts $completed $failedRequests $rejected]\n"
         return
     }
@@ -1887,7 +2020,7 @@ proc send {} {
     incr requestSerial
     set output ""
     fconfigure $ch -blocking 0 -encoding utf-8 -translation lf
-    .prompt delete 0 end
+    clearPromptModel
     .send configure -state disabled
     .clear configure -state disabled
     .status configure -text Working
@@ -1959,6 +2092,9 @@ trace add variable composerText write noteComposerRevision
 trace add variable parkedPrompt write scheduleComposerBudget
 trace add variable parkedPrompt write noteParkedRevision
 trace add variable composerText write [list invalidateDraftPreview current]
+trace add variable composerText write composerModelChanged
+.prompt configure -validatecommand [list validateComposerEdit %P %d %i %S] -validate key
+trace add execution .prompt leave composerNativeEditLeave
 trace add variable parkedPrompt write [list invalidateDraftPreview parked]
 scheduleComposerBudget
 bind .prompt <Return> {send}
