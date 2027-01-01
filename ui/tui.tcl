@@ -102,7 +102,7 @@ proc ::agent::tui::fileSnapshot {path} {
             set channel [open $path rb]
         } else {
             set channel [open $path {RDONLY NONBLOCK}]
-            fconfigure $channel -blocking 0 -translation binary -encoding binary
+            fconfigure $channel -blocking 0 -translation binary
         }
         set bytes [read $channel [expr {$limit+1}]]
         if {[chan blocked $channel] && [string length $bytes]!=$before(size)} {
