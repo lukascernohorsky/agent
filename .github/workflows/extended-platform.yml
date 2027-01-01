@@ -39,7 +39,7 @@ jobs:
           case "${{ matrix.distro }}" in
             debian)
               apt-get update
-              apt-get install -y --no-install-recommends git ca-certificates build-essential pkg-config libcurl4-openssl-dev python3 tcl8.6 tk8.6 tcl8.6-dev tk8.6-dev libx11-dev libxcursor1 libxfixes3 adwaita-icon-theme xvfb xauth x11-utils fonts-dejavu-core
+              apt-get install -y --no-install-recommends git ca-certificates build-essential pkg-config libcurl4-openssl-dev python3 tcl8.6 tk8.6 tcl-dev tcl8.6-dev tk8.6-dev libx11-dev libxcursor1 libxfixes3 adwaita-icon-theme xvfb xauth x11-utils fonts-dejavu-core
               ;;
             fedora)
               dnf install -y git ca-certificates gcc make diffutils pkgconf-pkg-config libcurl-devel python3 tcl tk tcl-devel tk-devel libX11-devel libXcursor xorg-x11-server-Xvfb xorg-x11-xauth xdpyinfo dejavu-sans-fonts
@@ -73,7 +73,11 @@ jobs:
           set -euo pipefail
           if [ "${{ matrix.distro }}" = debian ]; then
             # Explicit optional backend qualification on Debian Tcl/Tk 8.6.
-            pkg-config --exists tcl8.6 tk8.6 x11
+            # Debian tk8.6.pc Requires: tcl; tcl-dev provides the unversioned tcl.pc alias.
+            pkg-config --print-errors --exists tcl tcl8.6 tk8.6 x11
+            for pc in tcl tcl8.6 tk8.6; do
+              case "$(pkg-config --modversion "$pc")" in 8.6.*) ;; *) echo "Unexpected Tcl/Tk SDK: $pc" >&2; exit 1;; esac
+            done
             make -C ui/nativeui -f nativecursor.mk TCL_PC=tcl8.6 TK_PC=tk8.6
             test -s ui/nativeui/nativecursor.so
             test -r /usr/share/icons/Adwaita/cursors/left_ptr
