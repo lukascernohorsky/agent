@@ -8,13 +8,27 @@
 #include <tk.h>
 #include <X11/Xlib.h>
 #include <dlfcn.h>
+#include <string.h>
 
 /* The documented XcursorLibraryLoadCursor ABI needs no Xcursor headers.
  * Retain the system library for process lifetime: Xcursor may attach
  * callbacks to the display which outlive this interpreter. */
 typedef Cursor (*LoadCursor)(Display *, const char *);
+/* Opaque XcursorImages ABI: explicit image selection avoids changing or
+ * invalidating the display-wide Xcursor theme and default-size cache. */
+typedef struct _XcursorImages XcursorImages;
+typedef XcursorImages *(*LoadImages)(const char *, const char *, int);
+typedef Cursor (*ImagesCursor)(Display *, const XcursorImages *);
+typedef void (*DestroyImages)(XcursorImages *);
+typedef char *(*GetTheme)(Display *);
+typedef int (*GetSize)(Display *);
 static void *cursorLibrary;
 static LoadCursor loadCursor;
+static LoadImages loadImages;
+static ImagesCursor imagesCursor;
+static DestroyImages destroyImages;
+static GetTheme getTheme;
+static GetSize getSize;
 static int triedLibrary;
 
 static int nativeError(ClientData data, XErrorEvent *event)
@@ -39,11 +53,19 @@ static int applyCursor(ClientData data, Tcl_Interp *interp, int objc,
     Cursor cursor;
     Tk_ErrorHandler handler;
     Tcl_Obj *query[3];
-    int i, status, inherited, failed = 0;
+    int i, status, inherited, failed = 0, size = 0;
+    const char *theme = NULL;
     (void)data;
-    if (objc != 2) {
-        Tcl_WrongNumArgs(interp, 1, objv, "toplevel");
+    if (objc != 2 && objc != 4) {
+        Tcl_WrongNumArgs(interp, 1, objv, "toplevel ?theme size?");
         return TCL_ERROR;
+    }
+    if (objc == 4) {
+        theme = Tcl_GetString(objv[2]);
+        if (Tcl_GetIntFromObj(interp, objv[3], &size) != TCL_OK) return TCL_ERROR;
+        if (strlen(theme) > 512 || theme[0] == '.' || strpbrk(theme, "/\\\\") ||
+            size < 0 || size > 1024) return falseResult(interp);
+        if (!theme[0]) theme = NULL;
     }
     mainWindow = Tk_MainWindow(interp);
     if (mainWindow == NULL) return falseResult(interp);
@@ -75,6 +97,11 @@ static int applyCursor(ClientData data, Tcl_Interp *interp, int objc,
         if (cursorLibrary != NULL) {
             /* POSIX dlsym supports function pointer conversion. */
             loadCursor = (LoadCursor)dlsym(cursorLibrary, "XcursorLibraryLoadCursor");
+            loadImages = (LoadImages)dlsym(cursorLibrary, "XcursorLibraryLoadImages");
+            imagesCursor = (ImagesCursor)dlsym(cursorLibrary, "XcursorImagesLoadCursor");
+            destroyImages = (DestroyImages)dlsym(cursorLibrary, "XcursorImagesDestroy");
+            getTheme = (GetTheme)dlsym(cursorLibrary, "XcursorGetTheme");
+            getSize = (GetSize)dlsym(cursorLibrary, "XcursorGetDefaultSize");
         }
     }
     if (loadCursor == NULL) return falseResult(interp);
@@ -83,7 +110,26 @@ static int applyCursor(ClientData data, Tcl_Interp *interp, int objc,
      * error-handler replacement. An unavailable cursor leaves Tk intact. */
     handler = Tk_CreateErrorHandler(display, -1, -1, -1, nativeError, &failed);
     Tk_MakeWindowExist(window);
-    cursor = loadCursor(display, "left_ptr");
+    if (theme != NULL || size != 0) {
+        cursor = None;
+        if (loadImages != NULL && imagesCursor != NULL && destroyImages != NULL &&
+            getTheme != NULL && getSize != NULL) {
+            XcursorImages *images;
+            const char *effectiveTheme = theme != NULL ? theme : getTheme(display);
+            int effectiveSize = size != 0 ? size : getSize(display);
+            images = effectiveSize > 0 && effectiveSize <= 1024
+                ? loadImages("left_ptr", effectiveTheme, effectiveSize) : NULL;
+            if (images != NULL) {
+                cursor = imagesCursor(display, images);
+                destroyImages(images);
+            }
+        }
+        /* Never fall back to a possibly stale display-cache cursor when
+         * a concrete new theme/size was requested. Failure leaves the
+         * existing window cursor alone. */
+    } else {
+        cursor = loadCursor(display, "left_ptr");
+    }
     if (cursor != None) {
         if (!failed && Tk_WindowId(window) != None) {
             XDefineCursor(display, Tk_WindowId(window), cursor);

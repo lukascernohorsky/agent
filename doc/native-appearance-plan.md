@@ -357,3 +357,30 @@ stubs. It does not silently select Tcl/Tk 8.x, and does not request the
 Debian-only exact Adwaita pixel measurement. This supplies a separate
 native-toolkit compatibility gate for the same shared source. No additional
 ordinary runtime dependency or runner is introduced.
+
+## UI-N07/N09 dynamic explicit Xcursor image refresh (candidate)
+
+When the optional X11 bridge is active, it remembers which cursor-theme /
+size variables the user actually supplied before startup. Only the
+originally-unlocked desktop settings are sampled (bounded optional XFCE,
+GNOME or KDE queries, one per event-loop turn, on an eight-second cycle).
+An unchanged or unavailable/malformed sample does not redraw; the last
+valid snapshot is retained. Changed settings select cursor images using
+explicit Xcursor theme and nominal size, using display getters only for
+unspecified values. No display-wide Xcursor setters, environment changes,
+Tk cursor-option writes, focus changes or widget reconstruction are used.
+Only inherited root/toplevel windows are refreshed; concrete cursor roles
+and busy overlays are left alone, and new dialogs/enter events see the
+latest sample. Root destruction cancels pending probes. A failed explicit
+image load leaves the current cursor intact.
+
+The existing Debian XFixes qualification additionally requires a second
+CI-only Breeze cursor theme. On a disposable Xvfb display, injected
+settings-source snapshots change already-open root and dialog from the
+verified Adwaita nominal48 to Adwaita nominal24 and then Breeze nominal24;
+server pixels, actual dimensions and hotspot must match each reference,
+with the same windows, preserved focus/text/selection and unchanged env.
+This is a real rendered-cursor state transition test with injected setting
+values, not a claim of a native desktop notification or per-monitor DPI
+integration. Actual native qualification remains pending for this change;
+Windows/Aqua and ordinary adapter-free builds retain the existing fallback.

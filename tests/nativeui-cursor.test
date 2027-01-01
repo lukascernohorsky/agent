@@ -135,6 +135,11 @@ proc tk {sub args} {
 proc winfo {sub window} {
     if {$sub eq "exists"} {return [expr {$window ne ".gone"}]}
     if {$sub eq "toplevel"} {return [expr {$window eq ".dialog.child" ? ".dialog" : $window}]}
+    if {$sub eq "children"} {
+        if {$window eq "."} {return {.dialog .explicit}}
+        if {$window eq ".dialog"} {return {.dialog.child}}
+        return {}
+    }
     error "unexpected winfo call"
 }
 proc option {args} {return $::mockResource}
@@ -149,11 +154,11 @@ test nativeui-cursor-11 {No optional backend retains functional fallback} -body 
         set ::nativeui::cursor::moduleDir $saved
     }
 } -result {0 {} 0}
-proc ::nativeui::cursor::native_apply_x11 {window} {lappend ::mockCalls $window; return 1}
+proc ::nativeui::cursor::native_apply_x11 {window args} {lappend ::mockCalls [list $window {*}$args]; return 1}
 test nativeui-cursor-12 {Native startup installs only one map/enter binding and applies root} -body {
     list [::nativeui::cursor::initWindows] [::nativeui::cursor::init_native] \
         [llength $::mockBinds] $::mockCalls
-} -result {1 1 2 {. .}}
+} -result {1 1 3 {. .}}
 test nativeui-cursor-13 {Dialogs inherit native cursor, explicit child/busy/resource roles untouched} -body {
     set ::mockCalls {}
     set a [::nativeui::cursor::apply_native .dialog]
@@ -175,7 +180,7 @@ test nativeui-cursor-14 {Unsupported native window systems do not load or bind a
     set ::mockWs win32
     set b [::nativeui::cursor::init_native]
     list $a $b $::mockCalls [llength $::mockBinds]
-} -result {0 0 {} 2}
+} -result {0 0 {} 3}
 test nativeui-cursor-15 {Optional backend failure preserves Tk fallback} -body {
     rename ::nativeui::cursor::native_apply_x11 ::nativeui::cursor::mock_apply
     proc ::nativeui::cursor::native_apply_x11 {window} {error unavailable}
@@ -184,6 +189,69 @@ test nativeui-cursor-15 {Optional backend failure preserves Tk fallback} -body {
         rename ::nativeui::cursor::mock_apply ::nativeui::cursor::native_apply_x11
     }
 } -result 0
+# Actual Tcl timers exercise provenance, staggered sampling and teardown.
+set ::env(DISPLAY) :fixture
+set ::env(XDG_CURRENT_DESKTOP) XFCE
+set ::env(DESKTOP_SESSION) fixture
+set ::mockWs x11
+set ::nativeui::cursor::provenance 0
+set ::nativeui::cursor::lockedEnv {}
+unset -nocomplain ::env(XCURSOR_THEME) ::env(XCURSOR_SIZE)
+set ::env(XCURSOR_THEME) {}
+::nativeui::cursor::capture_provenance
+# This is a startup-injected size, not an original user override.
+set ::env(XCURSOR_SIZE) 36
+set ::nativeui::cursor::cursorValues {XCURSOR_SIZE 36}
+rename ::nativeui::cursor::query ::nativeui::cursor::actualQuery2
+proc ::nativeui::cursor::query {name args} {
+    set key [lindex $args end]
+    return [expr {[dict exists $::dynamicValues $key] ? [dict get $::dynamicValues $key] : {}}]
+}
+set ::dynamicValues {/Gtk/CursorThemeName Breeze /Gtk/CursorThemeSize 48}
+proc sample_cursor {} {
+    ::nativeui::cursor::stop_cursor_probe
+    ::nativeui::cursor::begin_cursor_probe $::nativeui::cursor::cursorEpoch
+    set deadline [expr {[clock milliseconds]+2000}]
+    while {1} {
+        set id $::nativeui::cursor::cursorTimer
+        if {$id eq {} || [lindex [lindex [after info $id] 0] 0] eq "::nativeui::cursor::begin_cursor_probe"} {return}
+        if {[clock milliseconds] >= $deadline} {error "Cursor sample timed out"}
+        after 10 {set ::cursorWait 1}; vwait ::cursorWait
+    }
+}
+test nativeui-cursor-16 {Original explicit empty theme locks theme; injected size remains eligible} -body {
+    list $::nativeui::cursor::lockedEnv [dict keys [::nativeui::cursor::dynamic_plan]]
+} -result {{XCURSOR_THEME {}} XCURSOR_SIZE}
+test nativeui-cursor-17 {Changed unlocked size refreshes only inherited root/dialog; environment unchanged} -body {
+    set ::mockCalls {}
+    sample_cursor
+    list $::nativeui::cursor::cursorValues $::mockCalls $::env(XCURSOR_THEME) $::env(XCURSOR_SIZE)
+} -result {{XCURSOR_SIZE 48} {{. {} 48} {.dialog {} 48}} {} 36}
+test nativeui-cursor-18 {Repeated or malformed sample never redraws or resets known cursor} -body {
+    set ::mockCalls {}
+    sample_cursor
+    dict set ::dynamicValues /Gtk/CursorThemeSize invalid
+    sample_cursor
+    list $::mockCalls $::nativeui::cursor::cursorValues
+} -result {{} {XCURSOR_SIZE 48}}
+test nativeui-cursor-19 {Unlocked theme and size change together; new dialogs use the same snapshot} -body {
+    set ::nativeui::cursor::lockedEnv {}
+    set ::nativeui::cursor::cursorValues {XCURSOR_THEME Adwaita XCURSOR_SIZE 24}
+    set ::dynamicValues {/Gtk/CursorThemeName Breeze /Gtk/CursorThemeSize 48}
+    set ::mockCalls {}
+    sample_cursor
+    ::nativeui::cursor::apply_native .dialog
+    list $::nativeui::cursor::cursorValues $::mockCalls
+} -result {{XCURSOR_THEME Breeze XCURSOR_SIZE 48} {{. Breeze 48} {.dialog Breeze 48} {.dialog Breeze 48}}}
+test nativeui-cursor-20 {Root teardown invalidates queued probe while child destruction does not} -body {
+    set ::mockCalls {}
+    ::nativeui::cursor::window_destroyed .dialog
+    set armed [expr {$::nativeui::cursor::cursorTimer ne {}}]
+    set old $::nativeui::cursor::cursorEpoch
+    ::nativeui::cursor::window_destroyed .
+    ::nativeui::cursor::begin_cursor_probe $old
+    list $armed $::nativeui::cursor::cursorTimer $::mockCalls
+} -result {1 {} {}}
 set failed $::tcltest::numTests(Failed)
 ::tcltest::cleanupTests
 exit [expr {$failed != 0}]

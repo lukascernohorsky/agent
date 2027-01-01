@@ -83,8 +83,10 @@ if {[info exists ::env(NATIVEUI_REQUIRE_XCURSOR_IMAGE)] && $::env(NATIVEUI_REQUI
     ![::tcltest::testConstraint nativeCursorImage]} {
     error "Native cursor image qualification requires the built X11 adapter, helper, theme and size"
 }
-proc verifyCursorImage {window} {
-    set result [exec -- python3 $::env(NATIVEUI_XCURSOR_IMAGE_HELPER) [winfo id $window] $::env(XCURSOR_THEME) $::env(XCURSOR_SIZE)]
+proc verifyCursorImage {window {theme {}} {size {}}} {
+    if {$theme eq {}} {set theme $::env(XCURSOR_THEME)}
+    if {$size eq {}} {set size $::env(XCURSOR_SIZE)}
+    set result [exec -- python3 $::env(NATIVEUI_XCURSOR_IMAGE_HELPER) [winfo id $window] $theme $size]
     puts $result
     expr {[string match *NATIVE_CURSOR_IMAGE_VERIFIED* $result]}
 }
@@ -112,6 +114,89 @@ test nativeui-gui-6 {Actual server cursor image matches requested theme and size
     catch {destroy .nativeImage}
     catch {destroy .nativeRootProbe}
 } -result {1 1 1 1}
+::tcltest::testConstraint nativeCursorDynamic [expr {[::tcltest::testConstraint nativeCursorImage] &&
+    [info exists ::env(NATIVEUI_XCURSOR_DYNAMIC_THEME)]}]
+if {[info exists ::env(NATIVEUI_REQUIRE_XCURSOR_DYNAMIC)] && $::env(NATIVEUI_REQUIRE_XCURSOR_DYNAMIC) eq "1" &&
+    ![::tcltest::testConstraint nativeCursorDynamic]} {
+    error "Native dynamic cursor qualification requires the image gate and second theme"
+}
+proc sampleDynamicCursor {} {
+    ::nativeui::cursor::stop_cursor_probe
+    ::nativeui::cursor::begin_cursor_probe $::nativeui::cursor::cursorEpoch
+    set deadline [expr {[clock milliseconds]+5000}]
+    while {1} {
+        set id $::nativeui::cursor::cursorTimer
+        if {$id eq {} || [lindex [lindex [after info $id] 0] 0] eq "::nativeui::cursor::begin_cursor_probe"} {return}
+        if {[clock milliseconds] >= $deadline} {error "Dynamic cursor poll timed out"}
+        after 10 {set ::dynamicCursorWait 1}; vwait ::dynamicCursorWait
+    }
+}
+proc verifyDynamicPair {theme size} {
+    raise .
+    raise .nativeDynamicRoot
+    update
+    set root [verifyCursorImage .nativeDynamicRoot $theme $size]
+    raise .nativeDynamic
+    update
+    set dialog [verifyCursorImage .nativeDynamic $theme $size]
+    list $root $dialog
+}
+test nativeui-gui-7 {Existing root/dialog change actual cursor size and theme without restart or focus/state change} -constraints nativeCursorDynamic -setup {
+    set savedLocks $::nativeui::cursor::lockedEnv
+    set savedValues $::nativeui::cursor::cursorValues
+    set savedTheme $::env(XCURSOR_THEME)
+    set savedSize $::env(XCURSOR_SIZE)
+    rename ::nativeui::cursor::dynamic_plan ::nativeui::cursor::actualDynamicPlan
+    proc ::nativeui::cursor::dynamic_plan {} {
+        return {XCURSOR_THEME {{fixture theme} 0} XCURSOR_SIZE {{fixture size} 0}}
+    }
+    rename ::nativeui::cursor::query ::nativeui::cursor::actualDynamicQuery
+    proc ::nativeui::cursor::query {name key} {dict get $::dynamicValues $key}
+    # Inject a settings-source change in this disposable display only.
+    # Initial CI preferences were explicit env overrides; the model test
+    # covers real lock provenance. Exercise unlocked sampling here without
+    # modifying env or display-global Xcursor preferences.
+    set ::nativeui::cursor::lockedEnv {}
+    frame .nativeDynamicRoot -width 30 -height 30 -cursor {}
+    place .nativeDynamicRoot -x 10 -y 10
+    toplevel .nativeDynamic -padx 16 -pady 16
+    wm geometry .nativeDynamic +700+400
+    text .nativeDynamic.text -width 20 -height 3 -cursor xterm
+    pack .nativeDynamic.text
+    .nativeDynamic.text insert 1.0 "unchanged"
+    .nativeDynamic.text tag add sel 1.0 1.3
+    update
+} -body {
+    set initial [verifyDynamicPair $savedTheme $savedSize]
+    set rootId [winfo id .nativeDynamicRoot]
+    set dialogId [winfo id .nativeDynamic]
+    focus -force .nativeDynamic.text
+    set before [list [focus] [.nativeDynamic.text get 1.0 end-1c] [.nativeDynamic.text tag ranges sel] [.nativeDynamic.text cget -cursor]]
+    set ::dynamicValues [dict create theme $savedTheme size 24]
+    sampleDynamicCursor
+    set afterSize [list [focus] [.nativeDynamic.text get 1.0 end-1c] [.nativeDynamic.text tag ranges sel] [.nativeDynamic.text cget -cursor]]
+    set sizeImage [verifyDynamicPair $savedTheme 24]
+    focus -force .nativeDynamic.text
+    set beforeTheme [list [focus] [.nativeDynamic.text get 1.0 end-1c] [.nativeDynamic.text tag ranges sel] [.nativeDynamic.text cget -cursor]]
+    dict set ::dynamicValues theme $::env(NATIVEUI_XCURSOR_DYNAMIC_THEME)
+    sampleDynamicCursor
+    set afterTheme [list [focus] [.nativeDynamic.text get 1.0 end-1c] [.nativeDynamic.text tag ranges sel] [.nativeDynamic.text cget -cursor]]
+    set themeImage [verifyDynamicPair $::env(NATIVEUI_XCURSOR_DYNAMIC_THEME) 24]
+    list $initial $sizeImage $themeImage [expr {$before eq $afterSize && $beforeTheme eq $afterTheme}] \
+        [expr {$rootId eq [winfo id .nativeDynamicRoot] && $dialogId eq [winfo id .nativeDynamic]}] \
+        [expr {$savedTheme eq $::env(XCURSOR_THEME) && $savedSize eq $::env(XCURSOR_SIZE)}]
+} -cleanup {
+    ::nativeui::cursor::stop_cursor_probe
+    rename ::nativeui::cursor::dynamic_plan {}
+    rename ::nativeui::cursor::actualDynamicPlan ::nativeui::cursor::dynamic_plan
+    rename ::nativeui::cursor::query {}
+    rename ::nativeui::cursor::actualDynamicQuery ::nativeui::cursor::query
+    set ::nativeui::cursor::lockedEnv $savedLocks
+    set ::nativeui::cursor::cursorValues $savedValues
+    catch {destroy .nativeDynamic}
+    catch {destroy .nativeDynamicRoot}
+    ::nativeui::cursor::refresh_existing
+} -result {{1 1} {1 1} {1 1} 1 1 1}
 set failed $::tcltest::numTests(Failed)
 ::tcltest::testConstraint interactive 1
 ::tcltest::cleanupTests
