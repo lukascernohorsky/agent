@@ -1138,6 +1138,148 @@ proc draftEditorLongLineFallback {} {
     expr {[tk windowingsystem] in {x11 aqua} &&
         [regexp {^9\.1(?:[.ab]|$)} [package provide Tk]]}
 }
+# Aqua's CoreText still measures a whole unwrapped logical line. Keep the
+# native Text data and undo stack intact, but elide all except the indicated
+# chunk of each oversized logical line. Newlines are never elided.
+proc draftEditorPageFallback {} {
+    expr {[tk windowingsystem] eq "aqua" && [regexp {^9\.1(?:[.ab]|$)} [package provide Tk]]}
+}
+proc draftEditorLongLines {draft} {
+    set result {}; set lineNo 0
+    foreach line [split $draft \n] {
+        incr lineNo
+        set length [string length $line]
+        if {$length > 2048 && [::agent::utf8Bytes $line] > 8192} {
+            dict set result $lineNo $length
+        }
+    }
+    return $result
+}
+proc draftEditorPagePlan {lines line column} {
+    set ranges {}; set active {}; set pageSize 2048
+    dict for {number length} $lines {
+        set pageCount [expr {($length+$pageSize-1)/$pageSize}]
+        set page [expr {$number eq $line ? min($pageCount-1,$column/$pageSize) : 0}]
+        set first [expr {$page*$pageSize}]
+        set last [expr {min($length,$first+$pageSize)}]
+        if {$first > 0} {lappend ranges "$number.0" "$number.$first"}
+        if {$last < $length} {lappend ranges "$number.$last" "$number.$length"}
+        if {$number eq $line} {set active [list $page $pageCount $first $last $length]}
+    }
+    return [list $ranges $active]
+}
+proc updateDraftEditorPages {{target insert} {refresh 1}} {
+    set body .draftEditor.body
+    if {![draftEditorPageFallback] || ![winfo exists $body] || $::draftEditorUndoActive} {return}
+    if {$refresh} {set ::draftEditorPagedLines [draftEditorLongLines [$body get 1.0 end-1c]]}
+    if {$::draftEditorPagedLines eq {}} {
+        if {[$body tag ranges draftHidden] ne {}} {$body tag remove draftHidden 1.0 end}
+        grid remove .draftEditor.pages
+        return
+    }
+    if {[catch {$body index $target} index]} {return}
+    set ::draftEditorPageLocation $index
+    lassign [split $index .] line column
+    lassign [draftEditorPagePlan $::draftEditorPagedLines $line $column] ranges active
+    # Native tags are adjusted by edits; compare actual ranges, not a stale
+    # cached plan. Neither tag operation edits text or its undo history.
+    if {[$body tag ranges draftHidden] ne $ranges} {
+        $body tag remove draftHidden 1.0 end
+        if {$ranges ne {}} {$body tag add draftHidden {*}$ranges}
+    }
+    grid .draftEditor.pages
+    if {$active eq {}} {
+        .draftEditor.pages.label configure -text "Long lines are paged; move to a long line to navigate its chunks."
+        .draftEditor.pages.prev state disabled
+        .draftEditor.pages.next state disabled
+    } else {
+        lassign $active page total first last length
+        .draftEditor.pages.label configure -text "Line $line: characters [expr {$first+1}]\u2013$last of $length (part [expr {$page+1}] of $total)"
+        .draftEditor.pages.prev state [expr {$page>0 ? "!disabled" : "disabled"}]
+        .draftEditor.pages.next state [expr {$page+1<$total ? "!disabled" : "disabled"}]
+    }
+}
+proc stepDraftEditorPage {direction} {
+    set body .draftEditor.body
+    lassign [split $::draftEditorPageLocation .] line column
+    if {![dict exists $::draftEditorPagedLines $line]} {return}
+    lassign [lindex [draftEditorPagePlan $::draftEditorPagedLines $line $column] 1] page total
+    set next [expr {$page+$direction}]
+    if {$next<0 || $next>=$total} {return}
+    $body mark set insert "$line.[expr {$next*2048}]"
+    $body see insert
+    focus $body
+}
+# Tk 9.1 class character/word bindings operate on -displaychars. With
+# long-line elision they could jump over or delete hidden text. Use the
+# same native Unicode boundary commands over logical Text content only
+# while paging; ordinary short Text keeps its original class bindings.
+proc draftEditorLogicalBoundary {index direction boundary} {
+    set body .draftEditor.body
+    set index [$body index $index]
+    set locale [$body locale $index]
+    if {$direction eq "previous"} {
+        if {[$body compare $index <= 1.0]} {return 1.0}
+        set data [$body get 1.0 $index]
+        set offset [$boundary $data end $locale]
+        if {$offset < 0} {return 1.0}
+        return [$body index "1.0 + $offset any chars"]
+    }
+    if {[$body compare $index >= end]} {return [$body index end]}
+    set data [$body get $index end]
+    set offset [$boundary $data 0 $locale]
+    if {$offset < 0} {return [$body index end]}
+    return [$body index "$index + $offset any chars"]
+}
+proc draftEditorLogicalWord {direction {select 0}} {
+    if {$direction eq "previous"} {
+        return [draftEditorLogicalBoundary insert previous tk::startOfPreviousWord]
+    }
+    set end [draftEditorLogicalBoundary insert next tk::endOfWord]
+    if {$select} {return $end}
+    return [draftEditorLogicalBoundary $end next tk::startOfNextWord]
+}
+proc draftEditorPageMove {direction unit select} {
+    if {$::draftEditorPagedLines eq {}} {return 0}
+    set body .draftEditor.body
+    if {$unit eq "word"} {
+        set target [draftEditorLogicalWord $direction $select]
+    } else {
+        set boundary [expr {$direction eq "previous" ? "tk::startOfCluster" : "tk::endOfCluster"}]
+        set target [draftEditorLogicalBoundary insert $direction $boundary]
+    }
+    if {$select} {
+        tk::TextKeySelect $body $target
+    } else {
+        tk::TextSetCursor $body $target
+    }
+    return 1
+}
+proc draftEditorPageDelete {direction {unit char}} {
+    if {$::draftEditorPagedLines eq {}} {return 0}
+    set body .draftEditor.body
+    if {$unit eq "word"} {
+        if {$::tk_strictMotif} {return 1}
+        set boundary [draftEditorLogicalWord $direction]
+        if {$direction eq "previous"} {
+            $body delete $boundary insert
+        } else {
+            $body delete insert $boundary
+        }
+    } elseif {[tk::TextCursorInSelection $body]} {
+        $body delete sel.first sel.last
+    } elseif {$direction eq "previous"} {
+        if {[$body compare insert > 1.0]} {
+            $body delete [draftEditorLogicalBoundary insert previous tk::startOfCluster] \
+                [draftEditorLogicalBoundary insert-1c next tk::endOfCluster]
+        }
+    } elseif {[$body compare insert < end-1c]} {
+        $body delete [draftEditorLogicalBoundary insert+1c previous tk::startOfCluster] \
+            [draftEditorLogicalBoundary insert next tk::endOfCluster]
+    }
+    $body see insert
+    return 1
+}
 proc draftEditorNeedsHorizontal {draft} {
     foreach line [split $draft \n] {
         # The worst case is a one-character display line. Limit the
@@ -1164,6 +1306,7 @@ proc updateDraftEditorWrap {} {
     set body .draftEditor.body
     if {![winfo exists $body] || ![draftEditorLongLineFallback] || $::draftEditorUndoActive} {return}
     setDraftEditorWrap [draftEditorNeedsHorizontal [$body get 1.0 end-1c]]
+    updateDraftEditorPages
 }
 # Native key/paste/undo and application insertion both go through the
 # Text command. Prepare for a large insert or undo before Tk can lay
@@ -1172,7 +1315,9 @@ proc updateDraftEditorWrap {} {
 # the widget command; neither text nor undo/selection is rewritten.
 proc draftEditorWrapEnter {command operation} {
     set subcommand [lindex $command 1]
-    if {$subcommand eq "edit" && [lindex $command 2] in {undo redo}} {
+    if {$subcommand eq "see" && [draftEditorPageFallback] && $::draftEditorPagedLines ne {}} {
+        updateDraftEditorPages [lindex $command 2] 0
+    } elseif {$subcommand eq "edit" && [lindex $command 2] in {undo redo}} {
         # Only an editor that has contained a long logical line can
         # restore one from its undo stack. Ordinary short edits must
         # not reconfigure the native widget while undo is starting.
@@ -1200,6 +1345,9 @@ proc draftEditorWrapTrace {command code result operation} {
         updateDraftEditorWrap
     } elseif {!$::draftEditorUndoActive && $subcommand in {insert delete replace}} {
         updateDraftEditorWrap
+    } elseif {$subcommand eq "mark" && $code==0 && [lrange $command 2 3] eq {set insert} &&
+        [draftEditorPageFallback] && $::draftEditorPagedLines ne {}} {
+        updateDraftEditorPages insert 0
     }
 }
 proc updateDraftEditorBudget {} {
@@ -1250,6 +1398,8 @@ proc findDraftEditor {{direction next}} {
         return 0
     }
     lassign [::agent::transcriptSearchPlan $direction $query $query $ranges 0] options start
+    # Search all native text, not just the visible long-line page.
+    if {[draftEditorPageFallback]} {lappend options -elide}
     set match [.draftEditor.body search {*}$options -count count -- $query $start]
     if {$match ne ""} {
         set end [::agent::transcriptMatchEnd .draftEditor.body $match $count $query 0]
@@ -1717,6 +1867,8 @@ proc openDraftEditor {{scope current}} {
     set ::draftEditorReplacement {}
     set ::draftEditorLongHistory 0
     set ::draftEditorUndoActive 0
+    set ::draftEditorPagedLines {}
+    set ::draftEditorPageLocation 1.0
     toplevel .draftEditor
     wm title .draftEditor [expr {$scope eq "parked" ? "Expanded parked draft" : "Expanded composer"}]
     wm transient .draftEditor .
@@ -1727,6 +1879,29 @@ proc openDraftEditor {{scope current}} {
     ttk::scrollbar .draftEditor.hscroll -orient horizontal -command [list .draftEditor.body xview]
     grid .draftEditor.hscroll -row 1 -column 0 -columnspan 2 -sticky ew
     grid remove .draftEditor.hscroll
+    ttk::frame .draftEditor.pages
+    ttk::button .draftEditor.pages.prev -text "Previous part" -command [list stepDraftEditorPage -1]
+    ttk::button .draftEditor.pages.next -text "Next part" -command [list stepDraftEditorPage 1]
+    ttk::label .draftEditor.pages.label -text "" -wraplength 450
+    grid .draftEditor.pages.prev .draftEditor.pages.next .draftEditor.pages.label -sticky w
+    grid .draftEditor.pages -row 10 -column 0 -columnspan 3 -sticky ew
+    grid remove .draftEditor.pages
+    if {[draftEditorPageFallback]} {
+        .draftEditor.body tag configure draftHidden -elide 1
+        bind .draftEditor.body <<PrevChar>> {if {[draftEditorPageMove previous char 0]} break}
+        bind .draftEditor.body <<NextChar>> {if {[draftEditorPageMove next char 0]} break}
+        bind .draftEditor.body <<SelectPrevChar>> {if {[draftEditorPageMove previous char 1]} break}
+        bind .draftEditor.body <<SelectNextChar>> {if {[draftEditorPageMove next char 1]} break}
+        bind .draftEditor.body <<PrevWord>> {if {[draftEditorPageMove previous word 0]} break}
+        bind .draftEditor.body <<NextWord>> {if {[draftEditorPageMove next word 0]} break}
+        bind .draftEditor.body <<SelectPrevWord>> {if {[draftEditorPageMove previous word 1]} break}
+        bind .draftEditor.body <<SelectNextWord>> {if {[draftEditorPageMove next word 1]} break}
+        bind .draftEditor.body <Delete> {if {[draftEditorPageDelete next]} break}
+        bind .draftEditor.body <BackSpace> {if {[draftEditorPageDelete previous]} break}
+        bind .draftEditor.body <Meta-d> {if {[draftEditorPageDelete next word]} break}
+        bind .draftEditor.body <Meta-BackSpace> {if {[draftEditorPageDelete previous word]} break}
+        bind .draftEditor.body <Meta-Delete> {if {[draftEditorPageDelete previous word]} break}
+    }
     if {[draftEditorLongLineFallback]} {
         trace add execution .draftEditor.body enter draftEditorWrapEnter
         trace add execution .draftEditor.body leave draftEditorWrapTrace

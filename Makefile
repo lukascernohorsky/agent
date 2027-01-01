@@ -154,9 +154,10 @@ check-native-draft:
 check-cache-details:
 	$(TCLSH) ci/check-native-host.tcl
 	$(MAKE) all TOKEN_USAGE_CPPFLAGS=
-	$(TCLSH) tests/cache-local.tcl ./build/agent$(EXEEXT)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra tests/cache-env.c -o build/cache-env$(EXEEXT)
+	$(TCLSH) tests/cache-local.tcl ./build/agent$(EXEEXT) ./build/cache-env$(EXEEXT)
 	$(MAKE) all TOKEN_USAGE_CPPFLAGS=-DAGENT_ENABLE_TOKEN_USAGE
-	$(TCLSH) tests/cache-local.tcl ./build/agent$(EXEEXT)
+	$(TCLSH) tests/cache-local.tcl ./build/agent$(EXEEXT) ./build/cache-env$(EXEEXT)
 	if ./build/agent$(EXEEXT) --help | grep -q '^Cache details: AGENT_CACHE_DETAILS='; then \
 	    $(TCLSH) tests/cache-fixture.tcl $(TCLSH) tests/cache-loopback.tcl ./build/agent$(EXEEXT); \
 	fi

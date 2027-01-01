@@ -2178,10 +2178,11 @@ test agent-gui-94 {Oversized expanded text rejected locally with byte feedback} 
     set nativeWrap [expr {[draftEditorLongLineFallback] == $affected &&
         [.draftEditor.body cget -wrap] eq ($affected ? "none" : "word") &&
         [winfo ismapped .draftEditor.hscroll] == $affected}]
+    set bounded [expr {![draftEditorPageFallback] || ([.draftEditor.body count -displaychars 1.0 1.end] <= 2048 && [winfo ismapped .draftEditor.pages])}]
     set over [.draftEditor.budget cget -text]
-    list [applyDraftEditor] [.prompt get] [string match {*2 over*} $over] [.draftEditor.status cget -text] [winfo exists .draftEditor] $intact $nativeWrap
+    list [applyDraftEditor] [.prompt get] [string match {*2 over*} $over] [.draftEditor.status cget -text] [winfo exists .draftEditor] $intact $nativeWrap $bounded
 } -cleanup {closeDraftEditor; .prompt delete 0 end} \
--result {0 old 1 {Draft exceeds prompt byte limit} 1 1 1}
+-result {0 old 1 {Draft exceeds prompt byte limit} 1 1 1 1}
 test agent-gui-95 {Unchanged Apply retains cursor/selection; discard and repeated open preserve local work} -setup {
     closeDraftEditor; .prompt delete 0 end; .prompt insert 0 abcdef
     .prompt icursor 3; .prompt selection range 1 4; set before [promptSnapshot]
@@ -2851,13 +2852,14 @@ test agent-gui-125 {Parked draft duplicates only on Apply, refuses byte limit} -
     set local [expr {$parkedPrompt eq $savedParked && [promptSnapshot] eq $before && [.draftEditor.body get 1.0 end-1c] eq "a\na\nb\nb\nc\n"}]
     set exact [string repeat x [::agent::promptByteLimit]]
     .draftEditor.body replace 1.0 end-1c $exact; .draftEditor.body edit reset; update
+    set bounded [expr {![draftEditorPageFallback] || ([.draftEditor.body count -displaychars 1.0 1.end] <= 2048 && [winfo ismapped .draftEditor.pages])}]
     .draftEditor.range.last delete 0 end; .draftEditor.range.last insert 0 1
     .draftEditor.range.copy invoke; update
     set refused [expr {[.draftEditor.body get 1.0 end-1c] eq $exact && [.draftEditor.range.feedback cget -text] eq "Draft exceeds prompt byte limit" && [catch {.draftEditor.body edit undo}]}]
     .draftEditor.body replace 1.0 end-1c "a\na\nb\nb\nc\n"; update
     set applied [applyDraftEditor]
-    list $local $refused $applied [expr {[lindex $parkedPrompt 0] eq "a\na\nb\nb\nc\n" && [promptSnapshot] eq $before && ![winfo exists .draftEditor] && $channel eq {} && [list $completed $failedRequests $rejected] eq $counts}]
-} -cleanup {closeDraftEditor; .prompt delete 0 end; set parkedPrompt {}} -result {1 1 1 1}
+    list $local $refused $applied $bounded [expr {[lindex $parkedPrompt 0] eq "a\na\nb\nb\nc\n" && [promptSnapshot] eq $before && ![winfo exists .draftEditor] && $channel eq {} && [list $completed $failedRequests $rejected] eq $counts}]
+} -cleanup {closeDraftEditor; .prompt delete 0 end; set parkedPrompt {}} -result {1 1 1 1 1}
 
 test agent-gui-126 {Select exact rows in native current editor, invalid selection unchanged, no edit or request} -setup {
     closeDraftEditor; .prompt delete 0 end; .prompt insert 0 current
@@ -3430,6 +3432,89 @@ test agent-gui-draft-long-line-wrap {Large logical line uses bounded native hori
 } -cleanup {
     closeDraftEditor; .prompt delete 0 end
 } -result {1 1 1 1 1 1 1 short {}}
+test agent-gui-expanded-long-pages {Native expanded Text retains full data and undo while Aqua displays bounded long-line parts} -setup {
+    closeDraftEditor; clearPromptModel; .prompt insert 0 short
+    openDraftEditor; update
+    set prefix [string repeat x 6000]
+    set suffix [string repeat y 6000]
+    set original "$prefix\u010d$suffix\nshort second line"
+    set affected [expr {[tk windowingsystem] eq "aqua" && [regexp {^9\.1(?:[.ab]|$)} [package provide Tk]]}]
+} -body {
+    .draftEditor.body replace 1.0 end-1c $original
+    .draftEditor.body edit reset
+    .draftEditor.body mark set insert 1.0
+    .draftEditor.body see insert
+    update
+    set policy [expr {[draftEditorPageFallback] == $affected}]
+    set initial [expr {[.draftEditor.body get 1.0 end-1c] eq $original &&
+        [.draftEditor.body get 2.0 2.end] eq "short second line" &&
+        [winfo ismapped .draftEditor.pages] == $affected}]
+    set pages 1; set search 1; set undo 1; set copy 1; set keys 1
+    if {$affected} {
+        set pages [expr {[.draftEditor.body count -displaychars 1.0 1.end] == 2048 &&
+            [.draftEditor.body tag ranges draftHidden] eq {1.2048 1.12001}}]
+        .draftEditor.pages.next invoke; update
+        set pages [expr {$pages && [.draftEditor.body index insert] eq "1.2048" &&
+            [.draftEditor.body tag ranges draftHidden] eq {1.0 1.2048 1.4096 1.12001}}]
+        .draftEditor.pages.prev invoke; update
+        set pages [expr {$pages && [.draftEditor.body index insert] eq "1.0" &&
+            [.draftEditor.body get 1.0 end-1c] eq $original}]
+        # Crossing the page edge with the ordinary native key bindings must
+        # navigate a single logical character, never skip/delete hidden text.
+        focus -force .draftEditor.body
+        .draftEditor.body mark set insert 1.2047
+        event generate .draftEditor.body <<NextChar>>; update
+        set keys [expr {[.draftEditor.body index insert] eq "1.2048" &&
+            [.draftEditor.body tag ranges draftHidden] eq {1.0 1.2048 1.4096 1.12001}}]
+        event generate .draftEditor.body <<PrevChar>>; update
+        set keys [expr {$keys && [.draftEditor.body index insert] eq "1.2047"}]
+        .draftEditor.body edit separator
+        event generate .draftEditor.body <Delete>; update
+        set keys [expr {$keys && [.draftEditor.body get 1.0 end-1c] eq
+            "[string range $original 0 2046][string range $original 2048 end]"}]
+        .draftEditor.body edit undo; update
+        set keys [expr {$keys && [.draftEditor.body get 1.0 end-1c] eq $original}]
+        .draftEditor.body mark set insert 1.2048
+        .draftEditor.body edit separator
+        event generate .draftEditor.body <BackSpace>; update
+        set keys [expr {$keys && [.draftEditor.body get 1.0 end-1c] eq
+            "[string range $original 0 2046][string range $original 2048 end]"}]
+        .draftEditor.body edit undo; update
+        set keys [expr {$keys && [.draftEditor.body get 1.0 end-1c] eq $original}]
+        .draftEditor.body mark set insert 1.0
+        .draftEditor.body see insert
+        update
+        # Native clipboard copy includes the exact logical selection,
+        # even when some selected characters are not on the visible page.
+        .draftEditor.body tag remove sel 1.0 end
+        .draftEditor.body tag add sel 1.2000 1.2100
+        tk_textCopy .draftEditor.body
+        set copy [expr {[clipboard get -displayof .draftEditor.body] eq [string repeat x 100]}]
+        .draftEditor.body tag remove sel 1.0 end
+        # A query in the initially elided portion is still located by
+        # native search, and its actual logical page is revealed.
+        set ::draftEditorQuery \u010d
+        set search [findDraftEditor]; update
+        set search [expr {$search && [.draftEditor.body tag ranges draftMatch] eq {1.6000 1.6001} &&
+            [.draftEditor.body tag ranges draftHidden] eq {1.0 1.4096 1.6144 1.12001}}]
+        .draftEditor.body mark set insert 1.6000
+        .draftEditor.body edit separator
+        .draftEditor.body insert insert Z
+        .draftEditor.body edit separator
+        update
+        set undo [expr {[.draftEditor.body get 1.6000 1.6002] eq "Z\u010d"}]
+        .draftEditor.body edit undo; update
+        set undo [expr {$undo && [.draftEditor.body get 1.0 end-1c] eq $original}]
+        .draftEditor.body edit redo; update
+        set undo [expr {$undo && [.draftEditor.body get 1.6000 1.6002] eq "Z\u010d"}]
+    }
+    .draftEditor.body replace 1.0 end-1c short
+    update
+    list $policy $initial $pages $search $undo $copy $keys [expr {[.draftEditor.body get 1.0 end-1c] eq "short" &&
+        [.draftEditor.body cget -wrap] eq "word" && ![winfo ismapped .draftEditor.pages]}] [.prompt get] $channel
+} -cleanup {
+    closeDraftEditor; clearPromptModel
+} -result {1 1 1 1 1 1 1 1 short {}}
 test agent-gui-composer-pages {Actual native paged entry retains entire draft, navigation, selection, paste and explicit clear without sending} -setup {
     clearPromptModel
     set counts [list $completed $failedRequests $rejected $channel]

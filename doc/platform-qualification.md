@@ -514,3 +514,56 @@ používá stejnou implementaci rozvržení jako dříve zasažené X11,
 proto je využita existující čistě zobrazovací ochrana se
 zachováním celého textu a undo. Lokální model prošel, skutečná
 nativní Aqua kvalifikace stále čeká na CI.
+
+### CI #11 native desktop follow-up
+
+Agent candidate `6a28a341` completed all five Unix lanes. Windows
+native text 168/168, GUI 149/149 and cursor 4/4 passed; its cache-local
+fixture failed on the explicitly empty environment value because Tcl's
+Windows environment assignment removes an empty value. The native
+cache fixture now distinguishes absent/default from present-empty,
+using a test-only native launcher and the Windows process environment
+API. The nonempty invalid cases, both token modes and both providers
+remain required; Windows runtime qualification is pending.
+
+Aqua passed the earlier GUI test 94. In test 125, both the setup and
+ordinary copy update returned, but the third update after replacing
+the draft with exactly 1 MiB ASCII did not return before cancellation.
+No-wrap alone is consequently insufficient. Tk 9.1's
+[LayoutDLine implementation](https://github.com/tcltk/tk/blob/core-9-1-0/generic/tkTextDisp.c)
+routes elided segments to zero-width non-display chunks without invoking
+the native character layout routine. On Aqua Tk 9.1 only, long logical
+lines therefore show one bounded 2048-character part at a time, with
+explicit previous/next controls and exact position label. The private
+display tag does not change native Text data, newlines, undo, selection,
+range operations or byte limits. Search includes elided content and
+reveals the matched part. Tk 9.1 class character/word movement and
+Delete/BackSpace use display characters; the paged editor instead uses
+native Unicode cluster/word boundary functions on logical text for
+these bindings, so a hidden range is not accidentally skipped or
+removed at a page edge. Ordinary short and multiline content is
+unchanged. Existing exact 1 MiB ASCII and 1 MiB+2 Unicode native
+fixtures remain required and now check the display bound. A new
+native GUI regression checks exact full data, navigation, native
+clipboard copy across hidden content, actual character navigation and
+Delete/BackSpace at a page edge, search, editing and undo/redo.
+Aqua rendering still needs actual CI; the source-based mitigation
+is not a qualification result.
+
+Česky: CI #11 prošlo na pěti Unix systémech a Windows prošlo GUI
+149/149, text 168/168 a kurzorem 4/4. Prázdná proměnná ve Windows
+je nyní testována skutečným nativním procesem; chybějící proměnná
+zůstává výchozí. Aqua prošlo dřívějším testem 94, ale u testu 125
+se zastavilo při zobrazení 1 MiB ASCII. Nativní Text zůstává úplný;
+pouze dlouhý řádek na Aqua Tk 9.1 se zobrazuje po částech s jasnými
+ovládacími prvky. Vyhledávání, výběr, schránka, undo a limity zůstávají
+zachovány. Skutečné nativní ověření obou desktopových systémů čeká.
+
+Independent local verification used the exact installed libai 48cbe2c SDK:
+strict C17 `check-cache-details` passed both token modes, both providers,
+explicit present-empty and absent cases, and the isolated full cache
+fixtures. Actual Tcl text 168/168, GUI-exit 2/2 and cursor 10/10 passed.
+The 25 page/key-policy controls cover both long ASCII and Unicode data;
+these are inert native-command model controls, not Aqua/Windows GUI
+qualification. The existing 149 native GUI tests are retained, plus the
+new 150th page-navigation/selection regression.

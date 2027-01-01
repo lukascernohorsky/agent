@@ -28,6 +28,7 @@
 #ifdef _WIN32
 #include <fcntl.h>
 #include <io.h>
+#include <windows.h>
 #endif
 #if defined(AGENT_ENABLE_TOKEN_USAGE) && defined(LIBAI_HAVE_COMPLETION_CACHE_DETAILS) && defined(LIBAI_HAVE_STOP_SEQUENCES)
 #define AGENT_HAVE_CACHE_DETAILS 1
@@ -876,7 +877,20 @@ int main(int argc,char **argv)
         return 2;
     }
 #endif
+#ifdef _WIN32
+    /* Read the native process block: unlike the CRT environment view,
+     * it retains the distinction between absent and explicitly empty.
+     * Only one-character ASCII values are valid; no allocation needed. */
+    WCHAR cache_value[2];
+    SetLastError(ERROR_SUCCESS);
+    DWORD cache_length=GetEnvironmentVariableW(L"AGENT_CACHE_DETAILS",cache_value,2);
+    DWORD cache_error=GetLastError();
+    const char *cache_option=cache_length==0 && cache_error==ERROR_ENVVAR_NOT_FOUND ? NULL :
+        cache_length==1 && cache_value[0]==L'0' ? "0" :
+        cache_length==1 && cache_value[0]==L'1' ? "1" : "";
+#else
     const char *cache_option=getenv("AGENT_CACHE_DETAILS");
+#endif
     int cache_details=cache_option && !strcmp(cache_option,"1");
     if(cache_option && strcmp(cache_option,"0") && !cache_details) {
         fputs("Invalid AGENT_CACHE_DETAILS (expected 0 or 1)\n",stderr);return 2;
