@@ -26,6 +26,7 @@ if {$tui} {
 }
 set tuiNotice {}; set tuiNoticeOnly 0; set tuiLastOutput {}; set tuiPreviewOutput {}; set tuiPreviewFile {}
 set tuiPreviewMode follow; set tuiPreviewSaved follow; set tuiPreviewPin 0; set tuiPreviewOffset 0; set tuiPreviewColumn 0
+set tuiFileQuery {}; set tuiFileHit {}
 set tuiCompact 0; set tuiKeyChannel {}; set tuiKeySnapshot {}; set tuiKeyState {}; set tuiKeyQueue {}
 # Keep the existing line frontend's exact stream behavior. TUI only
 # retains bounded rendered notices; full transcript and draft data are
@@ -63,6 +64,7 @@ proc selectTuiPreview {mode} {
     global tuiPreviewMode tuiPreviewSaved tuiPreviewOffset tuiPreviewColumn
     set tuiPreviewMode $mode; set tuiPreviewSaved $mode
     set tuiPreviewOffset 0; set tuiPreviewColumn 0
+    set ::tuiFileQuery {}; set ::tuiFileHit {}
 }
 proc currentTuiPreview {{offset {}}} {
     global transcript bookmarkBase discarded transcriptPageAnchor draft
@@ -251,9 +253,24 @@ while {1} {
                     terminalEmit "File preview refresh refused: [safeText $snapshot]; previous snapshot retained"
                 } else {
                     set tuiPreviewFile $snapshot
+                    set tuiFileQuery {}; set tuiFileHit {}
                     set tuiPreviewOffset [::agent::tui::previewStep $tuiPreviewOffset 0 [::agent::tui::filePage $snapshot 0]]
                     set tuiPreviewColumn [::agent::tui::previewColumnStep $tuiPreviewColumn 0 [::agent::tui::filePage $snapshot $tuiPreviewOffset]]
                     terminalEmit [::agent::tui::fileInfo $snapshot]
+                }
+            }
+            find-next {
+                if {$tuiPreviewMode ne "file" || $tuiFileHit eq {}} {
+                    terminalEmit "Search a visible file preview first: /preview find LITERAL"
+                } else {
+                    set hit [::agent::tui::fileFind $tuiPreviewFile $tuiFileQuery $tuiFileHit]
+                    if {$hit eq {}} {
+                        terminalEmit "No further match in file snapshot"
+                    } else {
+                        set tuiFileHit $hit
+                        lassign $hit tuiPreviewOffset tuiPreviewColumn
+                        terminalEmit "File match at line [expr {$tuiPreviewOffset+1}]"
+                    }
                 }
             }
             next - prev {
@@ -272,6 +289,29 @@ while {1} {
                     ![catch {::agent::terminalTranscriptLine [::agent::transcriptLineCount $transcript] $number} line]} {
                     set tuiPreviewPin [expr {$bookmarkBase+$discarded+$line}]
                     selectTuiPreview line
+                } elseif {[regexp {^goto(?:[ \t]|$)} $arg]} {
+                    if {$tuiPreviewMode ne "file"} {
+                        terminalEmit "Select a visible file preview first: /preview file PATH"
+                    } elseif {[catch {::agent::tui::fileGoto $tuiPreviewFile [string trim [string range $arg 4 end]]} row]} {
+                        terminalEmit $row
+                    } else {
+                        set tuiPreviewOffset $row; set tuiPreviewColumn 0
+                        terminalEmit "File line [expr {$row+1}]"
+                    }
+                } elseif {[regexp {^find(?:[ \t]|$)} $arg]} {
+                    if {$tuiPreviewMode ne "file"} {
+                        terminalEmit "Select a visible file preview first: /preview file PATH"
+                    } elseif {[catch {::agent::tui::fileArgument [string trim [string range $arg 4 end]]} query]} {
+                        terminalEmit "Usage: /preview find LITERAL (one literal Tcl list element)"
+                    } elseif {[catch {::agent::tui::fileFind $tuiPreviewFile $query} hit]} {
+                        terminalEmit $hit
+                    } elseif {$hit eq {}} {
+                        terminalEmit "No match in file snapshot"
+                    } else {
+                        set tuiFileQuery $query; set tuiFileHit $hit
+                        lassign $hit tuiPreviewOffset tuiPreviewColumn
+                        terminalEmit "File match at line [expr {$tuiPreviewOffset+1}]"
+                    }
                 } elseif {[regexp {^file(?:[ \t]|$)} $arg]} {
                     if {[catch {::agent::tui::fileArgument [string trim [string range $arg 4 end]]} path]} {
                         terminalEmit $path
@@ -282,7 +322,7 @@ while {1} {
                         selectTuiPreview file
                         terminalEmit [::agent::tui::fileInfo $snapshot]
                     }
-                } else {terminalEmit "Usage: /preview ?follow|draft|output|follow-output|line N|file PATH|refresh|info|next|prev|left|right|off?"}
+                } else {terminalEmit "Usage: /preview ?follow|draft|output|follow-output|line N|file PATH|refresh|info|goto LINE|find LITERAL|find-next|next|prev|left|right|off?"}
             }
         }
         continue
@@ -299,7 +339,7 @@ while {1} {
         continue
     }
     if {$prompt eq "/help"} {
-        if {$tui} {terminalEmit "TUI preview: /preview (toggle), /preview follow|draft|output|follow-output|line N|file PATH|refresh|info|next|prev|left|right|off; /compact ?on|off?"}
+        if {$tui} {terminalEmit "TUI preview: /preview (toggle), /preview follow|draft|output|follow-output|line N|file PATH|refresh|info|goto LINE|find LITERAL|find-next|next|prev|left|right|off; /compact ?on|off?"}
         terminalEmit "Local commands: /help, /status, /quit, /transcript, /transcript-info, /transcript-clear, /transcript-find LITERAL, /transcript-find-context LITERAL, /transcript-save PATH"
         terminalEmit "Read a numbered transcript page (up to 40 lines): /transcript-page ?LINE?, /transcript-prev, /transcript-next, /transcript-tail"
         terminalEmit "View or export exact retained rows: /transcript-show-lines FIRST LAST, /transcript-save-lines FIRST LAST PATH"

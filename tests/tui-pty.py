@@ -257,6 +257,23 @@ try:
     frame=send(master,b"/preview right\n",prompt)
     assert b"21+ | File" in frame and b"tail-visible" in frame
     send(master,b"/preview left\n",prompt)
+    frame=send(master,b"/preview goto 3\n",prompt)
+    assert b"3: row-three" in frame and b"1: aaaa" not in frame
+    frame=send(master,b"/preview goto 20001\n",prompt)
+    assert b"3: row-three" in frame and b"Use a file line number" in frame
+    frame=send(master,b"/preview find tail-visible\n",prompt)
+    assert b"tail-visible" in frame and b"File match at line 1" in frame
+    frame=send(master,b"/preview find-next\n",prompt)
+    assert b"tail-visible" in frame and b"No further match" in frame
+    frame=send(master,b"/preview find row-\n",prompt)
+    assert b"row-two" in frame and b"File match at line 2" in frame
+    frame=send(master,b"\x1b[15~",prompt)
+    assert b"row-two" not in frame
+    frame=send(master,b"\x1b[15~",prompt)
+    assert b"row-two" in frame
+    frame=send(master,b"/preview find-next\n",prompt)
+    assert b"row-three" in frame and b"File match at line 3" in frame
+    send(master,b"/preview goto 1\n",prompt)
     send(master,b"\x1b[15~",prompt)
     new_bytes=b"new-snapshot\n"
     with open(preview_path,"wb") as file: file.write(new_bytes)
@@ -264,6 +281,8 @@ try:
     assert b"1: aaaa" in frame and b"new-snapshot" not in frame
     frame=send(master,b"/preview refresh\n",prompt)
     assert b"1: new-snapshot" in frame and open(preview_path,"rb").read()==new_bytes
+    frame=send(master,b"/preview find-next\n",prompt)
+    assert b"Search a visible file preview first" in frame and b"1: new-snapshot" in frame
     with open(preview_path,"wb") as file: file.write(b"bad\x00file")
     frame=send(master,b"/preview refresh\n",prompt)
     assert b"refresh refused" in frame and b"1: new-snapshot" in frame

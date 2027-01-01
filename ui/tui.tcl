@@ -152,6 +152,37 @@ proc ::agent::tui::filePage {snapshot offset} {
     if {$rows eq {}} {return [list $title [list "Empty file"]]}
     return [list $title [lrange $rows [expr {min([llength $rows]-1,max(0,$offset))}] end]]
 }
+# Search the immutable display rows, not their synthetic line labels.
+# The result is a zero-based row and character column including the label.
+# Only the viewport changes; text, file and draft are never changed.
+proc ::agent::tui::fileGoto {snapshot value} {
+    set count [dict get $snapshot count]
+    if {![regexp {^[0-9]{1,5}$} $value] ||
+        [scan $value %d line]!=1 || $line<1 || $line>$count} {
+        error "Use a file line number from 1 to $count"
+    }
+    return [expr {$line-1}]
+}
+proc ::agent::tui::fileFind {snapshot query {previous {}}} {
+    if {$query eq {} || [::agent::utf8Bytes $query]>4096 ||
+        [regexp {[\x00\r\n]} $query]} {
+        error "Use a nonempty literal search of at most 4096 UTF-8 bytes on one line"
+    }
+    set rows [dict get $snapshot rows]
+    set first 0; set start 0
+    if {$previous ne {}} {
+        lassign $previous first column
+        set start [expr {$column+[string length $query]}]
+    }
+    for {set line $first} {$line<[llength $rows]} {incr line} {
+        set row [lindex $rows $line]
+        set content [expr {[string first ": " $row]+2}]
+        set hit [string first $query $row [expr {max($content,$start)}]]
+        if {$hit>=0} {return [list $line $hit]}
+        set start 0
+    }
+    return {}
+}
 proc ::agent::tui::fileInfo {snapshot} {
     if {$snapshot eq {}} {return "No selected file"}
     return "File snapshot: [dict get $snapshot path] | [dict get $snapshot bytes] bytes | [dict get $snapshot count] lines"

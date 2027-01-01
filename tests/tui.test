@@ -189,6 +189,38 @@ test tui-preview-horizontal {Read-only horizontal scroll is bounded and preserve
     set rendered [::agent::tui::render 24 120 {} {} $preview status "> " 0 0 20]
     list [expr {$shifted eq "bc" || $shifted eq "${emoji}bc"}]         [::agent::tui::previewColumnStep 0 100 $preview]         [::agent::tui::previewColumnStep 100 -20 $preview]         [expr {[string first "21+ | File" $rendered]>=0 && [string first "long suffix" $rendered]>=0}]
 } -result {1 30 10 1}
+test tui-file-search-1 {Literal Unicode search excludes synthetic numeric labels, preserves complete snapshot} -setup {
+    close [file tempfile path]
+    set emoji [encoding convertfrom utf-8 [binary format H* f09f9880]]
+    set original "prefix\r\n[string repeat x 50]${emoji} {a.*} [format %s {a.*}]\r\nAgain a.*\n"
+    previewWrite $path [encoding convertto utf-8 $original]
+} -body {
+    set snapshot [::agent::tui::fileSnapshot $path]
+    set hit [::agent::tui::fileFind $snapshot {a.*}]
+    set second [::agent::tui::fileFind $snapshot {a.*} $hit]
+    set third [::agent::tui::fileFind $snapshot {a.*} $second]
+    set row [lindex [dict get $snapshot rows] [lindex $hit 0]]
+    set shown [::agent::tui::shiftPreviewLine $row [lindex $hit 1]]
+    set emojiHit [::agent::tui::fileFind $snapshot $emoji]
+    set emojiShown [::agent::tui::shiftPreviewLine $row [lindex $emojiHit 1]]
+    list [expr {[lindex $hit 0]==1 && [lindex $hit 1]>50}] \
+        [expr {[string first {a.*} $shown]==0}] \
+        [expr {[string first $emoji $emojiShown]==0}] \
+        [expr {[lindex $second 0]==1 && [lindex $second 1]>[lindex $hit 1]}] \
+        [lindex $third 0] [::agent::tui::fileFind $snapshot {a.*} $third] \
+        [::agent::tui::fileFind $snapshot {1: prefix}] \
+        [expr {[dict get $snapshot text] eq $original}]
+} -cleanup {file delete -- $path} -result {1 1 1 1 2 {} {} 1}
+test tui-file-search-2 {Exact five-digit row coordinates, invalid literals and empty file} -body {
+    set snapshot [dict create count 20000 rows {}]
+    set empty [dict create count 0 rows {}]
+    list [::agent::tui::fileGoto $snapshot 20000] [::agent::tui::fileGoto $snapshot 00008] \
+        [catch {::agent::tui::fileGoto $snapshot 20001}] [catch {::agent::tui::fileGoto $snapshot 0x10}] \
+        [catch {::agent::tui::fileGoto $empty 1}] [::agent::tui::fileFind $empty x] \
+        [catch {::agent::tui::fileFind $empty {}}] [catch {::agent::tui::fileFind $empty "a\nb"}] \
+        [catch {::agent::tui::fileFind $empty [string repeat x 4097]}] \
+        [::agent::tui::fileFind $empty [string repeat x 4096]]
+} -result {19999 7 1 1 1 {} 1 1 1 {}}
 set failed $::tcltest::numTests(Failed)
 ::tcltest::cleanupTests
 exit [expr {$failed ? 1 : 0}]
