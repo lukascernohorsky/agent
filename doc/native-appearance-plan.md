@@ -350,3 +350,10 @@ or mismatched image fails qualification. All other lanes retain their
 ordinary adapter-free fallback; no new product runtime dependency. This
 gate is aimed at the tested Debian X11 theme/size, not proof of every
 desktop, dynamically changing cursor settings, or Wayland/macOS/Windows.
+
+The existing Fedora 44 extended lane additionally requires a native Tcl/Tk
+9.x module build and actual X11 API fixture with the matching headers and
+stubs. It does not silently select Tcl/Tk 8.x, and does not request the
+Debian-only exact Adwaita pixel measurement. This supplies a separate
+native-toolkit compatibility gate for the same shared source. No additional
+ordinary runtime dependency or runner is introduced.

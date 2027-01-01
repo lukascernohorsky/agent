@@ -42,7 +42,7 @@ jobs:
               apt-get install -y --no-install-recommends git ca-certificates build-essential pkg-config libcurl4-openssl-dev python3 tcl8.6 tk8.6 tcl8.6-dev tk8.6-dev libx11-dev libxcursor1 libxfixes3 adwaita-icon-theme xvfb xauth x11-utils fonts-dejavu-core
               ;;
             fedora)
-              dnf install -y git ca-certificates gcc make diffutils pkgconf-pkg-config libcurl-devel python3 tcl tk xorg-x11-server-Xvfb xorg-x11-xauth xdpyinfo dejavu-sans-fonts
+              dnf install -y git ca-certificates gcc make diffutils pkgconf-pkg-config libcurl-devel python3 tcl tk tcl-devel tk-devel libX11-devel libXcursor xorg-x11-server-Xvfb xorg-x11-xauth xdpyinfo dejavu-sans-fonts
               ;;
           esac
       - uses: actions/checkout@v6
@@ -83,7 +83,24 @@ jobs:
             python3 "$NATIVEUI_XCURSOR_IMAGE_HELPER" --reference Adwaita 48
             AGENT_QUALIFY_PTY=1 sh ci/qualify-platform.sh Linux make tclsh8.6 8 2>&1 | tee native-platform.log
           else
-            AGENT_QUALIFY_PTY=1 sh ci/qualify-platform.sh Linux make tclsh any 2>&1 | tee native-platform.log
+            # The qualified Fedora 44 lane actually supplies Tcl/Tk 9.
+            # Build the same optional source against that native toolkit;
+            # never quietly substitute Tcl/Tk 8 headers.
+            test "$(printf '%s\n' 'puts [lindex [split [info patchlevel] .] 0]' | tclsh)" = 9
+            if pkg-config --exists tcl9.0 tk9.0 x11; then
+              tcl_pc=tcl9.0
+              tk_pc=tk9.0
+            else
+              tcl_pc=tcl
+              tk_pc=tk
+              pkg-config --exists "$tcl_pc" "$tk_pc" x11
+            fi
+            case "$(pkg-config --modversion "$tcl_pc")" in 9.*) ;; *) exit 1;; esac
+            case "$(pkg-config --modversion "$tk_pc")" in 9.*) ;; *) exit 1;; esac
+            make -C ui/nativeui -f nativecursor.mk TCL_PC="$tcl_pc" TK_PC="$tk_pc"
+            test -s ui/nativeui/nativecursor.so
+            export NATIVEUI_REQUIRE_XCURSOR=1
+            AGENT_QUALIFY_PTY=1 sh ci/qualify-platform.sh Linux make tclsh 9 2>&1 | tee native-platform.log
           fi
       - uses: actions/upload-artifact@v4
         if: always()
