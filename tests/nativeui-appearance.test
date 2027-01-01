@@ -114,6 +114,17 @@ test agent-nativeui-10 {Shared owned zoom supports negative pixel baselines and 
         ::nativeui::appearance::rebase_zoom {*}$args
     }
 } -result {15 -20 48 6}
+test nativeui-icon-1 {Fallback vector icon dimensions follow finite toolkit scale with bounds} -body {
+    lmap scale {1 1.3333333333333333 2 2.6666666666666665 8 {} NaN Inf -1 bad} {
+        list [::nativeui::appearance::icon_extent 16 $scale] [::nativeui::appearance::icon_extent 12 $scale]
+    }
+} -result {{16 12} {16 12} {24 18} {32 24} {64 48} {16 12} {16 12} {16 12} {16 12} {16 12}}
+test nativeui-icon-2 {Rectangle boundaries scale consistently and remain in bounds} -body {
+    list [::nativeui::appearance::icon_rectangle 16 24 {4 2 11 3}] \
+        [::nativeui::appearance::icon_rectangle 16 32 {0 0 16 16}] \
+        [::nativeui::appearance::icon_rectangle 12 18 {3 3 4 4}] \
+        [::nativeui::appearance::icon_rectangle 12 18 {4 4 5 5}]
+} -result {{6 3 17 5} {0 0 32 32} {5 5 6 6} {6 6 8 8}}
 set failed $::tcltest::numTests(Failed)
 ::tcltest::cleanupTests
 exit [expr {$failed != 0}]
