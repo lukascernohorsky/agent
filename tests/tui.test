@@ -68,6 +68,21 @@ test tui-keys-1 {F5/F6 are immediate local events even split across reads; no li
     set f6 [keyFeed state "\033\[17~"]
     list $first $f5 $f6 [dict get $state line] [dict get $state cursor]
 } -result {{} f5 f6 abc 3}
+test tui-keys-preview-scroll {Preview keys split across records preserve the exact local editor state and do not submit} -body {
+    set state [::agent::tui::keys::state]
+    set emoji [binary format H* f09f9880]
+    keyFeed state abc
+    keyFeed state $emoji
+    keyFeed state "\033\[D"
+    set original $state
+    set partial [keyFeed state "\033\[5"]
+    set up [keyFeed state "~"]
+    set down [keyFeed state "\033\[6~"]
+    set half [keyFeed state "\033\[1;2"]
+    set left [keyFeed state D]
+    set right [keyFeed state "\033\[1;2C"]
+    list $partial $up $down $half $left $right [expr {$state eq $original}]
+} -result {{} preview-prev preview-next {} preview-left preview-right 1}
 test tui-keys-2 {Logical insertion, arrow/home/end, deletion and ordinary Enter preserve line} -body {
     set state [::agent::tui::keys::state]
     keyFeed state abc

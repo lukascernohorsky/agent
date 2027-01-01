@@ -137,11 +137,11 @@ proc ::agent::tui::keys::step {stateName queueName} {
         }
         lappend escape $b
         set seq [binary format c* $escape]
-        set known [dict create "\033\[15~" f5 "\033\[17~" f6 "\033\[D" left "\033\[C" right "\033\[H" home "\033\[F" end "\033OH" home "\033OF" end "\033\[1~" home "\033\[4~" end "\033\[7~" home "\033\[8~" end "\033\[3~" delete]
+        set known [dict create "\033\[15~" f5 "\033\[17~" f6 "\033\[5~" preview-prev "\033\[6~" preview-next "\033\[1;2D" preview-left "\033\[1;2C" preview-right "\033\[D" left "\033\[C" right "\033\[H" home "\033\[F" end "\033OH" home "\033OF" end "\033\[1~" home "\033\[4~" end "\033\[7~" home "\033\[8~" end "\033\[3~" delete]
         if {[dict exists $known $seq]} {
             dict set state escape {}
             set key [dict get $known $seq]
-            if {$key in {f5 f6}} {return [list $key]}
+            if {$key in {f5 f6 preview-prev preview-next preview-left preview-right}} {return [list $key]}
             navigate state $key
             return {edit}
         }

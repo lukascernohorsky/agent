@@ -236,7 +236,7 @@ proc ::agent::tui::render {rows cols transcript notice preview status prompt {co
         return $out
     }
     set header [expr {$compact ? "Agent TUI compact" : "Agent TUI"}]
-    append header [expr {$keys ? " | F5 preview  F6 compact  /quit" : " | /preview  /compact  /quit"}]
+    append header [expr {$keys ? " | F5 preview  F6 compact  /quit | PgUp/Dn Shift+Left/Right" : " | /preview  /compact  /quit"}]
     append out [cells $header 1 1 $width]
     lassign $preview title content
     set enabled [expr {$title ne "Preview hidden"}]

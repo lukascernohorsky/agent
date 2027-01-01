@@ -134,7 +134,11 @@ tclsh ui/agent.tcl --tui --keys ./build/agent ollama http://127.0.0.1:11434/api/
 ```
 
 F5 toggles the context preview without changing the selected row or draft;
-F6 toggles compact density independently. The local line editor supports
+F6 toggles compact density independently. On terminals emitting the
+standard xterm sequences, Page Up/Down scroll the visible preview by
+five rows and Shift+Left/Right by twenty characters, without submitting
+or changing the current input. A hidden preview retains its viewport.
+The same commands remain available in canonical line mode. The local line editor supports
 UTF-8 character insertion, Left/Right, Home/End, Delete/Backspace,
 Ctrl-A/E/U/K/W, Ctrl-D and Enter. Its vertical bar is the display-only
 logical caret, not input. Unsupported escape keys never dispatch a request.

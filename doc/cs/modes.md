@@ -51,7 +51,10 @@ tclsh ui/agent.tcl --tui --keys ./build/agent ollama http://127.0.0.1:11434/api/
 ```
 
 F5 přepíná náhled a zachovává zvolený řádek, F6 nezávisle přepíná
-kompaktní rozložení. Bez této podpory lze použít `/preview` a
+kompaktní rozložení. V terminálu se standardními sekvencemi xterm
+Page Up/Down posune viditelný náhled o pět řádků a Shift+šipka vlevo/vpravo
+o dvacet znaků. Rozpracovaný vstup nemění ani neodesílá; skrytý náhled
+zachovává pozici. Bez této podpory lze použít `/preview` a
 `/compact ?on|off?`. Editor podporuje běžný pohyb a mazání znaků UTF-8,
 Home/End, Ctrl-A/E/U/K/W a Enter/Ctrl-D. Viditelná svislá čára je pouze
 logický kurzor. Nativní pomocný proces obnovuje nastavení terminálu při

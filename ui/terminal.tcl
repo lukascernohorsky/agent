@@ -74,6 +74,22 @@ proc currentTuiPreview {{offset {}}} {
         $transcript $bookmarkBase $discarded $transcriptPageAnchor $draft $tuiPreviewOutput \
         $tuiPreviewFile $tuiLastOutput]
 }
+# The raw-key and canonical command paths share viewport movement.
+# Hidden previews retain their pin and offsets; scrolling never selects
+# a different source or changes a partially edited prompt.
+proc scrollTuiPreview {direction} {
+    global tuiPreviewMode tuiPreviewOffset tuiPreviewColumn
+    if {$tuiPreviewMode eq "off"} {return}
+    switch -- $direction {
+        next - prev {
+            set tuiPreviewOffset [::agent::tui::previewStep $tuiPreviewOffset [expr {$direction eq "next" ? 5 : -5}] [currentTuiPreview 0]]
+            set tuiPreviewColumn [::agent::tui::previewColumnStep $tuiPreviewColumn 0 [currentTuiPreview]]
+        }
+        left - right {
+            set tuiPreviewColumn [::agent::tui::previewColumnStep $tuiPreviewColumn [expr {$direction eq "right" ? 20 : -20}] [currentTuiPreview]]
+        }
+    }
+}
 proc selectedTuiFile {} {
     global tuiPreviewMode tuiPreviewSaved tuiPreviewFile
     return [expr {$tuiPreviewFile ne {} &&
@@ -162,6 +178,10 @@ while {1} {
                 edit {renderTerminalTui $promptLabel 1}
                 f5 {toggleTuiPreview; renderTerminalTui $promptLabel}
                 f6 {set tuiCompact [expr {!$tuiCompact}]; renderTerminalTui $promptLabel}
+                preview-prev - preview-next - preview-left - preview-right {
+                    scrollTuiPreview [string range $event 8 end]
+                    renderTerminalTui $promptLabel
+                }
                 redraw {renderTerminalTui $promptLabel}
                 line {set prompt $value; break}
                 invalid {set inputInvalid $value; break}
@@ -273,17 +293,7 @@ while {1} {
                     }
                 }
             }
-            next - prev {
-                if {$tuiPreviewMode ne "off"} {
-                    set tuiPreviewOffset [::agent::tui::previewStep $tuiPreviewOffset [expr {$arg eq "next" ? 5 : -5}] [currentTuiPreview 0]]
-                    set tuiPreviewColumn [::agent::tui::previewColumnStep $tuiPreviewColumn 0 [currentTuiPreview]]
-                }
-            }
-            left - right {
-                if {$tuiPreviewMode ne "off"} {
-                    set tuiPreviewColumn [::agent::tui::previewColumnStep $tuiPreviewColumn [expr {$arg eq "right" ? 20 : -20}] [currentTuiPreview]]
-                }
-            }
+            next - prev - left - right {scrollTuiPreview $arg}
             default {
                 if {[regexp {^line ([0-9]+)$} $arg -> number] &&
                     ![catch {::agent::terminalTranscriptLine [::agent::transcriptLineCount $transcript] $number} line]} {

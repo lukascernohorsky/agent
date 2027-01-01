@@ -251,6 +251,29 @@ try:
     frame=send(master,command,prompt)
     assert b"File (pinned, read-only)" in frame and b"1: aaaa" in frame
     assert b"tail-visible" not in frame and open(preview_path,"rb").read()==original_bytes
+    # Immediate viewport movement must not submit or edit the partial
+    # local command. Test split records, hidden pin, and both axes.
+    editing=b"> /preview in|"
+    send(master,b"/preview in",editing)
+    os.write(master,b"\x1b[6")
+    frame=send(master,b"~",editing)
+    assert b"6: row-six" in frame and b"1: aaaa" not in frame
+    frame=send(master,b"\x1b[5~",editing)
+    assert b"1: aaaa" in frame and b"tail-visible" not in frame
+    frame=send(master,b"\x1b[1;2C",editing)
+    assert b"21+ | File" in frame and b"tail-visible" in frame
+    frame=send(master,b"\x1b[15~",editing)
+    assert b"tail-visible" not in frame
+    frame=send(master,b"\x1b[1;2D",editing)
+    assert b"tail-visible" not in frame
+    frame=send(master,b"\x1b[6~",editing)
+    assert b"6: row-six" not in frame
+    frame=send(master,b"\x1b[15~",editing)
+    assert b"21+ | File" in frame and b"tail-visible" in frame
+    frame=send(master,b"\x1b[1;2D",editing)
+    assert b"1: aaaa" in frame and b"tail-visible" not in frame
+    frame=send(master,b"fo\n",prompt)
+    assert b"File snapshot:" in frame and not os.path.exists(marker)
     frame=send(master,b"/preview next\n",prompt)
     assert b"6: row-six" in frame and b"1: aaaa" not in frame
     send(master,b"/preview prev\n",prompt)
@@ -306,6 +329,6 @@ try:
     restored(slave,original)
     assert not os.path.exists(marker)
     assert open(preview_path,"rb").read()==b"bad\x00file"
-    print("PASS actual local file snapshot/pin/refresh, vertical/horizontal navigation, FIFO refusal, output follow/pin, tokens unavailable, zero mock requests")
+    print("PASS actual local file snapshot/pin/refresh, vertical/horizontal command and immediate key navigation, unchanged partial input, FIFO refusal, output follow/pin, tokens unavailable, zero mock requests")
 finally:cleanup(pid,master,slave,out)
 temporary.cleanup()
