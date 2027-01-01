@@ -1145,16 +1145,17 @@ proc requestDraftEditorClose {} {
 # It retains the remaining wrapped logical segment for each display
 # line during backward measurement (e.g. Text see).
 # Do not create thousands of such lines for a huge unbroken draft.
+# Windows Tk 8.6.18 also stalls on the ordinary oversized draft test.
 # This is a display-only fallback, not an input/byte-budget limit.
 proc draftEditorLongLineFallback {} {
-    expr {[tk windowingsystem] in {x11 aqua} &&
-        [regexp {^9\.1(?:[.ab]|$)} [package provide Tk]]}
+    lindex [::agent::draftNativeLayoutPolicy [tk windowingsystem] [package provide Tk]] 0
 }
-# Aqua's CoreText still measures a whole unwrapped logical line. Keep the
-# native Text data and undo stack intact, but elide all except the indicated
-# chunk of each oversized logical line. Newlines are never elided.
+# Aqua's CoreText and Windows native text layout may measure a whole
+# unwrapped logical line. Keep the native Text data and undo stack intact,
+# but elide all except the visible chunk of each oversized logical line.
+# Newlines are never elided.
 proc draftEditorPageFallback {} {
-    expr {[tk windowingsystem] eq "aqua" && [regexp {^9\.1(?:[.ab]|$)} [package provide Tk]]}
+    lindex [::agent::draftNativeLayoutPolicy [tk windowingsystem] [package provide Tk]] 1
 }
 proc draftEditorLongLines {draft} {
     set result {}; set lineNo 0

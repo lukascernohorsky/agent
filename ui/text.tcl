@@ -120,6 +120,14 @@ proc ::agent::promptByteLimit {} {return 1048576}
 # UTF-8 byte budgets bound each direction independently without truncating
 # text or keeping an unreachable gap in the sequence. The original stage
 # remains a separate snapshot for /draft-restore.
+# Display policy only. The GUI uses this to keep very long logical lines
+# bounded without changing the editable text, its byte budget or history.
+proc ::agent::draftNativeLayoutPolicy {windowSystem tkVersion} {
+    set tk91 [regexp {^9\.1(?:[.ab]|$)} $tkVersion]
+    set windows [expr {$windowSystem eq "win32"}]
+    return [list [expr {$windows || ($tk91 && $windowSystem in {x11 aqua})}] \
+                 [expr {$windows || ($tk91 && $windowSystem eq "aqua")}]]
+}
 proc ::agent::draftHistoryLimit {} {return 32}
 proc ::agent::draftHistoryByteLimit {} {return 4194304}
 proc ::agent::draftHistoryPush {history text} {

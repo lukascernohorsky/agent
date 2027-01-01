@@ -2145,6 +2145,14 @@ test draft-row-trim-matrix {Independent exact interior row end model} -body {
     set checked
 } -result 200
 
+test draft-native-layout-policy-1 {Native long-line display fallbacks preserve other platform policies} -body {
+    set out {}
+    foreach {ws version} {win32 8.6.18 win32 9.0.3 win32 9.1a1 x11 8.6.16 x11 9.0.3 x11 9.1.0 aqua 8.6.16 aqua 9.0.3 aqua 9.1b1} {
+        lappend out [::agent::draftNativeLayoutPolicy $ws $version]
+    }
+    set out
+} -result {{1 1} {1 1} {1 1} {0 0} {0 0} {1 0} {0 0} {0 0} {1 1}}
+
 set failed $::tcltest::numTests(Failed)
 ::tcltest::cleanupTests
 exit [expr {$failed != 0}]

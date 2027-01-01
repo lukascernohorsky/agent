@@ -2173,8 +2173,8 @@ test agent-gui-94 {Oversized expanded text rejected locally with byte feedback} 
     .draftEditor.body insert 1.0 $large
     update
     set intact [expr {[.draftEditor.body get 1.0 end-1c] eq $large}]
-    set affected [expr {[tk windowingsystem] in {x11 aqua} &&
-        [regexp {^9\.1(?:[.ab]|$)} [package provide Tk]]}]
+    set affected [expr {[tk windowingsystem] eq "win32" ||
+        ([tk windowingsystem] in {x11 aqua} && [regexp {^9\.1(?:[.ab]|$)} [package provide Tk]])}]
     set nativeWrap [expr {[draftEditorLongLineFallback] == $affected &&
         [.draftEditor.body cget -wrap] eq ($affected ? "none" : "word") &&
         [winfo ismapped .draftEditor.hscroll] == $affected}]
@@ -3375,8 +3375,8 @@ test agent-gui-draft-long-line-wrap {Large logical line uses bounded native hori
     closeDraftEditor; .prompt delete 0 end; .prompt insert 0 short
     openDraftEditor; update
     set longLine [string repeat x 9000]
-    set affected [expr {[tk windowingsystem] in {x11 aqua} &&
-        [regexp {^9\.1(?:[.ab]|$)} [package provide Tk]]}]
+    set affected [expr {[tk windowingsystem] eq "win32" ||
+        ([tk windowingsystem] in {x11 aqua} && [regexp {^9\.1(?:[.ab]|$)} [package provide Tk]])}]
     if {[draftEditorLongLineFallback] != $affected} {error "Unexpected native long-line fallback policy"}
 } -body {
     # Before any long content, a native short undo/redo must never
@@ -3432,13 +3432,14 @@ test agent-gui-draft-long-line-wrap {Large logical line uses bounded native hori
 } -cleanup {
     closeDraftEditor; .prompt delete 0 end
 } -result {1 1 1 1 1 1 1 short {}}
-test agent-gui-expanded-long-pages {Native expanded Text retains full data and undo while Aqua displays bounded long-line parts} -setup {
+test agent-gui-expanded-long-pages {Native expanded Text retains full data and undo while Windows and Aqua display bounded long-line parts} -setup {
     closeDraftEditor; clearPromptModel; .prompt insert 0 short
     openDraftEditor; update
     set prefix [string repeat x 6000]
     set suffix [string repeat y 6000]
     set original "$prefix\u010d$suffix\nshort second line"
-    set affected [expr {[tk windowingsystem] eq "aqua" && [regexp {^9\.1(?:[.ab]|$)} [package provide Tk]]}]
+    set affected [expr {[tk windowingsystem] eq "win32" ||
+        ([tk windowingsystem] eq "aqua" && [regexp {^9\.1(?:[.ab]|$)} [package provide Tk]])}]
 } -body {
     .draftEditor.body replace 1.0 end-1c $original
     .draftEditor.body edit reset

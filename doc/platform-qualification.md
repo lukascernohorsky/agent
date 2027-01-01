@@ -639,3 +639,22 @@ required and are qualified independently of the local results.
 Česky: V plné CI navíc ověřujeme skutečný terminálový vstup F5/F6 na obou
 linuxových distribucích s instalovaným binárním souborem; Python zůstává
 pouze volitelnou testovací závislostí.
+
+### Windows long-line draft display
+
+Extended CI #25 (run 53203988367) completed six native platform jobs.
+Windows built the exact SDK, passed 73 SDK tests, 168 text tests and the
+first 93 GUI cases, but stalled at case 94 (an ordinary 1,048,578-byte
+unbroken draft in native Tk 8.6.18); qualification was cancelled rather
+than passed. The existing display-only no-wrap and bounded 2,048-character
+page strategy now also applies on Windows. The original complete logical
+text, byte-limit feedback, search, selection, clipboard and undo stay
+subject to the same assertions, including the native page navigation
+regression. Ordinary short lines still use word wrap. The local pure Tcl
+policy and text suite (169/169) and GUI exit fixtures (2/2) passed; native
+Windows execution must still qualify in the next run. CLI/headless and
+SDK dependencies are unchanged.
+
+Česky: CI25 se na Windows zastavilo při vykreslování obřího řádku, ne při
+překladu. Windows nyní používá existující omezené zobrazování dlouhého
+logického řádku bez ztráty dat. Nativní testy nadále musí projít úplně.
