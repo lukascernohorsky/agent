@@ -11,7 +11,7 @@ proc bytes {path} {
     set fd [open $path rb]
     try {return [read $fd]} finally {close $fd}
 }
-foreach name {terminal.tcl gui.tcl text.tcl nativeui/cursor.tcl nativeui/pkgIndex.tcl} {
+foreach name {agent.tcl terminal.tcl tui.tcl gui.tcl text.tcl nativeui/cursor.tcl nativeui/pkgIndex.tcl} {
     set path [file join $installed $name]
     if {![file isfile $path] || [bytes $path] ne [bytes [file join $root ui $name]]} {
         error "Missing or differing installed frontend: $name"
@@ -27,6 +27,17 @@ foreach {name launch} {terminal tclsh gui wish} {
         [lindex [dict get $options -errorcode] 2] != 2} {
         error "Installed frontend invalid argument status differs: $name"
     }
+}
+# Installed mode dispatcher is headless for help and rejects TUI without
+# a terminal, with no attempt to run the deliberately absent executable.
+set dispatcher [file join $installed agent.tcl]
+if {[exec -- [info nameofexecutable] $dispatcher --help] ne {Usage: tclsh agent.tcl --cli|--tui|--gui AGENT [PROVIDER URL MODEL]}} {
+    error "Installed mode dispatcher help differs"
+}
+set rc [catch {exec -- [info nameofexecutable] $dispatcher --tui missing-agent ollama unused unused << "/quit\n" 2>@1} result options]
+if {!$rc || [lindex [dict get $options -errorcode] 0] ne "CHILDSTATUS" ||
+    [lindex [dict get $options -errorcode] 2]!=2 || [string first "TUI requires an attached ANSI terminal" $result]<0} {
+    error "Installed redirected TUI should fail before dispatch"
 }
 # Exercise actual installed terminal and its sibling helper, with no live
 # provider or executable. Only local commands are sent.

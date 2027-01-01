@@ -62,6 +62,54 @@ Tcl or Tk to be present at install time. Running the terminal frontend requires
 Tcl; the graphical frontend requires Tk 8.6 or 9. Both run the independently
 built Agent executable.
 
+## Explicit CLI, TUI and GUI modes
+
+The native executable accepts `--cli` as an explicit alias for its existing
+dependency-free CLI, including one-shot byte input and `--interactive`:
+
+```sh
+./build/agent --cli ollama http://127.0.0.1:11434/api/chat MODEL --interactive
+```
+
+The optional Tcl dispatcher provides the same mode spelling for all three
+frontends without loading Tk for CLI or TUI:
+
+```sh
+tclsh ui/agent.tcl --cli ./build/agent ollama http://127.0.0.1:11434/api/chat MODEL --interactive
+tclsh ui/agent.tcl --tui ./build/agent ollama http://127.0.0.1:11434/api/chat MODEL
+tclsh ui/agent.tcl --gui ./build/agent ollama http://127.0.0.1:11434/api/chat MODEL
+```
+
+After `make install-frontends`, the dispatcher is
+`PREFIX/share/agent/agent.tcl`. The previous direct terminal and Tk commands
+remain supported. TUI uses an attached ANSI-capable terminal, never
+redirected streams; it needs Tcl but no Tk or new mandatory package. The
+ordinary CLI remains appropriate for redirected input/output. Windows TUI
+requires an advertised ANSI-capable native console; separate native TUI
+qualification on Windows/macOS/BSD is pending.
+
+The first TUI workspace has a retained conversation pane, bounded read-only
+context preview, and a session/draft status line. A wide terminal displays
+the preview on the right; a narrow terminal stacks it below the conversation.
+Use the normal terminal frontend commands, plus:
+
+- `/preview`: toggle the preview; `/preview follow`: follow the staged draft
+  or current retained transcript location;
+- `/preview draft`: inspect the staged draft; `/preview output`: inspect the
+  previous local output snapshot (bounded presentation only);
+- `/preview line N`: pin a currently retained transcript line;
+  `/preview next` / `/preview prev`: scroll the preview; `/preview off`: hide it.
+
+Preview operations never send a request, edit a draft or execute content.
+Pinned rows expire if cleared or evicted, rather than silently referring to
+new conversation data. Clipping is display-only, and the original transcript
+and draft export/send limits remain unchanged. The TUI leaves native line
+input enabled and does not change terminal input mode or enter an alternate
+screen. Immediate F5/F6 bindings, full-screen raw-key editing and a separate
+development-editor workspace are subsequent work, not claimed by this stage.
+
+Česky: [Režimy CLI, TUI a GUI](doc/cs/modes.md).
+
 ## Using the native CLI
 
 The native CLI optionally requests structured output with

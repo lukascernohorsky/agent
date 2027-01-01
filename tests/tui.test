@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: Apache-2.0
+source [file join [file dirname [file dirname [file normalize [info script]]]] ci freebsd-baseline.tcl]
+::agent::ci::checkNativeHost
+package require tcltest 2
+namespace import ::tcltest::test
+set root [file dirname [file dirname [file normalize [info script]]]]
+source -encoding utf-8 [file join $root ui text.tcl]
+source -encoding utf-8 [file join $root ui tui.tcl]
+test tui-fit-1 {Clip only the view, escape all terminal control bytes} -body {
+    list [::agent::tui::fit abcdef 4] [::agent::tui::fit "a\x1b\[2J\x07b" 20] [::agent::tui::fit abc 0]
+} -result {abc> {a?[2J?b} {}}
+test tui-fit-2 {Unicode view never splits a supplementary character} -body {
+    set emoji [encoding convertfrom utf-8 [binary format H* f09f9880]]
+    list [expr {[::agent::tui::fit "${emoji}x" 3] eq "${emoji}x"}]         [expr {[::agent::tui::fit "${emoji}xyz" 2] eq ">"}]
+} -result {1 1}
+test tui-preview-1 {Follow draft, pin a retained line and never retarget after clear/eviction} -body {
+    set transcript "You: one\nAgent: two\n"
+    list [::agent::tui::preview follow 0 0 $transcript 0 0 0 "local draft" {}]         [::agent::tui::preview line 2 0 $transcript 0 0 0 {} {}]         [::agent::tui::preview line 2 0 "replacement\n" 2 0 0 {} {}]         [::agent::tui::preview line 2 0 "new retained row\n" 0 2 0 {} {}]
+} -result {{{Draft (follow)} {{local draft}}} {{Transcript (read-only)} {{2: Agent: two}}} {{Pinned transcript} {{Pinned line no longer retained}}} {{Pinned transcript} {{Pinned line no longer retained}}}}
+test tui-preview-2 {Preview never alters model; output/draft scrolling remains bounded and explicit} -body {
+    set d "first\nsecond\nthird"
+    set out "notice one\nnotice two"
+    list [::agent::tui::preview draft 0 100 {} 0 0 0 $d $out]         [::agent::tui::preview output 0 0 {} 0 0 0 $d $out]         [::agent::tui::preview off 0 0 {} 0 0 0 $d $out] $d $out
+} -result {{{Draft (read-only)} third} {{Last output (bounded display)} {{notice one} {notice two}}} {{Preview hidden} {}} {first
+second
+third} {notice one
+notice two}}
+test tui-preview-3 {Page scroll clamps to content and can reverse immediately after extent changes} -body {
+    set initial [list Draft {a b c}]
+    list [::agent::tui::previewStep 0 5 $initial]         [::agent::tui::previewStep 100 -5 $initial]         [::agent::tui::previewStep 3 5 [list Hidden {}]]
+} -result {2 0 0}
+test tui-render-1 {Wide viewport uses distinct right pane; narrow viewport stacks and status retained} -body {
+    set wide [::agent::tui::render 24 120 "You: input\nAgent: result\n" "notice" [list "Draft" [list "preview"]] "Completed 1" "> "]
+    set narrow [::agent::tui::render 12 50 "You: input\nAgent: result\n" "notice" [list "Draft" [list "preview"]] "Completed 1" "> "]
+    list [expr {[string first "\033\[2;81HDraft" $wide]>=0}]         [expr {[string first "\033\[24;1H> " $wide]>=0}]         [expr {[string first "\033\[6;1HDraft" $narrow]>=0}]         [expr {[string first "Completed 1" $narrow]>=0}]
+} -result {1 1 1 1}
+test tui-render-2 {Tiny terminal remains local and cursor stays within viewport} -body {
+    set f [::agent::tui::render 4 20 {} {} [list Draft {}] {} "> "]
+    list [expr {[string first "\033\[1;1H" $f]>=0}] [expr {[string first "\033\[4;1H> " $f]>=0}]
+} -result {1 1}
+test tui-entry-1 {Mode help works without Tk or provider; redirected TUI is refused before dispatch} -body {
+    set launcher [file join $root ui agent.tcl]
+    set help [exec -- [info nameofexecutable] $launcher --help]
+    set rc [catch {exec -- [info nameofexecutable] $launcher --tui nonexistent ollama unused unused << "/quit\n" 2>@1} out opts]
+    list [string match {Usage:*--cli|--tui|--gui*} $help] $rc [lindex [dict get $opts -errorcode] 2] [expr {[string first {TUI requires an attached ANSI terminal} $out]>=0}]
+} -result {1 1 2 1}
+set failed $::tcltest::numTests(Failed)
+::tcltest::cleanupTests
+exit [expr {$failed ? 1 : 0}]

@@ -19,6 +19,7 @@ build/agent$(EXEEXT): $(AGENT_SOURCES) src/agent.h src/session.h src/session_arc
 check:
 	$(TCLSH) ci/check-native-host.tcl
 	$(TCLSH) tests/nativeui-cursor.test
+	$(TCLSH) tests/tui.test
 	mkdir -p build
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -Isrc tests/core.c src/agent.c -o build/core$(EXEEXT)
 	./build/core$(EXEEXT)
@@ -38,7 +39,7 @@ install:
 # Optional frontend scripts, independently installable without Tcl/Tk or libai.
 install-frontends:
 	mkdir -p "$(DESTDIR)$(PREFIX)/share/agent"
-	cp ui/terminal.tcl ui/gui.tcl ui/text.tcl "$(DESTDIR)$(PREFIX)/share/agent"/
+	cp ui/agent.tcl ui/terminal.tcl ui/tui.tcl ui/gui.tcl ui/text.tcl "$(DESTDIR)$(PREFIX)/share/agent"/
 	mkdir -p "$(DESTDIR)$(PREFIX)/share/agent/nativeui"
 	cp ui/nativeui/cursor.tcl ui/nativeui/pkgIndex.tcl "$(DESTDIR)$(PREFIX)/share/agent/nativeui"/
 
@@ -55,6 +56,7 @@ build/cache-env$(EXEEXT): tests/cache-env.c Makefile
 integration:
 	$(TCLSH) ci/check-native-host.tcl
 	$(MAKE) all check build/cache-env$(EXEEXT)
+	$(TCLSH) tests/modes-native.tcl ./build/agent$(EXEEXT)
 	$(TCLSH) tests/interactive-status.tcl ./build/agent$(EXEEXT)
 	$(TCLSH) "$(LIBAI_FIXTURE)" $(TCLSH) tests/loopback.tcl ./build/agent$(EXEEXT)
 	$(TCLSH) "$(LIBAI_FIXTURE)" $(TCLSH) tests/runtime-context-loopback.tcl ./build/agent$(EXEEXT)

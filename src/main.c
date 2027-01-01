@@ -842,11 +842,13 @@ static void history_find(const agent_session *session,const char *query,size_t n
 int main(int argc,char **argv)
 {
     static char prompt[AGENT_LIMIT+1],response[AGENT_LIMIT+1];
+    /* Explicit mode is an alias for the existing dependency-free CLI. */
+    if(argc>1 && !strcmp(argv[1],"--cli")) {++argv;--argc;}
     if(argc==2 && !strcmp(argv[1],"--version")) {puts("agent 0.1.0-dev");return 0;}
     if(argc==2 && !strcmp(argv[1],"--help-commands")) {help_topic(stdout,"all",3);return 0;}
     if(argc==2 && !strcmp(argv[1],"--help")) {
-        puts("Usage: agent ollama|llama FULL_CHAT_URL MODEL [--interactive] < prompt.txt");
-        puts("       agent --help | --help-commands | --version");
+        puts("Usage: agent [--cli] ollama|llama FULL_CHAT_URL MODEL [--interactive] < prompt.txt");
+        puts("       agent [--cli] --help | --help-commands | --version");
         puts("Read a single prompt from stdin, or use --interactive for line-oriented conversations.");
         puts("Interactive commands: /help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes [N] /keep-turns N /keep-preview N /status /context-refresh /models /models-refresh /models-find LITERAL /model N /model-info /history-save PATH /history-load PATH /history-find LITERAL /history-turn N /history-remove-preview N /history-remove N /draft-begin /draft-end /draft-abort /draft-show /draft-info /draft-send /draft-discard /output /output-total");
 #ifdef AGENT_ENABLE_TOKEN_USAGE
