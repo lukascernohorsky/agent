@@ -6,13 +6,14 @@ set -eu
 fail() { printf '%s\n' "$*" >&2; exit 1; }
 case "${1-}" in
   select)
-    [ "$#" -eq 4 ] || fail 'Usage: select EVENT REF INPUT'
+    [ "$#" -eq 4 ] || [ "$#" -eq 5 ] || fail 'Usage: select EVENT REF INPUT [FULL_MARKER]'
     case "$2" in
       push)
         case "$3" in
           refs/heads/tests/agent-platform-qualification-unix-*) echo unix ;;
           refs/heads/tests/agent-platform-qualification-desktop-*) echo desktop ;;
           refs/heads/tests/agent-platform-qualification-all-*) echo all ;;
+          refs/heads/develop) [ "${5:-false}" = true ] || fail "No explicit full qualification marker"; echo all ;;
           *) fail "Unrecognized platform qualification ref: $3" ;;
         esac
         ;;

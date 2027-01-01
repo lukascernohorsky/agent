@@ -41,6 +41,10 @@ for group in unix desktop all; do
         done
     done
 done
+[ "$(run select push refs/heads/develop "" true)" = all ]
+expect_fail select push refs/heads/develop "" false
+expect_fail select push refs/heads/develop ""
+expect_fail select push refs/heads/main "" true
 expect_fail select push refs/heads/main ""
 expect_fail select push refs/heads/tests/agent-platform-qualification-unknown-20261231 ""
 expect_fail select workflow_dispatch refs/heads/main bogus

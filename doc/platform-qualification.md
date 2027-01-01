@@ -612,3 +612,18 @@ strict C17 `make integration`, `check-cache-details` in both configurations,
 and the token-enabled interactive status, response-format and stop-option
 local tests. The native Windows UCRT run remains required for every mode;
 no empty-variable case is treated as an optional skip.
+
+### Permanent develop qualification lane
+
+The exact libai SDK `bd4a5cddbe056a9a0e861521ce474560739206f80d9d4cc6dae9b7ad2118ca5e`
+(tree `1478a940f191ecc3ee01aaa71ba5747c631215900d78d47aaab7a8ec1b00b222`)
+passed all seven native libai platform jobs. Agent's native, defensive
+and extended workflows now pin and verify this SDK.
+
+An ordinary develop push retains standard native/C17 jobs. After that
+exact production cohort qualifies, an explicit `[agent-full]` commit
+on develop selects all seven extended native OS lanes and the all-scope
+receipt, skipping redundant standard jobs. Routine develop pushes select
+no extended runner. Previous explicit test refs and manual dispatch
+remain supported; this avoids creating a new test branch for every
+candidate.

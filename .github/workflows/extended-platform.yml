@@ -1,8 +1,8 @@
 name: Extended native platform qualification
-# First qualify this independent lane intentionally; no new runner on draft/main pushes.
+# Explicit [agent-full] on develop selects all seven native platforms; ordinary pushes do not reserve extended runners.
 on:
   push:
-    branches: ['tests/agent-platform-qualification-unix-*', 'tests/agent-platform-qualification-desktop-*', 'tests/agent-platform-qualification-all-*']
+    branches: ['tests/agent-platform-qualification-unix-*', 'tests/agent-platform-qualification-desktop-*', 'tests/agent-platform-qualification-all-*', 'develop']
   workflow_dispatch:
     inputs:
       platform:
@@ -16,11 +16,11 @@ concurrency:
   group: agent-platform-${{ github.ref }}
   cancel-in-progress: false
 env:
-  LIBAI_REVISION: 48cbe2cbbd5e03b51e60c4b0b9681646933ede6572966855c847998097dddb80
-  LIBAI_TREE: 7f50e25a38d26213249ebf90b71cdb27936eeb9781ce1e4cf481152327cd8d2b
+  LIBAI_REVISION: bd4a5cddbe056a9a0e861521ce474560739206f80d9d4cc6dae9b7ad2118ca5e
+  LIBAI_TREE: 1478a940f191ecc3ee01aaa71ba5747c631215900d78d47aaab7a8ec1b00b222
 jobs:
   linux:
-    if: (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-unix-') || startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-all-'))) || (github.event_name == 'workflow_dispatch' && (inputs.platform == 'unix' || inputs.platform == 'all'))
+    if: (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-unix-') || startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-all-') || (github.ref == 'refs/heads/develop' && contains(github.event.head_commit.message, '[agent-full]')))) || (github.event_name == 'workflow_dispatch' && (inputs.platform == 'unix' || inputs.platform == 'all'))
     runs-on: ubuntu-24.04
     container: ${{ matrix.image }}
     timeout-minutes: 30
@@ -79,7 +79,7 @@ jobs:
           path: native-platform.log
           if-no-files-found: warn
   freebsd-tcl9:
-    if: (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-unix-') || startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-all-'))) || (github.event_name == 'workflow_dispatch' && (inputs.platform == 'unix' || inputs.platform == 'all'))
+    if: (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-unix-') || startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-all-') || (github.ref == 'refs/heads/develop' && contains(github.event.head_commit.message, '[agent-full]')))) || (github.event_name == 'workflow_dispatch' && (inputs.platform == 'unix' || inputs.platform == 'all'))
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -142,7 +142,7 @@ jobs:
               exit "$rc"
             fi
   netbsd:
-    if: (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-unix-') || startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-all-'))) || (github.event_name == 'workflow_dispatch' && (inputs.platform == 'unix' || inputs.platform == 'all'))
+    if: (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-unix-') || startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-all-') || (github.ref == 'refs/heads/develop' && contains(github.event.head_commit.message, '[agent-full]')))) || (github.event_name == 'workflow_dispatch' && (inputs.platform == 'unix' || inputs.platform == 'all'))
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -206,7 +206,7 @@ jobs:
             export PATH="/usr/pkg/bin:/usr/X11R7/bin:$PATH"
             sh ci/qualify-platform.sh NetBSD make tclsh any
   openbsd:
-    if: (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-unix-') || startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-all-'))) || (github.event_name == 'workflow_dispatch' && (inputs.platform == 'unix' || inputs.platform == 'all'))
+    if: (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-unix-') || startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-all-') || (github.ref == 'refs/heads/develop' && contains(github.event.head_commit.message, '[agent-full]')))) || (github.event_name == 'workflow_dispatch' && (inputs.platform == 'unix' || inputs.platform == 'all'))
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -244,7 +244,7 @@ jobs:
             export PATH="/usr/local/bin:/usr/X11R6/bin:$PATH"
             sh ci/qualify-platform.sh OpenBSD make tclsh8.6 8
   macos:
-    if: (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-desktop-') || startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-all-'))) || (github.event_name == 'workflow_dispatch' && (inputs.platform == 'desktop' || inputs.platform == 'all'))
+    if: (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-desktop-') || startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-all-') || (github.ref == 'refs/heads/develop' && contains(github.event.head_commit.message, '[agent-full]')))) || (github.event_name == 'workflow_dispatch' && (inputs.platform == 'desktop' || inputs.platform == 'all'))
     runs-on: macos-latest
     timeout-minutes: 40
     concurrency:
@@ -286,7 +286,7 @@ jobs:
           path: native-platform.log
           if-no-files-found: warn
   windows:
-    if: (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-desktop-') || startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-all-'))) || (github.event_name == 'workflow_dispatch' && (inputs.platform == 'desktop' || inputs.platform == 'all'))
+    if: (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-desktop-') || startsWith(github.ref, 'refs/heads/tests/agent-platform-qualification-all-') || (github.ref == 'refs/heads/develop' && contains(github.event.head_commit.message, '[agent-full]')))) || (github.event_name == 'workflow_dispatch' && (inputs.platform == 'desktop' || inputs.platform == 'all'))
     runs-on: windows-2025
     timeout-minutes: 40
     steps:
@@ -342,7 +342,7 @@ jobs:
             native-dlls.log
           if-no-files-found: warn
   qualification-summary:
-    if: always()
+    if: always() && (github.event_name != 'push' || github.ref != 'refs/heads/develop' || contains(github.event.head_commit.message, '[agent-full]'))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     needs: [linux, freebsd-tcl9, netbsd, openbsd, macos, windows]
@@ -353,6 +353,7 @@ jobs:
       - name: Verify selected and unselected platform groups
         env:
           REQUESTED_GROUP: ${{ inputs.platform }}
+          FULL_MARKER: ${{ contains(github.event.head_commit.message, '[agent-full]') }}
           LINUX_RESULT: ${{ needs.linux.result }}
           FREEBSD_RESULT: ${{ needs.freebsd-tcl9.result }}
           NETBSD_RESULT: ${{ needs.netbsd.result }}
@@ -363,5 +364,5 @@ jobs:
         run: |
           set -eu
           sh ci/test-platform-selection.sh
-          group="$(sh ci/platform-selection.sh select "$GITHUB_EVENT_NAME" "$GITHUB_REF" "$REQUESTED_GROUP")"
+          group="$(sh ci/platform-selection.sh select "$GITHUB_EVENT_NAME" "$GITHUB_REF" "$REQUESTED_GROUP" "$FULL_MARKER")"
           sh ci/platform-selection.sh check "$group" "$LINUX_RESULT" "$FREEBSD_RESULT" "$NETBSD_RESULT" "$OPENBSD_RESULT" "$MACOS_RESULT" "$WINDOWS_RESULT"
