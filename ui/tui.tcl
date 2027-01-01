@@ -102,7 +102,7 @@ proc ::agent::tui::previewStep {offset delta initialPreview} {
     set last [expr {max(0,[llength [lindex $initialPreview 1]]-1)}]
     return [expr {max(0,min($last,min($last,$offset)+$delta))}]
 }
-proc ::agent::tui::render {rows cols transcript notice preview status prompt} {
+proc ::agent::tui::render {rows cols transcript notice preview status prompt {compact 0} {keys 0}} {
     set out "\033\[2J\033\[H"
     # Never write the last column: many terminals auto-wrap there.
     set width [expr {max(0,$cols-1)}]
@@ -111,26 +111,29 @@ proc ::agent::tui::render {rows cols transcript notice preview status prompt} {
         append out [cells $prompt $rows 1 $width]
         return $out
     }
-    append out [cells "Agent TUI | /help  /preview  /quit" 1 1 $width]
+    set header [expr {$compact ? "Agent TUI compact" : "Agent TUI"}]
+    append header [expr {$keys ? " | F5 preview  F6 compact  /quit" : " | /preview  /compact  /quit"}]
+    append out [cells $header 1 1 $width]
     lassign $preview title content
     set enabled [expr {$title ne "Preview hidden"}]
     set wide [expr {$enabled && $cols>=100}]
-    set body [expr {$rows-5}]
+    set firstRow [expr {$compact ? 2 : 3}]
+    set body [expr {$rows-5+2*$compact}]
     set leftWidth $width; set leftRows $body; set previewRow 0
     if {$wide} {
         set leftWidth [expr {($width*2)/3-1}]
         set previewRow 2
         set previewCol [expr {$leftWidth+3}]
         set previewWidth [expr {$width-$previewCol+1}]
-        set previewRows $body
+        set previewRows [expr {$body-$compact}]
     } elseif {$enabled} {
         set leftRows [expr {max(1,$body/2)}]
-        set previewRow [expr {3+$leftRows}]
+        set previewRow [expr {$firstRow+$leftRows}]
         set previewCol 1; set previewWidth $width
         set previewRows [expr {$body-$leftRows-1}]
     }
-    append out [cells "Conversation" 2 1 $leftWidth]
-    set r 3
+    if {!$compact} {append out [cells "Conversation" 2 1 $leftWidth]}
+    set r $firstRow
     foreach line [tail $transcript $leftRows] {
         append out [cells $line $r 1 $leftWidth]; incr r
     }
@@ -141,8 +144,10 @@ proc ::agent::tui::render {rows cols transcript notice preview status prompt} {
             append out [cells $line $r $previewCol $previewWidth]; incr r
         }
     }
-    set recent [lindex [lines $notice] end]
-    append out [cells $recent [expr {$rows-2}] 1 $width]
+    if {!$compact} {
+        set recent [lindex [lines $notice] end]
+        append out [cells $recent [expr {$rows-2}] 1 $width]
+    }
     append out [cells $status [expr {$rows-1}] 1 $width]
     append out [cells $prompt $rows 1 $width]
     return $out

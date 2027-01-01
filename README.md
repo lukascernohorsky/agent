@@ -93,20 +93,44 @@ context preview, and a session/draft status line. A wide terminal displays
 the preview on the right; a narrow terminal stacks it below the conversation.
 Use the normal terminal frontend commands, plus:
 
-- `/preview`: toggle the preview; `/preview follow`: follow the staged draft
+- `/preview`: toggle the preview (the selected mode and pinned row are retained); `/preview follow`: follow the staged draft
   or current retained transcript location;
 - `/preview draft`: inspect the staged draft; `/preview output`: inspect the
   previous local output snapshot (bounded presentation only);
 - `/preview line N`: pin a currently retained transcript line;
-  `/preview next` / `/preview prev`: scroll the preview; `/preview off`: hide it.
+  `/preview next` / `/preview prev`: scroll the preview; `/preview off`: hide it.\n- `/compact ?on|off?`: compact the layout independently of the preview.
 
 Preview operations never send a request, edit a draft or execute content.
 Pinned rows expire if cleared or evicted, rather than silently referring to
 new conversation data. Clipping is display-only, and the original transcript
-and draft export/send limits remain unchanged. The TUI leaves native line
-input enabled and does not change terminal input mode or enter an alternate
-screen. Immediate F5/F6 bindings, full-screen raw-key editing and a separate
-development-editor workspace are subsequent work, not claimed by this stage.
+and draft export/send limits remain unchanged. Canonical line input remains the default. On a foreground POSIX UTF-8
+terminal, opt in to the immediate key editor without another package:
+
+```sh
+tclsh ui/agent.tcl --tui --keys ./build/agent ollama http://127.0.0.1:11434/api/chat MODEL
+```
+
+F5 toggles the context preview without changing the selected row or draft;
+F6 toggles compact density independently. The local line editor supports
+UTF-8 character insertion, Left/Right, Home/End, Delete/Backspace,
+Ctrl-A/E/U/K/W, Ctrl-D and Enter. Its vertical bar is the display-only
+logical caret, not input. Unsupported escape keys never dispatch a request.
+It uses the native Agent's private input protocol to hold and restore
+terminal settings; normal exit, input closure and handled termination/job
+control signals restore the original mode. A parent pipe closure also ends
+the helper. A parent-side standard `stty -g` snapshot is also restored on close,
+covering a helper-only uncatchable failure; if that utility is unavailable,
+canonical input is retained. Suspend ends the key-input session rather
+than leaving an altered terminal. No alternate screen is entered.
+Windows/non-UTF-8/unsupported terminals or a legacy binary fall back to canonical input and the local
+`/preview` and `/compact` commands. This stage does not claim full
+readline-equivalent history/IME, raw key support on Windows, or a development
+editor. A simultaneous uncatchable kill of both processes cannot run their
+cleanup handlers; either process failing alone is handled.
+
+The portable Tcl key/layout tests run in ordinary `make check`. On Linux,
+`make check-tui-pty` optionally runs the real native PTY/signals/key regression
+(Python 3 is used only by this explicit test target, not the application).
 
 Česky: [Režimy CLI, TUI a GUI](doc/cs/modes.md).
 

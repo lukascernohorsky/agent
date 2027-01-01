@@ -26,10 +26,25 @@ Náhled je pouze pro čtení, nic neodesílá, nemění text a nespouští obsah
 Po vymazání či vytlačení řádku z historie se připnutí označí za neplatné.
 Omezení zobrazení neovlivní skutečný obsah ani jeho export.
 
-První etapa používá běžné řádkové zadávání příkazů. Okamžité klávesy
-F5/F6, další rozložení pro vývojáře a plnohodnotný celoobrazovkový editor
-jsou navazující vývoj; nativní TUI kvalifikace Windows/macOS/BSD ještě
-není potvrzená.
+Běžné řádkové zadávání je nadále výchozí. V připojeném POSIX terminálu
+s UTF-8 lze volitelně zapnout okamžité klávesy:
+
+```sh
+tclsh ui/agent.tcl --tui --keys ./build/agent ollama http://127.0.0.1:11434/api/chat MODEL
+```
+
+F5 přepíná náhled a zachovává zvolený řádek, F6 nezávisle přepíná
+kompaktní rozložení. Bez této podpory lze použít `/preview` a
+`/compact ?on|off?`. Editor podporuje běžný pohyb a mazání znaků UTF-8,
+Home/End, Ctrl-A/E/U/K/W a Enter/Ctrl-D. Viditelná svislá čára je pouze
+logický kurzor. Nativní pomocný proces obnovuje nastavení terminálu při
+ukončení, uzavření rodičovské roury i obsloužených signálech. Rodič navíc
+uchovává stav pomocí standardního `stty -g`, takže obnoví terminál i při
+samostatném neodchytitelném ukončení pomocníka. Chybí-li `stty`, použije se
+běžný řádkový režim. Pozastavení ukončí režim okamžitých kláves. Nevyžaduje
+další balík ani Tk; Windows, jiná kódování a starší Agent se vrátí
+k původnímu řádkovému režimu. Další vývojářský editor a nativní kvalifikace
+okamžitých kláves mimo Linux zůstávají otevřené.
 
 Lokálně ověřeno na Linuxu: striktní C17 build s přesnými zdrojovými
 soubory libai, oba režimy token usage, nativní CLI a dispatcher,
@@ -37,3 +52,14 @@ soubory libai, oba režimy token usage, nativní CLI a dispatcher,
 instalované frontend soubory a skutečný TUI běh v pseudoterminálu
 120 i 60 sloupců s izolovanou lokální odpovědí. Kompletní nativní
 multiplatformní CI této změny zatím neběželo.
+
+Tato etapa byla lokálně ověřena na Linuxu skutečnými F5/F6 bez Enter,
+rozpracovaným příkazem, editací UTF-8 včetně emoji, návratem na řádkový
+režim, EOF, chybou Tcl a obnovou identického nastavení termios při
+ukončení, zavření roury a signálech. Samotné okamžité klávesy zatím
+nejsou nativně kvalifikované na ostatních platformách.
+
+Běžný `make check` zahrnuje přenositelné Tcl testy kláves a rozložení.
+Volitelný `make check-tui-pty` na Linuxu spustí skutečný nativní test
+pseudoterminálu a obnovy režimu; Python 3 je potřeba pouze pro tento
+explicitní testovací cíl, nikoli pro aplikaci.

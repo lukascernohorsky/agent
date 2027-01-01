@@ -7,12 +7,12 @@ LIBAI_ARCHIVE ?= $(LIBAI)/build/libai.a
 LIBAI_FIXTURE ?= $(LIBAI)/tests/http_fixture.tcl
 PREFIX ?= /usr/local
 EXEEXT ?=
-AGENT_SOURCES = src/agent.c src/main.c src/session_archive.c
+AGENT_SOURCES = src/agent.c src/main.c src/session_archive.c src/tui_input.c
 TOKEN_USAGE_CPPFLAGS ?=
 # Set TOKEN_USAGE_CPPFLAGS=-DAGENT_ENABLE_TOKEN_USAGE with matching libai headers/archive.
 all: build/agent$(EXEEXT)
 
-build/agent$(EXEEXT): $(AGENT_SOURCES) src/agent.h src/session.h src/session_archive.h src/context_display.h $(LIBAI_ARCHIVE) Makefile force-agent-build
+build/agent$(EXEEXT): $(AGENT_SOURCES) src/agent.h src/session.h src/session_archive.h src/context_display.h src/tui_input.h $(LIBAI_ARCHIVE) Makefile force-agent-build
 	mkdir -p build
 	$(CC) $(CPPFLAGS) $(TOKEN_USAGE_CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -I"$(LIBAI_INCLUDE)" $(AGENT_SOURCES) $(LIBAI_ARCHIVE) $(LDFLAGS) `$(PKG_CONFIG) --libs libcurl` -o $@
 
@@ -40,7 +40,7 @@ install:
 # Optional frontend scripts, independently installable without Tcl/Tk or libai.
 install-frontends:
 	mkdir -p "$(DESTDIR)$(PREFIX)/share/agent"
-	cp ui/agent.tcl ui/terminal.tcl ui/tui.tcl ui/gui.tcl ui/text.tcl ui/appearance.tcl "$(DESTDIR)$(PREFIX)/share/agent"/
+	cp ui/agent.tcl ui/terminal.tcl ui/tui.tcl ui/tui-keys.tcl ui/gui.tcl ui/text.tcl ui/appearance.tcl "$(DESTDIR)$(PREFIX)/share/agent"/
 	mkdir -p "$(DESTDIR)$(PREFIX)/share/agent/nativeui"
 	cp ui/nativeui/cursor.tcl ui/nativeui/appearance.tcl ui/nativeui/pkgIndex.tcl "$(DESTDIR)$(PREFIX)/share/agent/nativeui"/
 
@@ -50,6 +50,13 @@ clean:
 force-agent-build:
 
 TCLSH ?= tclsh
+PYTHON ?= python3
+# Optional Linux PTY qualification; no Python dependency in all/check.
+check-tui-pty:
+	$(TCLSH) ci/check-native-host.tcl
+	$(MAKE) all
+	$(PYTHON) tests/tui-pty.py ./build/agent$(EXEEXT) $(TCLSH)
+.PHONY: check-tui-pty
 build/cache-env$(EXEEXT): tests/cache-env.c Makefile
 	mkdir -p build
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra tests/cache-env.c -o $@

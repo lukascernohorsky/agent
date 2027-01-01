@@ -24,4 +24,7 @@ foreach provider {ollama llama} {
             [lindex [dict get $opts -errorcode] 2]!=2} {error "Explicit CLI changed empty-input status"}
     }
 }
-puts "PASS: explicit native CLI and optional dispatcher preserve local output and exit statuses"
+set rc [catch {exec -- $exe --tui-input << {} 2>@1} report opts]
+if {!$rc || [lindex [dict get $opts -errorcode] 0] ne "CHILDSTATUS" ||
+    [lindex [dict get $opts -errorcode] 2]!=2} {error "Native key helper accepted redirected input"}
+puts "PASS: explicit native CLI and optional dispatcher preserve local output and exit statuses; key helper refuses redirected input"

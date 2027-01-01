@@ -11,7 +11,7 @@ proc bytes {path} {
     set fd [open $path rb]
     try {return [read $fd]} finally {close $fd}
 }
-foreach name {agent.tcl terminal.tcl tui.tcl gui.tcl text.tcl appearance.tcl nativeui/cursor.tcl nativeui/appearance.tcl nativeui/pkgIndex.tcl} {
+foreach name {agent.tcl terminal.tcl tui.tcl tui-keys.tcl gui.tcl text.tcl appearance.tcl nativeui/cursor.tcl nativeui/appearance.tcl nativeui/pkgIndex.tcl} {
     set path [file join $installed $name]
     if {![file isfile $path] || [bytes $path] ne [bytes [file join $root ui $name]]} {
         error "Missing or differing installed frontend: $name"

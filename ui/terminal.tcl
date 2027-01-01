@@ -6,8 +6,10 @@ if {$argv eq {--help}} {
 }
 set tui [expr {[lindex $argv 0] eq "--tui"}]
 if {$tui} {set argv [lrange $argv 1 end]}
+set tuiKeysRequested [expr {$tui && [lindex $argv 0] eq "--keys"}]
+if {$tuiKeysRequested} {set argv [lrange $argv 1 end]}
 if {$tui && $argv eq {--help}} {
-    puts "Usage: tclsh terminal.tcl --tui AGENT PROVIDER URL MODEL"
+    puts {Usage: tclsh terminal.tcl --tui [--keys] AGENT PROVIDER URL MODEL}
     exit 0
 }
 if {[llength $argv] != 4} {
@@ -23,7 +25,8 @@ if {$tui} {
     }
 }
 set tuiNotice {}; set tuiLastOutput {}; set tuiPreviewOutput {}
-set tuiPreviewMode follow; set tuiPreviewPin 0; set tuiPreviewOffset 0
+set tuiPreviewMode follow; set tuiPreviewSaved follow; set tuiPreviewPin 0; set tuiPreviewOffset 0
+set tuiCompact 0; set tuiKeyChannel {}; set tuiKeySnapshot {}; set tuiKeyState {}; set tuiKeyQueue {}
 # Keep the existing line frontend's exact stream behavior. TUI only
 # retains bounded rendered notices; full transcript and draft data are
 # still maintained by their original code.
@@ -42,6 +45,40 @@ proc terminalEmit {args} {
 }
 ::agent::configureUtf8TerminalStreams
 lassign $argv exe provider url model
+proc toggleTuiPreview {} {
+    global tuiPreviewMode tuiPreviewSaved
+    if {$tuiPreviewMode eq "off"} {
+        set tuiPreviewMode $tuiPreviewSaved
+    } else {
+        set tuiPreviewSaved $tuiPreviewMode
+        set tuiPreviewMode off
+    }
+}
+proc hideTuiPreview {} {
+    global tuiPreviewMode tuiPreviewSaved
+    if {$tuiPreviewMode ne "off"} {set tuiPreviewSaved $tuiPreviewMode}
+    set tuiPreviewMode off
+}
+proc renderTerminalTui {promptLabel {editOnly 0}} {
+    global transcript bookmarkBase discarded transcriptPageAnchor draft
+    global tuiPreviewMode tuiPreviewPin tuiPreviewOffset tuiPreviewOutput tuiNotice
+    global completed failed rejected status tuiCompact tuiKeyChannel tuiKeyState tuiRows tuiCols
+    if {!$editOnly} {lassign [::agent::tui::dimensions] tuiRows tuiCols}
+    set renderedPrompt $promptLabel
+    if {$tuiKeyChannel ne {}} {
+        set renderedPrompt [::agent::tui::keys::inputView $promptLabel $tuiKeyState $tuiCols]
+    }
+    if {$editOnly} {
+        puts -nonewline "\033\[$tuiRows;1H\033\[K$renderedPrompt"
+    } else {
+        set preview [::agent::tui::preview $tuiPreviewMode $tuiPreviewPin $tuiPreviewOffset \
+            $transcript $bookmarkBase $discarded $transcriptPageAnchor $draft $tuiPreviewOutput]
+        set summary "Completed $completed | Failed $failed | Rejected $rejected | Draft [::agent::utf8Bytes $draft] bytes | Exit $status"
+        puts -nonewline [::agent::tui::render $tuiRows $tuiCols $transcript $tuiNotice $preview $summary \
+            $renderedPrompt $tuiCompact [expr {$tuiKeyChannel ne {}}]]
+    }
+    flush stdout
+}
 proc safeText {s} {
     regsub -all {[\x00-\x08\x0b-\x1f\x7f-\x9f]} $s {?}
 }
@@ -76,23 +113,58 @@ set draftRedo {}
 set draftCapture idle
 set draftBytes 0
 set draftLines 0
+if {$tuiKeysRequested} {
+    source -encoding utf-8 [file join [file dirname [info script]] tui-keys.tcl]
+    set tuiKeyState [::agent::tui::keys::state]
+    lassign [::agent::tui::keys::openChannel $exe] tuiKeyChannel tuiKeySnapshot
+    if {$tuiKeyChannel eq {}} {terminalEmit "Immediate key input unavailable; use /preview and /compact"}
+}
+try {
 while {1} {
     set promptLabel [expr {$draftCapture eq "idle" ? "> " : "draft> "}]
     if {$tui} {
         if {$tuiNotice ne {}} {set tuiLastOutput $tuiNotice}
-        lassign [::agent::tui::dimensions] rows cols
-        set preview [::agent::tui::preview $tuiPreviewMode $tuiPreviewPin $tuiPreviewOffset \
-            $transcript $bookmarkBase $discarded $transcriptPageAnchor $draft $tuiPreviewOutput]
-        set summary "Completed $completed | Failed $failed | Rejected $rejected | Draft [::agent::utf8Bytes $draft] bytes | Exit $status"
-        puts -nonewline [::agent::tui::render $rows $cols $transcript $tuiNotice $preview $summary $promptLabel]
+        renderTerminalTui $promptLabel
         set tuiNotice {}
     } else {
         terminalEmit -nonewline $promptLabel
+        flush stdout
     }
-    flush stdout
-    if {[gets stdin prompt] < 0} {
+    set inputEnded 0; set inputInvalid {}
+    if {$tuiKeyChannel ne {}} {
+        while {1} {
+            lassign [::agent::tui::keys::readEvent $tuiKeyChannel tuiKeyState tuiKeyQueue] event value
+            switch -- $event {
+                edit {renderTerminalTui $promptLabel 1}
+                f5 {toggleTuiPreview; renderTerminalTui $promptLabel}
+                f6 {set tuiCompact [expr {!$tuiCompact}]; renderTerminalTui $promptLabel}
+                redraw {renderTerminalTui $promptLabel}
+                line {set prompt $value; break}
+                invalid {set inputInvalid $value; break}
+                eof {set inputEnded 1; break}
+                channel-end - channel-error {
+                    terminalEmit "Terminal key input ended unexpectedly"
+                    if {!$status} {set status 1}
+                    set inputEnded 1; break
+                }
+            }
+        }
+    } elseif {[gets stdin prompt]<0} {
+        set inputEnded 1
+    }
+    if {$inputEnded} {
         if {$draftCapture ne "idle"} {terminalEmit "Unfinished draft capture discarded"} elseif {$draft ne ""} {terminalEmit "Unsent draft discarded"}
         break
+    }
+    if {$inputInvalid ne {}} {
+        if {$draftCapture eq "collecting"} {
+            set draft {}; set draftCapture invalid
+            terminalEmit "Invalid or oversized draft capture; use /draft-end or /draft-abort"
+        } elseif {$draftCapture eq "idle"} {
+            terminalEmit $inputInvalid
+            incr rejected; set status 2
+        }
+        continue
     }
     if {$draftCapture ne "idle"} {
         # Even after a rejected line, consume capture input until an
@@ -141,9 +213,10 @@ while {1} {
     if {$tui && [regexp {^/preview(?:[ \t]|$)} $prompt]} {
         set arg [string trim [string range $prompt 8 end]]
         switch -- $arg {
-            {} {set tuiPreviewMode [expr {$tuiPreviewMode eq "off" ? "follow" : "off"}]; set tuiPreviewOffset 0}
-            follow - draft - off {set tuiPreviewMode $arg; set tuiPreviewOffset 0}
-            output {set tuiPreviewMode output; set tuiPreviewOutput $tuiLastOutput; set tuiPreviewOffset 0}
+            {} {toggleTuiPreview}
+            off {hideTuiPreview}
+            follow - draft {set tuiPreviewMode $arg; set tuiPreviewSaved $arg; set tuiPreviewOffset 0}
+            output {set tuiPreviewMode output; set tuiPreviewSaved output; set tuiPreviewOutput $tuiLastOutput; set tuiPreviewOffset 0}
             next - prev {
                 set initial [::agent::tui::preview $tuiPreviewMode $tuiPreviewPin 0 \
                     $transcript $bookmarkBase $discarded $transcriptPageAnchor $draft $tuiPreviewOutput]
@@ -152,14 +225,24 @@ while {1} {
             default {
                 if {[regexp {^line ([0-9]+)$} $arg -> number] &&
                     ![catch {::agent::terminalTranscriptLine [::agent::transcriptLineCount $transcript] $number} line]} {
-                    set tuiPreviewMode line; set tuiPreviewPin [expr {$bookmarkBase+$discarded+$line}]; set tuiPreviewOffset 0
+                    set tuiPreviewMode line; set tuiPreviewSaved line; set tuiPreviewPin [expr {$bookmarkBase+$discarded+$line}]; set tuiPreviewOffset 0
                 } else {terminalEmit "Usage: /preview ?follow|draft|output|line N|next|prev|off?"}
             }
         }
         continue
     }
+    if {$tui && ([regexp {^/compact(?:[ \t]|$)} $prompt] || [string match /compact-* $prompt])} {
+        set arg [string trim [string range $prompt 8 end]]
+        switch -- $arg {
+            {} {set tuiCompact [expr {!$tuiCompact}]}
+            on {set tuiCompact 1}
+            off {set tuiCompact 0}
+            default {terminalEmit "Usage: /compact ?on|off?"}
+        }
+        continue
+    }
     if {$prompt eq "/help"} {
-        if {$tui} {terminalEmit "TUI preview: /preview (toggle), /preview follow|draft|output|line N|next|prev|off"}
+        if {$tui} {terminalEmit "TUI preview: /preview (toggle), /preview follow|draft|output|line N|next|prev|off; /compact ?on|off?"}
         terminalEmit "Local commands: /help, /status, /quit, /transcript, /transcript-info, /transcript-clear, /transcript-find LITERAL, /transcript-find-context LITERAL, /transcript-save PATH"
         terminalEmit "Read a numbered transcript page (up to 40 lines): /transcript-page ?LINE?, /transcript-prev, /transcript-next, /transcript-tail"
         terminalEmit "View or export exact retained rows: /transcript-show-lines FIRST LAST, /transcript-save-lines FIRST LAST PATH"
@@ -925,10 +1008,17 @@ while {1} {
         set transcriptBookmarks [::agent::transcriptBookmarkPositions $transcriptBookmarks [expr {$bookmarkBase + $discarded}] [::agent::transcriptLineCount $transcript]]
     }
 }
+} finally {
+    if {$tuiKeyChannel ne {}} {
+        # Closing the monitoring pipe wakes the native helper, which
+        # restores the exact terminal settings before it exits.
+        if {[::agent::tui::keys::closeChannel $tuiKeyChannel $tuiKeySnapshot]} {if {!$status} {set status 1}}
+        set tuiKeyChannel {}
+    }
+}
 
 if {$tui} {
-    # No alternate screen or terminal input mode is installed; leaving
-    # the workspace does not require restoring termios/console state.
+    # No alternate screen is installed; native key input has been closed.
     puts {}
     if {$tuiNotice ne {}} {puts [safeText $tuiNotice]}
 }

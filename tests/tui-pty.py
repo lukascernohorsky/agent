@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Optional actual Linux PTY qualification; no provider/network requests."""
+import os, sys
+if not sys.platform.startswith("linux") or len(sys.argv) not in (2,3):
+    raise SystemExit("usage: python3 tests/tui-pty.py PATH_TO_AGENT [TCLSH] (Linux PTY only)")
+import pty, fcntl, termios, struct, select, time, signal, tempfile, shutil
+tclsh=sys.argv[2] if len(sys.argv)==3 else "tclsh"
+root=os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+exe=os.path.realpath(sys.argv[1])
+launcher=os.path.join(root,"ui/agent.tcl")
+if not os.path.isfile(exe):
+    raise SystemExit("Build native Agent first")
+temporary=tempfile.TemporaryDirectory(prefix="agent-tui-pty-")
+os.chdir(temporary.name)
+def spawn(arguments, separate_output=False, columns=120):
+    master,slave=pty.openpty()
+    fcntl.ioctl(slave,termios.TIOCSWINSZ,struct.pack("HHHH",24,columns,0,0))
+    original=termios.tcgetattr(slave)
+    pipe=os.pipe() if separate_output else None
+    pid=os.fork()
+    if pid==0:
+        os.setsid()
+        fcntl.ioctl(slave,termios.TIOCSCTTY,0)
+        os.dup2(slave,0);os.dup2(pipe[1] if pipe else slave,1);os.dup2(slave,2)
+        os.close(master);os.close(slave)
+        if pipe: os.close(pipe[0]);os.close(pipe[1])
+        os.environ["TERM"]="xterm-256color"
+        os.environ["LC_ALL"]="C.UTF-8"
+        os.execvp(arguments[0],arguments)
+    if pipe: os.close(pipe[1])
+    return pid,master,slave,original,(pipe[0] if pipe else master)
+def read_until(fd,needle,timeout=8):
+    data=b""
+    until=time.monotonic()+timeout
+    while needle not in data:
+        remaining=until-time.monotonic()
+        if remaining<=0: raise AssertionError((needle,data[-3000:]))
+        readable,_,_=select.select([fd],[],[],remaining)
+        if not readable: continue
+        chunk=os.read(fd,65536)
+        if not chunk: raise AssertionError(("EOF",needle,data[-3000:]))
+        data+=chunk
+    return data
+def wait(pid,timeout=8):
+    until=time.monotonic()+timeout
+    while time.monotonic()<until:
+        p,status=os.waitpid(pid,os.WNOHANG)
+        if p: return os.waitstatus_to_exitcode(status)
+        time.sleep(.02)
+    raise AssertionError(("child did not exit",pid))
+def restored(slave,original):
+    until=time.monotonic()+4
+    while time.monotonic()<until:
+        if termios.tcgetattr(slave)==original: return
+        time.sleep(.02)
+    raise AssertionError(("terminal attributes not restored",termios.tcgetattr(slave),original))
+def raw(slave):
+    flags=termios.tcgetattr(slave)[3]
+    assert not flags & termios.ICANON and not flags & termios.ECHO
+def close(*fds):
+    for fd in set(fds):
+        try: os.close(fd)
+        except OSError: pass
+def cleanup(pid,*fds):
+    # Only the process group created by spawn belongs to this fixture.
+    try:
+        reaped,_=os.waitpid(pid,os.WNOHANG)
+        if not reaped:
+            os.killpg(pid,signal.SIGHUP)
+            wait(pid)
+    except (ChildProcessError,ProcessLookupError):
+        pass
+    finally:
+        close(*fds)
+def start():
+    return spawn([tclsh,launcher,"--tui","--keys",exe,"ollama","http://127.0.0.1:1/no-chat","demo"])
+prompt=b"\x1b[24;1H> |"
+def send(fd,data,needle):
+    os.write(fd,data);return read_until(fd,needle)
+pid,master,slave,original,out=start()
+try:
+    frame=read_until(out,prompt)
+    assert b"F5 preview" in frame and b"F6 compact" in frame
+    raw(slave)
+    send(master,b"/draft-be",b"> /draft-be|")
+    os.write(master,b"\x1b[15")
+    frame=send(master,b"~",b"> /draft-be|")
+    assert b"\x1b[2J" in frame and b"Transcript (read-only)" not in frame
+    frame=send(master,b"\x1b[17~",b"> /draft-be|")
+    assert b"Agent TUI compact" in frame
+    send(master,b"gin\n",b"draft> |")
+    send(master,"č😀x".encode(), "draft> č😀x|".encode())
+    send(master,b"\x1b[D","draft> č😀|x".encode())
+    send(master,b"\x7f","draft> č|x".encode())
+    send(master,"é".encode(),"draft> čé|x".encode())
+    send(master,b"\n",b"draft> |")
+    send(master,b"/draft-end\n",prompt)
+    frame=send(master,b"\x1b[15~",prompt)
+    assert "čéx".encode() in frame and b"Draft (follow)" in frame and b"Agent TUI compact" in frame
+    frame=send(master,b"\x1b[17~",prompt)
+    assert b"Agent TUI compact" not in frame and b"Draft (follow)" in frame
+    frame=send(master,b"/status\n",prompt)
+    assert b"Completed 0" in frame and b"Failed 0" in frame
+    os.write(master,b"/quit\n")
+    assert wait(pid)==0
+    restored(slave,original)
+    print("PASS actual F5/F6 without Enter, partial /draft command, UTF-8 edit, independent compact and preview, no requests, exact restoration")
+finally:
+    cleanup(pid,master,slave,out)
+# Ctrl-D on empty line: normal EOF.
+for label,action in (("Ctrl-D",lambda pid,master:os.write(master,b"\x04")),
+                     ("parent SIGTERM",lambda pid,master:os.kill(pid,signal.SIGTERM)),
+                     ("terminal Ctrl-C",lambda pid,master:os.write(master,b"\x03"))):
+    pid,master,slave,original,out=start()
+    try:
+        read_until(out,prompt);raw(slave)
+        action(pid,master)
+        code=wait(pid)
+        if label=="Ctrl-D": assert code==0,code
+        restored(slave,original)
+        print("PASS",label,"exact terminal restoration",code)
+    finally:cleanup(pid,master,slave,out)
+# Native helper independently: parent pipe loss while no key is pressed.
+for label,action in (("parent pipe close",lambda pid,fd:os.close(fd)),
+                     ("helper SIGTERM",lambda pid,fd:os.kill(pid,signal.SIGTERM))):
+    pid,master,slave,original,out=spawn([exe,"--tui-input"],True)
+    try:
+        read_until(out,b"AGENT_TUI_INPUT 1\n");raw(slave)
+        action(pid,out)
+        code=wait(pid)
+        restored(slave,original)
+        print("PASS",label,"exact terminal restoration",code)
+    finally:cleanup(pid,master,slave,out)
+# Invalid raw input is rejected without provider dispatch and still restores.
+pid,master,slave,original,out=start()
+try:
+    read_until(out,prompt);raw(slave)
+    send(master,b"\x00",b"NUL input is not allowed")
+    frame=send(master,b"\n",prompt)
+    assert b"Rejected 1" in frame and b"Completed 0" in frame
+    os.write(master,b"/quit\n")
+    assert wait(pid)==2
+    restored(slave,original)
+    print("PASS invalid raw line rejects locally, exit 2, exact terminal restoration")
+finally:cleanup(pid,master,slave,out)
+# Older executable refuses private key subcommand; line fallback unchanged.
+legacy=os.path.join(temporary.name,"legacy-key-fixture")
+with open(legacy,"w") as f:f.write("#!/bin/sh\nexit 2\n")
+os.chmod(legacy,0o700)
+pid,master,slave,original,out=spawn([tclsh,launcher,"--tui","--keys",legacy,"ollama","unused","demo"])
+try:
+    frame=read_until(out,b"\x1b[24;1H> ")
+    assert b"Immediate key input unavailable" in frame and b"F5 preview" not in frame
+    assert termios.tcgetattr(slave)==original
+    frame=send(master,b"/compact on\n",b"\x1b[24;1H> ")
+    assert b"Agent TUI compact" in frame
+    os.write(master,b"/quit\n")
+    assert wait(pid)==0
+    restored(slave,original)
+    print("PASS legacy key-helper refusal, canonical /compact fallback, unchanged terminal settings")
+finally:cleanup(pid,master,slave,out)
+# Inert test-only fault injected after native setup proves Tcl finally closes
+# the real helper and restores terminal settings even on exceptions.
+errorui=os.path.join(temporary.name,"error-ui")
+if os.path.exists(errorui): shutil.rmtree(errorui)
+shutil.copytree(os.path.join(root,"ui"),errorui)
+with open(os.path.join(errorui,"tui-keys.tcl"),"a") as f:
+    f.write("\nrename ::agent::tui::keys::readEvent ::agent::tui::keys::readEventOriginal\n")
+    f.write('proc ::agent::tui::keys::readEvent args {error "inert input fixture error"}\n')
+pid,master,slave,original,out=spawn([tclsh,os.path.join(errorui,"agent.tcl"),"--tui","--keys",exe,"ollama","unused","demo"])
+try:
+    frame=read_until(out,b"inert input fixture error")
+    assert b"F5 preview" in frame
+    assert wait(pid)!=0
+    restored(slave,original)
+    print("PASS injected ordinary Tcl input error after helper setup, exact terminal restoration")
+finally:cleanup(pid,master,slave,out)
+for sig in (signal.SIGHUP,signal.SIGQUIT,signal.SIGTSTP):
+    pid,master,slave,original,out=spawn([exe,"--tui-input"],True)
+    try:
+        read_until(out,b"AGENT_TUI_INPUT 1\n");raw(slave)
+        os.kill(pid,sig)
+        assert wait(pid)==128+sig
+        restored(slave,original)
+        print("PASS helper",sig.name,"exact terminal restoration")
+    finally:cleanup(pid,master,slave,out)
+# Parent-side safety net: a test-only wrapper records the one native
+# helper's PID without modifying its actual input protocol.
+killui=os.path.join(temporary.name,"kill-ui")
+if os.path.exists(killui): shutil.rmtree(killui)
+shutil.copytree(os.path.join(root,"ui"),killui)
+with open(os.path.join(killui,"tui-keys.tcl"),"a") as f:
+    f.write("\nrename ::agent::tui::keys::openChannel ::agent::tui::keys::openChannelOriginal\n")
+    f.write('proc ::agent::tui::keys::openChannel {exe} {set result [::agent::tui::keys::openChannelOriginal $exe]; set fd [open helper-pid w]; puts $fd [pid [lindex $result 0]]; close $fd; return $result}\n')
+pid,master,slave,original,out=spawn([tclsh,os.path.join(killui,"agent.tcl"),"--tui","--keys",exe,"ollama","unused","demo"])
+try:
+    read_until(out,prompt);raw(slave)
+    helper=int(open("helper-pid").read().strip())
+    os.kill(helper,signal.SIGKILL)
+    assert wait(pid)!=0
+    restored(slave,original)
+    print("PASS helper-only SIGKILL, parent safety-net exact terminal restoration")
+finally:cleanup(pid,master,slave,out)
+
+# Actual narrow terminal and a pinned response; the one response is an
+# inert local fixture, and only its private key subcommand delegates to
+# the real native Agent. F5/F6 and preview commands must not call it.
+mock=os.path.join(temporary.name,"mock-agent")
+marker=os.path.join(temporary.name,"mock-count")
+with open(mock,"w") as f:
+    f.write("#!/bin/sh\n")
+    f.write('if [ "$1" = "--tui-input" ]; then exec "$AGENT_TUI_NATIVE" "$@"; fi\n')
+    f.write('printf x >> "$AGENT_TUI_MARKER"\nprintf "reply:"\ncat\n')
+os.chmod(mock,0o700)
+os.environ["AGENT_TUI_NATIVE"]=exe
+os.environ["AGENT_TUI_MARKER"]=marker
+pid,master,slave,original,out=spawn([tclsh,launcher,"--tui","--keys",mock,"ollama","unused","demo"],columns=60)
+try:
+    read_until(out,prompt);raw(slave)
+    frame=send(master,b"hello\n",prompt)
+    assert b"Agent: reply:hello" in frame
+    frame=send(master,b"/preview line 2\n",prompt)
+    assert b"2: Agent: reply:hello" in frame
+    frame=send(master,b"\x1b[15~",prompt)
+    assert b"2: Agent: reply:hello" not in frame
+    frame=send(master,b"\x1b[17~",prompt)
+    assert b"Agent TUI compact" in frame
+    frame=send(master,b"\x1b[15~",prompt)
+    assert b"2: Agent: reply:hello" in frame and b"Agent TUI compact" in frame
+    os.write(master,b"/quit\n")
+    assert wait(pid)==0
+    restored(slave,original)
+    assert open(marker,"rb").read()==b"x"
+    print("PASS 60-column actual stacked key UI, pinned preview persists across F5 and F6, one isolated mock response")
+finally:cleanup(pid,master,slave,out)
+temporary.cleanup()

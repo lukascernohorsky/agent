@@ -2,6 +2,7 @@
 #include "agent.h"
 #include "session.h"
 #include "session_archive.h"
+#include "tui_input.h"
 #include "http.h"
 #include "llama_provider.h"
 #include "ollama_tags.h"
@@ -842,6 +843,8 @@ static void history_find(const agent_session *session,const char *query,size_t n
 int main(int argc,char **argv)
 {
     static char prompt[AGENT_LIMIT+1],response[AGENT_LIMIT+1];
+    /* Internal optional terminal input helper never initializes a provider. */
+    if(argc==2 && !strcmp(argv[1],"--tui-input")) return agent_tui_input();
     /* Explicit mode is an alias for the existing dependency-free CLI. */
     if(argc>1 && !strcmp(argv[1],"--cli")) {++argv;--argc;}
     if(argc==2 && !strcmp(argv[1],"--version")) {puts("agent 0.1.0-dev");return 0;}

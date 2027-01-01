@@ -6,6 +6,7 @@ namespace import ::tcltest::test
 set root [file dirname [file dirname [file normalize [info script]]]]
 source -encoding utf-8 [file join $root ui text.tcl]
 source -encoding utf-8 [file join $root ui tui.tcl]
+source -encoding utf-8 [file join $root ui tui-keys.tcl]
 test tui-fit-1 {Clip only the view, escape all terminal control bytes} -body {
     list [::agent::tui::fit abcdef 4] [::agent::tui::fit "a\x1b\[2J\x07b" 20] [::agent::tui::fit abc 0]
 } -result {abc> {a?[2J?b} {}}
@@ -44,6 +45,90 @@ test tui-entry-1 {Mode help works without Tk or provider; redirected TUI is refu
     set rc [catch {exec -- [info nameofexecutable] $launcher --tui nonexistent ollama unused unused << "/quit\n" 2>@1} out opts]
     list [string match {Usage:*--cli|--tui|--gui*} $help] $rc [lindex [dict get $opts -errorcode] 2] [expr {[string first {TUI requires an attached ANSI terminal} $out]>=0}]
 } -result {1 1 2 1}
+# The decoder is independent of terminal availability, so these exercise
+# the same local editing path even on a headless or Windows test runner.
+proc keyFeed {stateName bytes} {
+    upvar 1 $stateName state
+    binary scan $bytes cu* queue
+    set events {}
+    while {$queue ne {}} {
+        set event [::agent::tui::keys::step state queue]
+        if {$event ne {}} {lappend events $event}
+    }
+    return $events
+}
+test tui-keys-1 {F5/F6 are immediate local events even split across reads; no line is submitted} -body {
+    set state [::agent::tui::keys::state]
+    keyFeed state abc
+    set first [keyFeed state "\033\[15"]
+    set f5 [keyFeed state "~"]
+    set f6 [keyFeed state "\033\[17~"]
+    list $first $f5 $f6 [dict get $state line] [dict get $state cursor]
+} -result {{} f5 f6 abc 3}
+test tui-keys-2 {Logical insertion, arrow/home/end, deletion and ordinary Enter preserve line} -body {
+    set state [::agent::tui::keys::state]
+    keyFeed state abc
+    keyFeed state "\033\[D"
+    keyFeed state X
+    keyFeed state "\033\[3~"
+    keyFeed state "\x01"
+    keyFeed state Q
+    keyFeed state "\x05"
+    keyFeed state "\x7f"
+    set result [keyFeed state "\n"]
+    list $result [dict get $state line]
+} -result {{{line Qab}} {}}
+test tui-keys-3 {UTF-8 split records and supplementary character deletion retain exact bytes} -body {
+    set state [::agent::tui::keys::state]
+    keyFeed state [binary format H* f09f]
+    set partial [dict get $state line]
+    keyFeed state [binary format H* 9880]
+    keyFeed state [binary format H* c48d]
+    set exact [binary encode hex [encoding convertto utf-8 [dict get $state line]]]
+    keyFeed state "\033\[D"
+    keyFeed state "\x7f"
+    list $partial $exact [binary encode hex [encoding convertto utf-8 [dict get $state line]]]
+} -result {{} f09f9880c48d c48d}
+test tui-keys-4 {Unknown escape keys do not submit; invalid UTF8 and NUL reject and clear recovers} -body {
+    set state [::agent::tui::keys::state]
+    keyFeed state before
+    set unknown [keyFeed state "\033\[99~"]
+    keyFeed state [binary format H* ff]
+    set invalid [lindex [keyFeed state "\n"] end]
+    keyFeed state "\x00"
+    keyFeed state "\x15"
+    keyFeed state restored
+    list $unknown [lindex $invalid 0] [keyFeed state "\n"]
+} -result {edit invalid {{line restored}}}
+test tui-keys-utf8-escape {Strict Unicode scalar validation and control cancels unfinished escape} -body {
+    set state [::agent::tui::keys::state]
+    keyFeed state [binary format H* eda080]
+    set a [lindex [lindex [keyFeed state "\n"] end] 0]
+    keyFeed state hello
+    keyFeed state "\033\[15"
+    keyFeed state "\x15"
+    keyFeed state valid
+    list $a [keyFeed state "\n"]
+} -result {invalid {{line valid}}}
+test tui-keys-5 {Existing exact prompt byte boundary preserved; Ctrl-D exits only empty line} -body {
+    set state [::agent::tui::keys::state]
+    ::agent::tui::keys::insertText state [string repeat x [::agent::promptByteLimit]]
+    set n [dict get $state bytes]
+    ::agent::tui::keys::insertText state x
+    set result [::agent::tui::keys::finish state]
+    list $n [lindex $result 0] [::agent::utf8Bytes [lindex $result 1]] [keyFeed state "\x04"]
+} -result {1048576 line 1048577 eof}
+test tui-keys-6 {Compact presentation is independent from preview selection and retains status} -body {
+    set preview [list "Pinned preview" [list "selected"]]
+    set normal [::agent::tui::render 24 120 "one\ntwo\n" notice $preview "status line" "> " 0 1]
+    set compact [::agent::tui::render 24 120 "one\ntwo\n" notice $preview "status line" "> " 1 1]
+    list [expr {[string first "F5 preview" $normal]>=0}]         [expr {[string first "Agent TUI compact" $compact]>=0}]         [expr {[string first "Pinned preview" $compact]>=0 && [string first "selected" $compact]>=0}]         [expr {[string first "status line" $compact]>=0}]
+} -result {1 1 1 1}
+test tui-keys-7 {Requested raw mode on redirected input refuses before helper or provider} -body {
+    set launcher [file join $root ui agent.tcl]
+    set rc [catch {exec -- [info nameofexecutable] $launcher --tui --keys nonexistent ollama unused unused << "/quit\n" 2>@1} out opts]
+    list $rc [lindex [dict get $opts -errorcode] 2] [expr {[string first {TUI requires an attached ANSI terminal} $out]>=0}]
+} -result {1 2 1}
 set failed $::tcltest::numTests(Failed)
 ::tcltest::cleanupTests
 exit [expr {$failed ? 1 : 0}]
