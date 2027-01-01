@@ -34,7 +34,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git -C .ci-libai rev-parse HEAD)" = 72da4b01101a926e5b22ab673a3a88a12b38eff75c14a3f008a02436fa9a3d39
-          test "$(git -C .ci-libai rev-parse 'HEAD^{tree}')" = 6701a4e9d821a9bdd8a636d61fbd9ed0b0ccdad5348ce26da1e9b826b91df0fb
+          test "$(git -C .ci-libai rev-parse 'HEAD^{tree}')" = 785fb1a2915b0b1231b715986b99efc4200e61f90f63c4f8c6830275e4fbe08c
           git -C .ci-libai rev-parse HEAD
           git -C .ci-libai rev-parse 'HEAD^{tree}'
       - name: Build libai
@@ -75,7 +75,7 @@ jobs:
           set -euo pipefail
           git rev-parse HEAD
           test "$(git -C .ci-libai rev-parse HEAD)" = 72da4b01101a926e5b22ab673a3a88a12b38eff75c14a3f008a02436fa9a3d39
-          test "$(git -C .ci-libai rev-parse 'HEAD^{tree}')" = 6701a4e9d821a9bdd8a636d61fbd9ed0b0ccdad5348ce26da1e9b826b91df0fb
+          test "$(git -C .ci-libai rev-parse 'HEAD^{tree}')" = 785fb1a2915b0b1231b715986b99efc4200e61f90f63c4f8c6830275e4fbe08c
       - name: Native build and GUI qualification on FreeBSD 15.2
         uses: vmactions/freebsd-vm@ce0e1b31d546d0c27ad43c9ec18f10bca2487915 # v1.6.1
         with:
