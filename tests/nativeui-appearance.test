@@ -125,6 +125,49 @@ test nativeui-icon-2 {Rectangle boundaries scale consistently and remain in boun
         [::nativeui::appearance::icon_rectangle 12 18 {3 3 4 4}] \
         [::nativeui::appearance::icon_rectangle 12 18 {4 4 5 5}]
 } -result {{6 3 17 5} {0 0 32 32} {5 5 6 6} {6 6 8 8}}
+test nativeui-windows-scheme-1 {Windows prefers an actual application setting without changing native widget theme} -body {
+    set plan [::nativeui::appearance::probe_plan win32 {clam vista winnative} {} ::nativeui::cursor::executable]
+    list [dict get $plan desktop] [dict get $plan nativeTheme] [dict get $plan probes] \
+        [lmap value {0 1 {} 2 -1 bad} {::nativeui::appearance::windows_scheme_value $value}] \
+        [lmap value {prefer-dark prefer-light} {
+            lindex [dict get [::nativeui::appearance::profile $plan [dict create scheme $value]] palette] 0
+        }]
+} -result {windows vista {scheme windows-application-color-scheme} {prefer-dark prefer-light {} {} {} {}} {{#242424} #ffffff}}
+test nativeui-windows-scheme-2 {Missing Windows setting preserves the last successful color evidence} -body {
+    set plan [::nativeui::appearance::probe_plan win32 {clam vista} {} ::nativeui::cursor::executable]
+    lassign [::nativeui::appearance::remember_values {} {} $plan {scheme prefer-dark}] desktop values a
+    lassign [::nativeui::appearance::remember_values $desktop $values $plan {scheme {}}] desktop values b
+    lassign [::nativeui::appearance::remember_values $desktop $values $plan {scheme prefer-light}] desktop values c
+    lmap profile [list $a $b $c] {lindex [dict get $profile palette] 0}
+} -result {{#242424} #242424 #ffffff}
+::tcltest::testConstraint windowsRegistry [expr {$::tcl_platform(platform) eq "windows"}]
+test nativeui-windows-scheme-3 {Real optional Windows preference adapter matches read-only registry lookup or fallback} -constraints windowsRegistry -body {
+    set expected {}
+    if {![catch {
+        package require registry
+        ::registry get {HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize} AppsUseLightTheme
+    } value]} {set expected [::nativeui::appearance::windows_scheme_value $value]}
+    expr {[::nativeui::appearance::query windows-application-color-scheme] eq $expected}
+} -result 1
+::tcltest::testConstraint nonWindows [expr {$::tcl_platform(platform) ne "windows"}]
+test nativeui-windows-scheme-4 {Non-Windows adapter never loads registry or launches a settings command} -constraints nonWindows -body {
+    list [::nativeui::appearance::query windows-application-color-scheme] [package provide registry]
+} -result {{} {}}
+test agent-nativeui-windows-timer {Windows system change reuses the real monitor without resetting transcript zoom} -body {
+    proc tk {sub} {return win32}
+    set before $::repaints
+    set fonts [llength $::fontChanges]
+    set ::values {windows-application-color-scheme prefer-dark}
+    refresh_now
+    set dark $::agent::appearance::effectiveMode
+    set ::values {windows-application-color-scheme prefer-light}
+    refresh_now
+    refresh_now
+    set light $::agent::appearance::effectiveMode
+    ::agent::appearance::stop_monitor
+    proc tk {sub} {return x11}
+    list $dark $light [expr {$::repaints-$before}] [expr {[llength $::fontChanges]-$fonts}] $::transcriptSize
+} -result {Dark Light 2 0 26}
 set failed $::tcltest::numTests(Failed)
 ::tcltest::cleanupTests
 exit [expr {$failed != 0}]

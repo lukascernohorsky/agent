@@ -2,7 +2,26 @@
 # Shared UI-only appearance sampling and lifecycle. Identical source in
 # IDE/library/nativeui and Agent/ui/nativeui. No Tk or subprocess on load.
 namespace eval ::nativeui::appearance {}
+# Read only the current user's application color preference. Tcl's
+# optional native registry package needs no process launch; never write
+# the registry, and keep the toolkit fallback when it is unavailable.
+proc ::nativeui::appearance::windows_scheme_value {value} {
+    switch -- $value {
+        0 {return prefer-dark}
+        1 {return prefer-light}
+        default {return {}}
+    }
+}
+proc ::nativeui::appearance::windows_scheme {} {
+    if {$::tcl_platform(platform) ne "windows"} {return {}}
+    if {[catch {
+        package require registry
+        ::registry get {HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize} AppsUseLightTheme
+    } value]} {return {}}
+    return [windows_scheme_value $value]
+}
 proc ::nativeui::appearance::query {args} {
+    if {$args eq {windows-application-color-scheme}} {return [windows_scheme]}
     return [string trim [::nativeui::cursor::query {*}$args] "'\" \n\r"]
 }
 proc ::nativeui::appearance::probe_plan {ws themes environment executable} {
@@ -17,6 +36,7 @@ proc ::nativeui::appearance::probe_plan {ws themes environment executable} {
     switch -- $ws {
         win32 {
             set desktop windows
+            dict set probes scheme {windows-application-color-scheme}
             foreach theme {vista xpnative winnative} {
                 if {$theme in $themes} {set nativeTheme $theme; break}
             }

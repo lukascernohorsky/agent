@@ -396,3 +396,24 @@ XFixes static and dynamic image gates remain unchanged.
 syntetický Linux/X11 snapshot. Skutečné Windows/Aqua zachovávají fallback;
 případ prázdné proměnné nevyžaduje její zápis do prostředí Windows.
 Skutečná grafická kvalifikace XFixes se nemění.
+
+### Windows application color preference
+
+The shared GUI-only appearance adapter optionally reads the current
+user's `AppsUseLightTheme` setting through Tcl's native registry
+package. It never writes registry settings or starts a process, and
+missing or unknown values retain the normal toolkit fallback (or the
+last successful observation). The existing cancellable monitor updates
+the application's System palette without restarting windows or
+resetting content fonts. Native Windows ttk theme selection is unchanged;
+this does not claim that classic Tk/ttk renders every Windows dark
+dialog natively. CLI/headless and libai remain unchanged. The portable
+timer model exercises dark/light transitions; actual Windows CI reads
+the registry without changing the user or runner settings.
+
+**CZ:** Volitelný nativní adaptér Tcl pouze čte uživatelské nastavení
+`AppsUseLightTheme`. Nemění registr ani systém, nepřidává povinnou
+závislost. Režim System průběžně aktualizuje paletu aplikace a zachovává
+uživatelské písmo, zoom a výběr nativního ttk motivu. Model testuje
+přechod tmavá/světlá, skutečný Windows test čte výchozí hodnotu bez
+její změny. Nejde o tvrzení, že každý nativní dialog již má tmavý vzhled.
