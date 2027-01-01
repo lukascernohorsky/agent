@@ -129,18 +129,18 @@ proc ::nativeui::cursor::hints {platform os environment} {
 }
 # Call in the GUI entry point before initializing Tk. Direct wish already
 # initialized Tk; changing hints at that point would be misleading.
-proc ::nativeui::cursor::capture_provenance {} {
+proc ::nativeui::cursor::capture_provenance {environment} {
     variable provenance
     variable lockedEnv
     if {$provenance} {return}
     set provenance 1
     foreach key {XCURSOR_THEME XCURSOR_SIZE} {
-        if {[info exists ::env($key)]} {dict set lockedEnv $key $::env($key)}
+        if {[dict exists $environment $key]} {dict set lockedEnv $key [dict get $environment $key]}
     }
 }
 proc ::nativeui::cursor::preflight {} {
     variable cursorValues
-    capture_provenance
+    capture_provenance [array get ::env]
     if {[package provide Tk] ne {}} {return {}}
     set result [hints $::tcl_platform(platform) $::tcl_platform(os) [array get ::env]]
     set cursorValues [dict merge $cursorValues $result]
@@ -201,7 +201,7 @@ proc ::nativeui::cursor::init_native {} {
         bind all <Destroy> +[list ::nativeui::cursor::window_destroyed %W]
         set nativeBound 1
     }
-    capture_provenance
+    capture_provenance [array get ::env]
     schedule_cursor_probe
     # The root already exists; the bridge can set its native client-window
     # cursor before mapping, then apply to later dialogs at Map/Enter.
@@ -210,14 +210,16 @@ proc ::nativeui::cursor::init_native {} {
 # Resample only originally-unlocked desktop settings. The preflight
 # process-local hints are not mistaken for user overrides, and subsequent
 # sampling never modifies env or the display-wide Xcursor defaults.
-proc ::nativeui::cursor::dynamic_plan {} {
+proc ::nativeui::cursor::dynamic_plan {{platform {}} {os {}}} {
+    if {$platform eq {}} {set platform $::tcl_platform(platform)}
+    if {$os eq {}} {set os $::tcl_platform(os)}
     variable lockedEnv
     set environment [array get ::env]
     foreach key {XCURSOR_THEME XCURSOR_SIZE} {
         dict unset environment $key
         if {[dict exists $lockedEnv $key]} {dict set environment $key [dict get $lockedEnv $key]}
     }
-    return [probe_plan $::tcl_platform(platform) $::tcl_platform(os) $environment]
+    return [probe_plan $platform $os $environment]
 }
 proc ::nativeui::cursor::stop_cursor_probe {} {
     variable cursorTimer

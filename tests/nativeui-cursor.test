@@ -197,8 +197,15 @@ set ::mockWs x11
 set ::nativeui::cursor::provenance 0
 set ::nativeui::cursor::lockedEnv {}
 unset -nocomplain ::env(XCURSOR_THEME) ::env(XCURSOR_SIZE)
-set ::env(XCURSOR_THEME) {}
-::nativeui::cursor::capture_provenance
+# Tcl on Windows cannot reliably round-trip an empty environment variable.
+# Test lock provenance from an explicit portable environment snapshot, and
+# keep the real process environment nonempty for the no-mutation assertion.
+set ::env(XCURSOR_THEME) Adwaita
+::nativeui::cursor::capture_provenance {XCURSOR_THEME {}}
+# Model an X11/XFCE desktop on every host; use the actual planner with
+# explicit platform inputs, not the native Windows/Aqua capability gate.
+rename ::nativeui::cursor::dynamic_plan ::nativeui::cursor::real_dynamic_plan
+proc ::nativeui::cursor::dynamic_plan {} {::nativeui::cursor::real_dynamic_plan unix Linux}
 # This is a startup-injected size, not an original user override.
 set ::env(XCURSOR_SIZE) 36
 set ::nativeui::cursor::cursorValues {XCURSOR_SIZE 36}
@@ -226,7 +233,7 @@ test nativeui-cursor-17 {Changed unlocked size refreshes only inherited root/dia
     set ::mockCalls {}
     sample_cursor
     list $::nativeui::cursor::cursorValues $::mockCalls $::env(XCURSOR_THEME) $::env(XCURSOR_SIZE)
-} -result {{XCURSOR_SIZE 48} {{. {} 48} {.dialog {} 48}} {} 36}
+} -result {{XCURSOR_SIZE 48} {{. {} 48} {.dialog {} 48}} Adwaita 36}
 test nativeui-cursor-18 {Repeated or malformed sample never redraws or resets known cursor} -body {
     set ::mockCalls {}
     sample_cursor
@@ -252,6 +259,11 @@ test nativeui-cursor-20 {Root teardown invalidates queued probe while child dest
     ::nativeui::cursor::begin_cursor_probe $old
     list $armed $::nativeui::cursor::cursorTimer $::mockCalls
 } -result {1 {} {}}
+test nativeui-cursor-21 {Actual planner retains unsupported platform fallback even with X11 fixture hints} -body {
+    list [::nativeui::cursor::real_dynamic_plan windows Windows] [::nativeui::cursor::real_dynamic_plan unix Darwin]
+} -result {{} {}}
+rename ::nativeui::cursor::dynamic_plan {}
+rename ::nativeui::cursor::real_dynamic_plan ::nativeui::cursor::dynamic_plan
 set failed $::tcltest::numTests(Failed)
 ::tcltest::cleanupTests
 exit [expr {$failed != 0}]

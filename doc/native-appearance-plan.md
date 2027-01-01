@@ -384,3 +384,15 @@ This is a real rendered-cursor state transition test with injected setting
 values, not a claim of a native desktop notification or per-monitor DPI
 integration. Actual native qualification remains pending for this change;
 Windows/Aqua and ordinary adapter-free builds retain the existing fallback.
+
+The portable timer/provenance model supplies an explicit synthetic Linux/X11
+platform and environment snapshot on every host. The actual Windows/Aqua
+production planner still reports unsupported for the optional X11 adapter.
+The snapshot covers an explicit empty theme without requiring a Windows
+process environment to round-trip an empty variable. The actual Debian
+XFixes static and dynamic image gates remain unchanged.
+
+**CZ:** Přenositelný model časovače a původu nastavení používá výslovný
+syntetický Linux/X11 snapshot. Skutečné Windows/Aqua zachovávají fallback;
+případ prázdné proměnné nevyžaduje její zápis do prostředí Windows.
+Skutečná grafická kvalifikace XFixes se nemění.
