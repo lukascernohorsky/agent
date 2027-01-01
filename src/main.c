@@ -528,6 +528,51 @@ static int positive_generation_limit(const char *s,size_t *out)
     return 0;
 }
 #endif
+/* All bounded CLI options use the same environment semantics. On Windows,
+ * the CRT may drop explicit empty values and uses a locale-specific code
+ * page for nonempty values. Read the actual native UTF-16 block instead
+ * and keep exact UTF-8 bytes for the lifetime of the option parser.
+ * Option names are fixed ASCII constants and a read error is invalid,
+ * never an implicit default. POSIX already exposes the original bytes. */
+#ifdef _WIN32
+static char *option_env_values[16];
+static size_t option_env_count;
+static void option_env_cleanup(void)
+{
+    while(option_env_count) free(option_env_values[--option_env_count]);
+}
+#endif
+static const char *agent_option_env(const char *name)
+{
+#ifdef _WIN32
+    WCHAR key[64];
+    size_t n=strlen(name);
+    if(n>=sizeof(key)/sizeof(key[0])) return "";
+    for(size_t i=0;i<=n;++i) key[i]=(unsigned char)name[i];
+    SetLastError(ERROR_SUCCESS);
+    DWORD required=GetEnvironmentVariableW(key,NULL,0);
+    if(!required) return GetLastError()==ERROR_ENVVAR_NOT_FOUND ? NULL : "";
+    /* Win32 environment values are at most 32767 characters including
+     * terminator. Keep allocations bounded; empty is already invalid. */
+    if(required>32767 || option_env_count>=sizeof(option_env_values)/sizeof(option_env_values[0])) return "";
+    WCHAR *wide=malloc((size_t)required*sizeof(*wide));
+    if(!wide) return "";
+    DWORD length=GetEnvironmentVariableW(key,wide,required);
+    if(!length || length>=required) {free(wide);return "";}
+    int bytes=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,wide,-1,NULL,0,NULL,NULL);
+    if(bytes<=0) {free(wide);return "";}
+    char *value=malloc((size_t)bytes);
+    if(!value) {free(wide);return "";}
+    int actual=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,wide,-1,value,bytes,NULL,NULL);
+    free(wide);
+    if(actual!=bytes || (!option_env_count && atexit(option_env_cleanup))) {free(value);return "";}
+    option_env_values[option_env_count++]=value;
+    return value;
+#else
+    return getenv(name);
+#endif
+}
+
 /* Sampling is opt-in by environment variable presence, including zero
  * values where permitted. Parse fixed-point integers without locale,
  * signs, floating-point, whitespace or implicit defaults. */
@@ -553,7 +598,7 @@ static int sampling_read(libai_sampling_options *out)
     const unsigned flags[]={LIBAI_SAMPLING_TEMPERATURE,LIBAI_SAMPLING_TOP_P,LIBAI_SAMPLING_TOP_K,LIBAI_SAMPLING_SEED};
     size_t values[4]={0};unsigned enabled=0;
     for(size_t i=0;i<4;i++) {
-        const char *value=getenv(sampling_env[i]);
+        const char *value=agent_option_env(sampling_env[i]);
         if(!value) continue;
         if(bounded_decimal(value,min[i],max[i],&values[i])) {
             fprintf(stderr,"Invalid %s (expected integer %zu..%zu)\n",sampling_env[i],min[i],max[i]);return -1;
@@ -877,20 +922,7 @@ int main(int argc,char **argv)
         return 2;
     }
 #endif
-#ifdef _WIN32
-    /* Read the native process block: unlike the CRT environment view,
-     * it retains the distinction between absent and explicitly empty.
-     * Only one-character ASCII values are valid; no allocation needed. */
-    WCHAR cache_value[2];
-    SetLastError(ERROR_SUCCESS);
-    DWORD cache_length=GetEnvironmentVariableW(L"AGENT_CACHE_DETAILS",cache_value,2);
-    DWORD cache_error=GetLastError();
-    const char *cache_option=cache_length==0 && cache_error==ERROR_ENVVAR_NOT_FOUND ? NULL :
-        cache_length==1 && cache_value[0]==L'0' ? "0" :
-        cache_length==1 && cache_value[0]==L'1' ? "1" : "";
-#else
-    const char *cache_option=getenv("AGENT_CACHE_DETAILS");
-#endif
+    const char *cache_option=agent_option_env("AGENT_CACHE_DETAILS");
     int cache_details=cache_option && !strcmp(cache_option,"1");
     if(cache_option && strcmp(cache_option,"0") && !cache_details) {
         fputs("Invalid AGENT_CACHE_DETAILS (expected 0 or 1)\n",stderr);return 2;
@@ -904,7 +936,7 @@ int main(int argc,char **argv)
     }
 #endif
     size_t context_capacity=0;
-    const char *configured=getenv("AGENT_CONTEXT_TOKENS");
+    const char *configured=agent_option_env("AGENT_CONTEXT_TOKENS");
     if(configured) {
         for(const char *p=configured;*p;p++) {
             if(*p<'0'||*p>'9'||context_capacity>(SIZE_MAX-(size_t)(*p-'0'))/10) {
@@ -915,7 +947,7 @@ int main(int argc,char **argv)
         if(!context_capacity) {fputs("Invalid AGENT_CONTEXT_TOKENS\n",stderr);return 2;}
     }
     size_t context_reserve=0;
-    const char *reserve=getenv("AGENT_CONTEXT_RESERVE");
+    const char *reserve=agent_option_env("AGENT_CONTEXT_RESERVE");
     if(reserve) {
         if(!*reserve) {fputs("Invalid AGENT_CONTEXT_RESERVE\n",stderr);return 2;}
         for(const char *p=reserve;*p;p++) {
@@ -929,8 +961,8 @@ int main(int argc,char **argv)
         }
     }
     size_t requested_ctx=0,requested_predict=0;
-    const char *ctx_option=getenv("AGENT_OLLAMA_NUM_CTX");
-    const char *predict_option=getenv("AGENT_OLLAMA_NUM_PREDICT");
+    const char *ctx_option=agent_option_env("AGENT_OLLAMA_NUM_CTX");
+    const char *predict_option=agent_option_env("AGENT_OLLAMA_NUM_PREDICT");
     if(ctx_option || predict_option) {
         if(strcmp(argv[1],"ollama")) {
             fputs("Ollama generation settings require provider ollama\n",stderr);
@@ -949,7 +981,7 @@ int main(int argc,char **argv)
 #endif
     }
     size_t requested_llama_max=0;
-    const char *llama_option=getenv("AGENT_LLAMA_MAX_TOKENS");
+    const char *llama_option=agent_option_env("AGENT_LLAMA_MAX_TOKENS");
     if(llama_option) {
         if(strcmp(argv[1],"llama")) {
             fputs("llama generation settings require provider llama\n",stderr);
@@ -969,9 +1001,9 @@ int main(int argc,char **argv)
     if(sampling_read(&sampling)) return 2;
 #else
     for(size_t i=0;i<sizeof sampling_env/sizeof sampling_env[0];i++)
-        if(getenv(sampling_env[i])) {fputs("Sampling settings require a newer libai build\n",stderr);return 2;}
+        if(agent_option_env(sampling_env[i])) {fputs("Sampling settings require a newer libai build\n",stderr);return 2;}
 #endif
-    const char *response_format=getenv("AGENT_RESPONSE_FORMAT");
+    const char *response_format=agent_option_env("AGENT_RESPONSE_FORMAT");
     int response_json=response_format && !strcmp(response_format,"json-object");
     if(response_format && !response_json && strcmp(response_format,"text")) {
         fputs("Invalid AGENT_RESPONSE_FORMAT (expected text or json-object)\n",stderr);return 2;
@@ -985,7 +1017,7 @@ int main(int argc,char **argv)
     char stop_bytes[LIBAI_STOP_MAX_COUNT][LIBAI_STOP_MAX_BYTES];
     ide_chat_text stop_items[LIBAI_STOP_MAX_COUNT];
     for(size_t i=0;i<sizeof stop_env/sizeof stop_env[0];++i) {
-        const char *value=getenv(stop_env[i]);
+        const char *value=agent_option_env(stop_env[i]);
         if(!value) continue;
         size_t n=0;
         while(n<LIBAI_STOP_MAX_BYTES && value[n]) ++n;
@@ -1002,7 +1034,7 @@ int main(int argc,char **argv)
     }
 #else
     for(size_t i=0;i<sizeof stop_env/sizeof stop_env[0];++i)
-        if(getenv(stop_env[i])) {fputs("Stop sequences require a newer libai build\n",stderr);return 2;}
+        if(agent_option_env(stop_env[i])) {fputs("Stop sequences require a newer libai build\n",stderr);return 2;}
 #endif
     if(ide_http_init()) return 1;
     ide_ollama_config o={NULL,120000,argv[2]};

@@ -48,9 +48,13 @@ clean:
 force-agent-build:
 
 TCLSH ?= tclsh
+build/cache-env$(EXEEXT): tests/cache-env.c Makefile
+	mkdir -p build
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra tests/cache-env.c -o $@
+
 integration:
 	$(TCLSH) ci/check-native-host.tcl
-	$(MAKE) all check
+	$(MAKE) all check build/cache-env$(EXEEXT)
 	$(TCLSH) tests/interactive-status.tcl ./build/agent$(EXEEXT)
 	$(TCLSH) "$(LIBAI_FIXTURE)" $(TCLSH) tests/loopback.tcl ./build/agent$(EXEEXT)
 	$(TCLSH) "$(LIBAI_FIXTURE)" $(TCLSH) tests/runtime-context-loopback.tcl ./build/agent$(EXEEXT)
@@ -154,7 +158,7 @@ check-native-draft:
 check-cache-details:
 	$(TCLSH) ci/check-native-host.tcl
 	$(MAKE) all TOKEN_USAGE_CPPFLAGS=
-	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra tests/cache-env.c -o build/cache-env$(EXEEXT)
+	$(MAKE) build/cache-env$(EXEEXT)
 	$(TCLSH) tests/cache-local.tcl ./build/agent$(EXEEXT) ./build/cache-env$(EXEEXT)
 	$(MAKE) all TOKEN_USAGE_CPPFLAGS=-DAGENT_ENABLE_TOKEN_USAGE
 	$(TCLSH) tests/cache-local.tcl ./build/agent$(EXEEXT) ./build/cache-env$(EXEEXT)

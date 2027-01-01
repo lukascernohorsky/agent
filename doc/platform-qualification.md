@@ -567,3 +567,48 @@ The 25 page/key-policy controls cover both long ASCII and Unicode data;
 these are inert native-command model controls, not Aqua/Windows GUI
 qualification. The existing 149 native GUI tests are retained, plus the
 new 150th page-navigation/selection regression.
+
+### CI #12 native option environment qualification
+
+Candidate `44beef60` completed all five Unix lanes and the entire native
+macOS lane (150/150 GUI tests). Windows passed text 168/168, GUI 150/150,
+cursor 4/4 and both token modes of the native cache-option fixture.
+The later interactive generation preflight stopped at an intentionally
+empty Tcl environment assignment on Windows. The cache-only correction
+has therefore been generalized to all 15 bounded CLI environment options:
+cache, context capacity/reserve, three generation settings, four sampling
+settings, response format and four stop sequences. Native Win32 reads
+distinguish absent/default from explicitly empty/invalid and convert
+the actual UTF-16 values to exact UTF-8 rather than a legacy code page.
+The existing POSIX byte path, parser bounds, provider restrictions and
+unsupported-feature diagnostics are unchanged.
+
+All explicit-empty tests use the same test-only native launcher where
+available, setting only an allowlisted option and running the adjacent
+built agent with fixed provider and local fixture arguments. Invalid
+loopback cases still use their original isolated invalid route and
+require exit 2, empty stdout and diagnostic. Context empty/invalid cases
+and each empty stop slot are covered; all previous nonempty values,
+wire checks and both compile-time modes remain. The installed-binary
+test temporarily places the launcher next to the identical staged
+agent and removes it even on failure; it is not an installed product.
+Local strict C17 builds with token usage off and on passed the actual
+cache/interactive/context/response/stop local tests and all three
+isolated sampling/response/stop HTTP fixtures for both adapters in both
+build modes. The identical staged executable also passed the two local
+installed tests, with the temporary fixture removed. Actual Windows
+runtime qualification is pending.
+
+Česky: CI #12 prošlo na macOS i pěti Unix systémech. Windows prošlo 150/150
+GUI, 168/168 textových testů a nativním testem cache v obou režimech,
+ale narazilo na další prázdnou proměnnou prostředí v testu generování.
+Oprava nyní sjednocuje všech 15 omezených konfiguračních voleb a přesný
+UTF-8 převod nativního prostředí Windows. Původní neplatné i platné
+hodnoty, lokální testovací server a oba režimy jsou zachovány;
+nativní Windows ověření stále čeká.
+
+Independent local verification against the exact installed SDK also passed
+strict C17 `make integration`, `check-cache-details` in both configurations,
+and the token-enabled interactive status, response-format and stop-option
+local tests. The native Windows UCRT run remains required for every mode;
+no empty-variable case is treated as an optional skip.

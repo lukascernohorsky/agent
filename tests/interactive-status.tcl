@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 source [file join [file dirname [file dirname [file normalize [info script]]]] ci freebsd-baseline.tcl]
 ::agent::ci::checkNativeHost
+source [file join [file dirname [info script]] option-env.tcl]
 # Local preflight: neither input fits a complete turn, so the provider
 # is never called. Verify the distinct interactive input error status.
 if {$argc != 1} {error "usage: interactive-status.tcl PATH_TO_AGENT"}
@@ -46,9 +47,10 @@ set ::env(AGENT_CONTEXT_TOKENS) 32768
 set ::env(AGENT_CONTEXT_RESERVE) 4096
 set help [exec -- $exe --help]
 set supports [expr {[string first {Ollama generation options: AGENT_OLLAMA_NUM_CTX, AGENT_OLLAMA_NUM_PREDICT.} $help] >= 0}]
-proc diagnostic {provider expect fragment} {
+proc diagnostic {provider expect fragment {emptyKey {}}} {
     global exe
-    set rc [catch {exec -- $exe $provider http://127.0.0.1:1/api/chat local-demo --interactive << "/provider\n/context\n/quit\n" 2>@1} out opts]
+    set args [::agent::test::optionArgs [list $exe $provider http://127.0.0.1:1/api/chat local-demo --interactive] $emptyKey generation]
+    set rc [catch {exec -- {*}$args << "/provider\n/context\n/quit\n" 2>@1} out opts]
     set status [expr {$rc ? [lindex [dict get $opts -errorcode] 2] : 0}]
     if {$status != $expect || [string first $fragment $out] < 0} {
         error "Unexpected local generation configuration: $status $out"
@@ -81,8 +83,8 @@ if {$supports} {
     foreach key {AGENT_OLLAMA_NUM_CTX AGENT_OLLAMA_NUM_PREDICT} {
         unset -nocomplain ::env(AGENT_OLLAMA_NUM_CTX) ::env(AGENT_OLLAMA_NUM_PREDICT)
         foreach value {{} 0 -1 +1 abc 999999999999999999999999999999999999} {
-            set ::env($key) $value
-            diagnostic ollama 2 "Invalid $key"
+            set empty [::agent::test::setOptionValues [list $key $value]]
+            diagnostic ollama 2 "Invalid $key" $empty
         }
     }
 } else {
@@ -98,14 +100,33 @@ diagnostic ollama 2 {llama generation settings require provider llama}
 if {$supportsLlama} {
     diagnostic llama 0 {Requested llama max_tokens: 4096 (not verified)}
     foreach value {{} 0 -1 +1 abc 999999999999999999999999999999999999} {
-        set ::env(AGENT_LLAMA_MAX_TOKENS) $value
-        diagnostic llama 2 {Invalid AGENT_LLAMA_MAX_TOKENS}
+        set empty [::agent::test::setOptionValues [list AGENT_LLAMA_MAX_TOKENS $value]]
+        diagnostic llama 2 {Invalid AGENT_LLAMA_MAX_TOKENS} $empty
     }
 } else {
     diagnostic llama 2 {llama generation settings require a newer libai build}
 }
 unset ::env(AGENT_LLAMA_MAX_TOKENS)
 puts "PASS: local opt-in llama generation configuration and validation"
+
+# Both context values are bounded options. Present-empty is invalid,
+# absent is the default, and reserve zero remains a valid explicit value.
+foreach provider {ollama llama} {
+    foreach key {AGENT_CONTEXT_TOKENS AGENT_CONTEXT_RESERVE} {
+        foreach value {{} -1 +1 abc 999999999999999999999999999999999999} {
+            set ::env(AGENT_CONTEXT_TOKENS) 32768
+            set ::env(AGENT_CONTEXT_RESERVE) 4096
+            set empty [::agent::test::setOptionValues [list $key $value]]
+            diagnostic $provider 2 "Invalid $key" $empty
+        }
+    }
+    set ::env(AGENT_CONTEXT_TOKENS) 32768
+    set ::env(AGENT_CONTEXT_RESERVE) 0
+    diagnostic $provider 0 {Runtime context capacity: unknown}
+}
+set ::env(AGENT_CONTEXT_TOKENS) 32768
+set ::env(AGENT_CONTEXT_RESERVE) 4096
+puts "PASS: context option empty/invalid values and explicit zero reserve"
 
 foreach provider {ollama llama} {
     set channel [file tempfile diagnostic]

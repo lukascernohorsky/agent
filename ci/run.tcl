@@ -91,8 +91,14 @@ if {$libai ne {}} {
         }
         if {[lindex $binaryBytes 0] ne [lindex $binaryBytes 1]} {error "Installed agent differs from qualified executable"}
         run $installed --help-commands
-        run [info nameofexecutable] tests/response-format-local.tcl $installed
-        run [info nameofexecutable] tests/stop-local.tcl $installed
+        # The launcher is a test fixture, never an installed product file.
+        set stagedLauncher [file join [file dirname $installed] cache-env$exeext]
+        if {[file exists $stagedLauncher]} {error "Unexpected installed test launcher"}
+        try {
+            file copy [file join $root build cache-env$exeext] $stagedLauncher
+            run [info nameofexecutable] tests/response-format-local.tcl $installed
+            run [info nameofexecutable] tests/stop-local.tcl $installed
+        } finally {file delete -- $stagedLauncher}
         run $make {*}$makeFlags install-frontends DESTDIR=$stage PREFIX=/usr/local
         run [info nameofexecutable] tests/install-frontends.tcl [file join $stage usr local]
         set installedUi [file join $stage usr local share agent]

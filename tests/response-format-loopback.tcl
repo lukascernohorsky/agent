@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 source [file join [file dirname [file dirname [file normalize [info script]]]] ci freebsd-baseline.tcl]
 ::agent::ci::checkNativeHost
+source [file join [file dirname [info script]] option-env.tcl]
 if {$argc!=1} {error "usage: response-format-loopback.tcl PATH_TO_AGENT"}
 set exe [file normalize [lindex $argv 0]]
 set base $::env(IDE_TEST_ENDPOINT)
@@ -16,12 +17,13 @@ proc setSampling {} {
 proc setGeneration {provider} {
     if {$provider eq "ollama"} {set ::env(AGENT_OLLAMA_NUM_CTX) 32768;set ::env(AGENT_OLLAMA_NUM_PREDICT) 4096} else {set ::env(AGENT_LLAMA_MAX_TOKENS) 4096}
 }
-proc invoke {provider scenario input {interactive 1}} {
+proc invoke {provider scenario input {interactive 1} {emptyKey {}}} {
     global exe base
     set ofd [file tempfile output];set dfd [file tempfile diagnostic]
     try {
         set args [list $exe $provider $base/format/$provider/$scenario abc]
         if {$interactive} {lappend args --interactive}
+        set args [::agent::test::optionArgs $args $emptyKey format]
         set rc [catch {exec -- {*}$args << $input >@ $ofd 2>@ $dfd} msg options]
         set status 0
         if {$rc} {
@@ -40,8 +42,8 @@ try {
     foreach provider {ollama llama} {
         resetEnv
         foreach value {{} json JSON-OBJECT {json-object } { text} unknown} {
-            set ::env(AGENT_RESPONSE_FORMAT) $value
-            lassign [invoke $provider invalid first 0] code reply report
+            set empty [::agent::test::setOptionValues [list AGENT_RESPONSE_FORMAT $value]]
+            lassign [invoke $provider invalid first 0 $empty] code reply report
             require {$code==2 && $reply eq {} && [string first {Invalid AGENT_RESPONSE_FORMAT} $report]>=0} {Invalid response format was not rejected locally}
         }
         resetEnv

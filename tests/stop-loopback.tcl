@@ -4,6 +4,7 @@
 if {"é" ne "\u00e9"} {source -encoding utf-8 [info script]; return}
 source [file join [file dirname [file dirname [file normalize [info script]]]] ci freebsd-baseline.tcl]
 ::agent::ci::checkNativeHost
+source [file join [file dirname [info script]] option-env.tcl]
 if {$argc!=1} {error "usage: stop-loopback.tcl PATH_TO_AGENT"}
 set exe [file normalize [lindex $argv 0]]
 set base $::env(IDE_TEST_ENDPOINT)
@@ -19,12 +20,13 @@ proc setSampling {} {
 proc setGeneration {provider} {
     if {$provider eq "ollama"} {set ::env(AGENT_OLLAMA_NUM_CTX) 32768;set ::env(AGENT_OLLAMA_NUM_PREDICT) 4096} else {set ::env(AGENT_LLAMA_MAX_TOKENS) 4096}
 }
-proc invoke {provider scenario input {interactive 1}} {
+proc invoke {provider scenario input {interactive 1} {emptyKey {}}} {
     global exe base
     set ofd [file tempfile output];set dfd [file tempfile diagnostic]
     try {
         set args [list $exe $provider $base/stop/$provider/$scenario abc]
         if {$interactive} {lappend args --interactive}
+        set args [::agent::test::optionArgs $args $emptyKey stop]
         set rc [catch {exec -- {*}$args << $input >@ $ofd 2>@ $dfd} msg options]
         set status 0
         if {$rc} {
@@ -44,10 +46,10 @@ set fd [file tempfile temp];close $fd;file delete -- $temp;file mkdir $temp
 try {
     foreach provider {ollama llama} {
         resetEnv
-        foreach invalid [list {AGENT_STOP_2 A} {AGENT_STOP_1 A AGENT_STOP_3 B} {AGENT_STOP_1 {}} {AGENT_STOP_1 A AGENT_STOP_2 A} [list AGENT_STOP_1 [string repeat x 257]] [list AGENT_STOP_1 "\x7f"] [list AGENT_STOP_1 "\x01"]] {
+        foreach invalid [list {AGENT_STOP_2 A} {AGENT_STOP_1 A AGENT_STOP_3 B} {AGENT_STOP_1 {}} {AGENT_STOP_1 A AGENT_STOP_2 {}} {AGENT_STOP_1 A AGENT_STOP_2 B AGENT_STOP_3 {}} {AGENT_STOP_1 A AGENT_STOP_2 B AGENT_STOP_3 C AGENT_STOP_4 {}} {AGENT_STOP_1 A AGENT_STOP_2 A} [list AGENT_STOP_1 [string repeat x 257]] [list AGENT_STOP_1 "\x7f"] [list AGENT_STOP_1 "\x01"]] {
             resetEnv
-            foreach {k v} $invalid {set ::env($k) $v}
-            lassign [invoke $provider invalid first 0] code reply report
+            set empty [::agent::test::setOptionValues $invalid]
+            lassign [invoke $provider invalid first 0 $empty] code reply report
             require {$code==2 && $reply eq {} && [string first {Invalid AGENT_STOP} $report]>=0} {Invalid stop settings made a request}
         }
         resetEnv

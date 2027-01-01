@@ -1,11 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 source [file join [file dirname [file dirname [file normalize [info script]]]] ci freebsd-baseline.tcl]
 ::agent::ci::checkNativeHost
+source [file join [file dirname [info script]] option-env.tcl]
 if {$argc ni {1 2}} {error "usage: cache-local.tcl PATH_TO_AGENT ?PATH_TO_EMPTY_ENV_LAUNCHER?"}
 set emptyLauncher [expr {$argc == 2 ? [file normalize [lindex $argv 1]] : {}}]
-if {$::tcl_platform(platform) eq "windows" && $emptyLauncher eq {}} {
-    error "Native empty-environment launcher required on Windows"
-}
 set exe [file normalize [lindex $argv 0]]
 if {$emptyLauncher ne {} && [file normalize [file join [file dirname $emptyLauncher] [expr {$::tcl_platform(platform) eq "windows" ? "agent.exe" : "agent"}]]] ne $exe} {
     error "Native launcher must be beside the tested agent executable"
@@ -20,7 +18,7 @@ proc invoke {provider interactive {empty 0}} {
     try {
         set args [list $exe $provider http://127.0.0.1:1/no-chat abc]
         if {$interactive} {lappend args --interactive}
-        if {$empty && $emptyLauncher ne {}} {set args [list $emptyLauncher $provider $exe]}
+        if {$empty} {set args [::agent::test::optionArgs $args AGENT_CACHE_DETAILS local $emptyLauncher]}
         set code [catch {exec -- {*}$args << "/provider\n/usage\n/quit\n" >@ $out 2>@ $fd} reply opts]
         flush $fd; seek $fd 0; set report [read $fd]
         if {$code} {
@@ -32,6 +30,30 @@ proc invoke {provider interactive {empty 0}} {
         return [list $rc $report]
     } finally {close $fd;close $out;file delete -- $diagnostic $output}
 }
+# The native fixture cannot select arbitrary executables, keys, providers
+# or nonliteral-loopback endpoints. Exercise fail-closed cases whenever
+# the host-gated build has supplied the fixture.
+if {$emptyLauncher ne {} && [file isfile $emptyLauncher]} {
+    foreach args {{unknown AGENT_CACHE_DETAILS local} {ollama PATH local} {ollama AGENT_CACHE_DETAILS unknown}} {
+        set failed [catch {exec -- $emptyLauncher {*}$args} report opts]
+        if {!$failed || [lindex [dict get $opts -errorcode] 0] ne "CHILDSTATUS" || [lindex [dict get $opts -errorcode] 2]!=125} {
+            error "Native option fixture accepted an unsupported argument"
+        }
+    }
+    set hadBase [info exists ::env(IDE_TEST_ENDPOINT)]
+    if {$hadBase} {set savedBase $::env(IDE_TEST_ENDPOINT)}
+    try {
+        foreach invalidBase {http://localhost:1 http://127.0.0.1:0 http://127.0.0.1:65536 http://127.0.0.1:1/extra} {
+            set ::env(IDE_TEST_ENDPOINT) $invalidBase
+            set failed [catch {exec -- $emptyLauncher ollama AGENT_TEMPERATURE_MILLI sampling} report opts]
+            if {!$failed || [lindex [dict get $opts -errorcode] 0] ne "CHILDSTATUS" || [lindex [dict get $opts -errorcode] 2]!=125} {
+                error "Native option fixture accepted an unsupported fixture endpoint"
+            }
+        }
+    } finally {
+        if {$hadBase} {set ::env(IDE_TEST_ENDPOINT) $savedBase} else {unset -nocomplain ::env(IDE_TEST_ENDPOINT)}
+    }
+}
 foreach provider {ollama llama} {
     # An absent variable is the legacy opt-out, not an explicit empty value.
     unset -nocomplain ::env(AGENT_CACHE_DETAILS)
@@ -39,7 +61,6 @@ foreach provider {ollama llama} {
     if {$rc || [string first {Cached input tokens} $report]>=0} {error "Absent cache option altered legacy diagnostics"}
     # Tcl on Windows removes an environment variable assigned an empty string.
     # The native launcher sets the actual process environment instead.
-    if {$emptyLauncher eq {}} {set ::env(AGENT_CACHE_DETAILS) {}}
     lassign [invoke $provider 1 1] rc report
     if {$rc!=2 || [string first {Invalid AGENT_CACHE_DETAILS} $report]<0} {error "Explicit empty cache option not refused"}
     foreach v {true 01 2 { 1} -1} {

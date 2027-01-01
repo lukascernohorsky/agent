@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 source [file join [file dirname [file dirname [file normalize [info script]]]] ci freebsd-baseline.tcl]
 ::agent::ci::checkNativeHost
+source [file join [file dirname [info script]] option-env.tcl]
 if {$argc!=1} {error "usage: sampling-loopback.tcl PATH_TO_AGENT"}
 set exe [file normalize [lindex $argv 0]]
 set base $::env(IDE_TEST_ENDPOINT)
@@ -16,12 +17,13 @@ proc setSampling {} {
 proc setGeneration {provider} {
     if {$provider eq "ollama"} {set ::env(AGENT_OLLAMA_NUM_CTX) 32768;set ::env(AGENT_OLLAMA_NUM_PREDICT) 4096} else {set ::env(AGENT_LLAMA_MAX_TOKENS) 4096}
 }
-proc invoke {provider scenario input {interactive 1}} {
+proc invoke {provider scenario input {interactive 1} {emptyKey {}}} {
     global exe base
     set ofd [file tempfile output];set dfd [file tempfile diagnostic]
     try {
         set args [list $exe $provider $base/sampling/$provider/$scenario abc]
         if {$interactive} {lappend args --interactive}
+        set args [::agent::test::optionArgs $args $emptyKey sampling]
         set rc [catch {exec -- {*}$args << $input >@ $ofd 2>@ $dfd} msg options]
         set status 0
         if {$rc} {
@@ -47,10 +49,10 @@ try {
             AGENT_SEED {{} -1 +0 { 0} 0.0 2147483648 99999999999999999999}
         } {
             foreach value $values {
-                set ::env($key) $value
-                lassign [invoke $provider invalid "hi\n/quit\n"] code reply report
+                set empty [::agent::test::setOptionValues [list $key $value]]
+                lassign [invoke $provider invalid "hi\n/quit\n" 1 $empty] code reply report
                 require {$code==2 && $reply eq {} && [string first "Invalid $key" $report]>=0} "Invalid $key was not rejected locally"
-                unset ::env($key)
+                unset -nocomplain ::env($key)
             }
         }
         lassign [invoke $provider plain "/provider\n/quit\n"] code reply report
