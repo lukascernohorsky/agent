@@ -10,11 +10,15 @@ proc ::bgerror {message} {puts stderr $message; exit 1}
 sourceGuiFixture [file join $ui gui.tcl] unused fixture http://127.0.0.1:1 appearance-test
 ::agent::appearance::stop_monitor
 rename ::agent::appearance::probe_plan ::agent::appearance::actual_probe_plan
-proc ::agent::appearance::probe_plan {} {return {desktop fixture nativeTheme clam accent #3574c5 probes {theme {test-theme}}}}
+proc ::agent::appearance::probe_plan {} {return {desktop fixture nativeTheme clam accent #3574c5 probes {theme {test-theme} font {test-font}}}}
 rename ::agent::appearance::query ::agent::appearance::actual_query
-proc ::agent::appearance::query {args} {return $::testTheme}
+proc ::agent::appearance::query {args} {
+    if {[lindex $args 0] eq "test-font"} {return $::testFont}
+    return $::testTheme
+}
 after 30000 {puts stderr "Appearance GUI watchdog"; exit 1}
 set ::testTheme Light
+set ::testFont {}
 logText "local transcript\n"
 .log tag add sel 1.0 1.4
 zoomTranscript larger
@@ -44,6 +48,7 @@ test agent-nativeui-gui-1 {System theme updates actual reading widgets without c
 test agent-nativeui-gui-2 {Explicit Contrast locks appearance and cancels in-progress sample} -body {
     set before [capture_reading_state]
     set ::testTheme Light
+    set ::testFont "[font actual TkDefaultFont -family] 24"
     ::agent::appearance::stop_monitor
     ::agent::appearance::monitor_begin $::agent::appearance::generation
     set readingPaletteMode Contrast
@@ -51,6 +56,20 @@ test agent-nativeui-gui-2 {Explicit Contrast locks appearance and cancels in-pro
     after 100 {set ::wait 1}; vwait ::wait
     list [expr {[captureReadingWidget .log] eq [dict get [::agent::readingPalette Contrast] widget]}] [expr {$before eq [capture_reading_state]}] $::agent::appearance::monitorTimer
 } -result {1 1 {}}
+test agent-nativeui-gui-3 {Real named fonts follow a changed System baseline and preserve owned zoom and text} -body {
+    set readingPaletteMode System
+    applyReadingPalette
+    set family [font actual TkDefaultFont -family]
+    set ::testFont "$family 11"
+    sample_theme
+    zoomTranscript reset
+    zoomTranscript larger
+    set before [capture_reading_state]
+    set ::testFont "$family 14"
+    sample_theme
+    set after [capture_reading_state]
+    list [font configure TkDefaultFont -size] [font configure TkTextFont -size] $::transcriptBaseSize [font configure AgentTranscriptFont -size] [expr {[lreplace $before 3 3] eq [lreplace $after 3 3]}]
+} -result {14 14 14 15 1}
 set failed $::tcltest::numTests(Failed)
 ::tcltest::testConstraint interactive 1
 ::tcltest::cleanupTests

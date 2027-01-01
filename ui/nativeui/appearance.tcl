@@ -123,4 +123,32 @@ proc ::nativeui::appearance::monitor_step {adapter epoch plan remaining values} 
     set next [${adapter}::remember_values $plan $values]
     if {$next ne $activeProfile} {${adapter}::monitor_changed $next} else {schedule_monitor $adapter}
 }
+# Update only Tk's semantic UI font roles, not code/editor or user-owned
+# content fonts. A missing setting or unchanged snapshot is not a request
+# to reset toolkit defaults or user-specific font choices.
+proc ::nativeui::appearance::apply_named_fonts {fontSpec previousFontSpec} {
+    if {$fontSpec eq {} || $fontSpec eq $previousFontSpec} {return 0}
+    lassign $fontSpec family size
+    set names [font names]
+    foreach named {TkDefaultFont TkTextFont TkMenuFont TkHeadingFont TkCaptionFont TkSmallCaptionFont TkIconFont TkTooltipFont} {
+        if {$named in $names} {font configure $named -family $family -size $size}
+    }
+    return 1
+}
+# Preserve a content font's zoom when the system baseline changes. Keep
+# the exact signed point/pixel offset within the same unit; if units
+# change, preserve the relative scale instead. The caller supplies its
+# existing zoom limits, expanded to include the new baseline.
+proc ::nativeui::appearance::rebase_zoom {oldBase current newBase lower upper} {
+    if {$oldBase == 0 || $current == 0} {return $newBase}
+    set base [expr {abs($newBase)}]
+    if {($oldBase < 0) == ($newBase < 0)} {
+        set size [expr {$base + abs($current) - abs($oldBase)}]
+    } else {
+        set old [expr {abs($oldBase)}]
+        set size [expr {($base * abs($current) + $old/2) / $old}]
+    }
+    set size [expr {max(min($lower,$base), min(max($upper,$base),$size))}]
+    return [expr {$newBase < 0 ? -$size : $size}]
+}
 package provide nativeui::appearance 0.1

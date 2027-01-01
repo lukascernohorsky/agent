@@ -15,6 +15,20 @@ proc tk {sub} {return x11}
 namespace eval ttk {}
 proc ttk::style {args} {return {clam}}
 proc winfo {sub window} {return 1}
+# Model Tk's named-font interface; exercise real adapter and timer logic.
+set ::fontChanges {}
+set ::transcriptBaseSize 10
+set ::transcriptSize 12
+proc font {op args} {
+    if {$op eq "names"} {return {TkDefaultFont TkTextFont AgentTranscriptFont}}
+    if {$op eq "configure"} {
+        if {$args eq {AgentTranscriptFont -size}} {return $::transcriptSize}
+        lappend ::fontChanges $args
+        if {[lindex $args 0] eq "AgentTranscriptFont"} {set ::transcriptSize [lindex $args end]}
+        return
+    }
+    error "Unexpected font operation"
+}
 rename ::agent::appearance::query ::agent::appearance::actual_query
 proc ::agent::appearance::query {args} {
     lappend ::probeCalls $args
@@ -40,32 +54,33 @@ proc refresh_now {} {
 }
 test agent-nativeui-1 {Font-only evidence preserves native Tk colors} -body {
     refresh_now
-    list $::agent::appearance::effectiveMode $::repaints [package provide Tk]
-} -result {System 0 {}}
+    list $::agent::appearance::effectiveMode $::repaints [package provide Tk] $::transcriptBaseSize $::transcriptSize [llength $::fontChanges]
+} -result {System 0 {} 11 13 3}
 test agent-nativeui-2 {A successful light read is different from fallback light} -body {
     dict set ::values /Net/ThemeName BreezeLight
     refresh_now
-    list $::agent::appearance::effectiveMode $::repaints
-} -result {Light 1}
+    list $::agent::appearance::effectiveMode $::repaints [llength $::fontChanges]
+} -result {Light 1 3}
 test agent-nativeui-3 {Real timer processing detects dark theme; repeated snapshot no repaint} -body {
     dict set ::values /Net/ThemeName BreezeDark
     refresh_now
     refresh_now
-    list $::agent::appearance::effectiveMode $::repaints
-} -result {Dark 2}
+    list $::agent::appearance::effectiveMode $::repaints $::transcriptBaseSize $::transcriptSize [llength $::fontChanges]
+} -result {Dark 2 11 13 3}
 test agent-nativeui-4 {Transient probe failure retains current colors} -body {
     set ::values {}
     refresh_now
-    list $::agent::appearance::effectiveMode $::repaints
-} -result {Dark 2}
+    list $::agent::appearance::effectiveMode $::repaints $::transcriptBaseSize $::transcriptSize [llength $::fontChanges]
+} -result {Dark 2 11 13 3}
 test agent-nativeui-5 {A changed system font does not reset transcript zoom or recolor} -body {
     set ::values {/Gtk/FontName {Serif 13}}
     refresh_now
-    list $::agent::appearance::effectiveMode $::repaints
-} -result {Dark 2}
+    refresh_now
+    list $::agent::appearance::effectiveMode $::repaints $::transcriptBaseSize $::transcriptSize [llength $::fontChanges] [lindex $::fontChanges end]
+} -result {Dark 2 13 15 6 {AgentTranscriptFont -family Serif -size 15}}
 test agent-nativeui-6 {Switching explicit palette invalidates outstanding sampling} -body {
     ::agent::appearance::stop_monitor
-    set ::values {/Net/ThemeName BreezeLight}
+    set ::values {/Net/ThemeName BreezeLight /Gtk/FontName {Sans 24}}
     set ::probeCalls {}
     ::agent::appearance::monitor_begin $::agent::appearance::generation
     set old $::agent::appearance::generation
@@ -73,15 +88,15 @@ test agent-nativeui-6 {Switching explicit palette invalidates outstanding sampli
     ::agent::appearance::sync_mode
     ::agent::appearance::monitor_begin $old
     after 100 {set ::wait 1}; vwait ::wait
-    list $::repaints [llength $::probeCalls] $::agent::appearance::monitorTimer
-} -result {2 1 {}}
+    list $::repaints [llength $::probeCalls] $::agent::appearance::monitorTimer $::transcriptBaseSize $::transcriptSize [llength $::fontChanges]
+} -result {2 1 {} 13 15 6}
 test agent-nativeui-7 {Returning to System resumes sampling} -body {
     set ::readingPaletteMode System
     ::agent::appearance::sync_mode
     set armed [expr {$::agent::appearance::monitorTimer ne {}}]
     refresh_now
-    list $armed $::agent::appearance::effectiveMode $::repaints
-} -result {1 Light 3}
+    list $armed $::agent::appearance::effectiveMode $::repaints $::transcriptBaseSize $::transcriptSize [llength $::fontChanges]
+} -result {1 Light 3 24 26 9}
 test agent-nativeui-8 {Only root destruction stops monitoring} -body {
     ::agent::appearance::window_destroyed .child
     set armed [expr {$::agent::appearance::monitorTimer ne {}}]
@@ -94,6 +109,11 @@ test agent-nativeui-9 {Unknown desktop has no probes and no polling} -body {
     ::agent::appearance::schedule_monitor
     list [dict size [dict get [::agent::appearance::probe_plan] probes]] $::agent::appearance::monitorTimer
 } -result {0 {}}
+test agent-nativeui-10 {Shared owned zoom supports negative pixel baselines and clamps} -body {
+    lmap args {{-16 -20 12 8 36} {12 15 -16 8 36} {10 36 48 8 36} {36 8 6 8 36}} {
+        ::nativeui::appearance::rebase_zoom {*}$args
+    }
+} -result {15 -20 48 6}
 set failed $::tcltest::numTests(Failed)
 ::tcltest::cleanupTests
 exit [expr {$failed != 0}]

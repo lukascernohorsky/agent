@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-# Agent GUI adapter: common monitor never touches transcript state or fonts.
+# Agent GUI adapter: monitor never touches transcript content or selection.
 source -encoding utf-8 [file join [file dirname [info script]] nativeui appearance.tcl]
 namespace eval ::agent::appearance {
     variable current {}
@@ -39,6 +39,19 @@ proc ::agent::appearance::monitor_step {epoch plan remaining values} {
 proc ::agent::appearance::monitor_changed {next} {
     variable activeProfile
     variable effectiveMode
+    set previous [expr {$activeProfile eq {} ? {} : [dict get $activeProfile fontSpec]}]
+    set fontSpec [dict get $next fontSpec]
+    if {[::nativeui::appearance::apply_named_fonts $fontSpec $previous]} {
+        # The transcript owns a separate zoomable font. Follow the new
+        # family and baseline without resetting the user's zoom.
+        if {[info exists ::transcriptBaseSize] && "AgentTranscriptFont" in [font names]} {
+            lassign $fontSpec family size
+            set currentSize [font configure AgentTranscriptFont -size]
+            set zoomed [::nativeui::appearance::rebase_zoom $::transcriptBaseSize $currentSize $size 8 36]
+            font configure AgentTranscriptFont -family $family -size $zoomed
+            set ::transcriptBaseSize $size
+        }
+    }
     set activeProfile $next
     # Without successful color evidence keep actual Tk defaults.
     set mode [dict get $next readingMode]

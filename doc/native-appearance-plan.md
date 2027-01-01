@@ -252,3 +252,24 @@ je součástí obou samostatných instalací. GUI test ověřuje dědění kurzo
 a zachování explicitních rolí v hlavním i dialogových oknech, nikoli
 skutečný motiv ani velikost vykresleného kurzoru. Ty a dynamické změny
 vyžadují kvalifikaci v reálném desktopu.
+
+## UI-N02 named system font follow-up (candidate)
+
+The shared optional desktop probe's validated font family and point size now
+use the same named Tk font role updater in IDE and Agent. In Agent System
+reading mode, a successful changed desktop font also rebases its separately
+owned transcript font, preserving user zoom (same-unit offset or relative
+scale across pixel/point units) and content, selection and draft state. A
+font-only change does not invent a color preference or repaint reading
+colors. An unavailable or unchanged font setting leaves current fonts alone;
+explicit reading palettes continue to suspend desktop sampling. IDE's fixed
+editor font/zoom remain independent. Native Windows/Aqua and unknown desktop
+fallbacks are unchanged. This is not a claim of per-monitor DPI handling,
+full native dark mode, platform notification support or actual Xcursor theme
+and size parity; real desktop and native Tk qualification remain required.
+
+**CZ:** Změny systémové rodiny a velikosti písma se nyní v režimu System
+promítají i do pojmenovaných písem grafického Agenta, při zachování
+přiblížení přepisu, textu a výběru. Chybějící adaptér používá stávající Tk
+fallback; změna fontu sama o sobě nemění barvy. Nativní DPI, kurzory a další
+platformní integrace se kvalifikují samostatně.
