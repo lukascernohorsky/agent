@@ -100,7 +100,7 @@ finální commit a strom. Agentův předchozí Unix CI #7 prošel i na FreeBSD
 s Tk 9.1 (GUI 148/148); nový společný kandidát musí projít vlastními testy.
 
 The next coordinated development candidate selects libai at commit
-`335920a757d370ff4cbc35929a3d8f5c8ee6dd04d615eed28ebeecf57387dc9b`
+`b46209b587f208f18e9d1c195e527ac8e924992680b758d183a9779825851baf`
 (tree `6701a4e9d821a9bdd8a636d61fbd9ed0b0ccdad5348ce26da1e9b826b91df0fb`).
 Native, extended-platform and defensive workflow checks and the defensive
 shell entry point use the same pair; no identity gate or test is removed.
