@@ -293,3 +293,45 @@ lookup (including optional SVG decoding) or actual cursor theme/size.
 škálování hlášené Tk; Agent dál používá stávající textová tlačítka. Jde o
 náhradní ikony, nikoli o doloženou integraci nativního motivu ikon. Nativní
 GUI a změny DPI mezi monitory vyžadují skutečné platformní ověření.
+
+## UI-N09 optional X11 cursor bridge (candidate)
+
+The shared optional `nativecursor.c` extension loads the operating system's
+`libXcursor.so.1` using its fixed library name and documented
+`XcursorLibraryLoadCursor` ABI; it uses the display's cursor theme and
+nominal size settings, including existing explicit environment preferences.
+GUI startup loads only a package-local binary and applies the cursor before
+root mapping and on later root/toplevel Map/Enter. It never sets Tk's
+`-cursor` option, modifies child widgets or overrides a concrete Tk cursor,
+resource, or busy role. Native WM decorations and native Tk dialogs are not
+intercepted. X11 errors are scoped, server cursor references are released
+and missing library/module simply retains existing Tk behavior. Other
+platforms and headless/CLI do not load this module.
+
+Optional explicit developer build in each standalone source checkout:
+
+```sh
+# IDE (Agent uses ui/nativeui instead of library/nativeui)
+make -C library/nativeui -f nativecursor.mk TCL_PC=tcl8.6 TK_PC=tk8.6
+# Use matching Tcl/Tk 9.x pkg-config names for a 9.x build.
+# On BSD where dlopen is in libc, additionally use DL_LIBS= if needed.
+```
+
+This produces `nativecursor.so` beside cursor.tcl; normal IDE installation
+copies its library directory, Agent's install-frontends copies the binary
+only if built. No ordinary target automatically builds it. Do not mix Tcl/Tk
+major versions; build the extension for the runtime in use. The optional
+GUI test checks successful native API application before/after mapping and
+role preservation when the binary exists. A native X11 display with known
+cursor theme and nominal size, ideally XFixes cursor-image measurement,
+remains mandatory to qualify actual rendered cursor theme/size; successful
+API return alone is not that proof. For the explicit adapter CI lane, set
+`NATIVEUI_REQUIRE_XCURSOR=1` when running the existing cursor GUI fixture;
+missing X11 or an unbuilt adapter is then a failure rather than a skip. Dynamic theme/size change while a
+window remains open is not yet a qualified feature.
+
+**CZ:** Volitelné rozšíření X11 lze explicitně sestavit pro používanou verzi
+Tcl/Tk. Použije systémovou knihovnu Xcursor pouze u zděděného kurzoru hlavního
+okna či dialogu, bez změny explicitních rolí. Pokud rozšíření nebo knihovna
+není dostupná, Tk funguje jako dříve. Skutečný vykreslený motiv a velikost
+kurzoru ještě vyžadují ověření na reálném desktopu.

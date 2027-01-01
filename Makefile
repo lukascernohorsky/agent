@@ -42,7 +42,8 @@ install-frontends:
 	mkdir -p "$(DESTDIR)$(PREFIX)/share/agent"
 	cp ui/agent.tcl ui/terminal.tcl ui/tui.tcl ui/tui-keys.tcl ui/gui.tcl ui/text.tcl ui/appearance.tcl "$(DESTDIR)$(PREFIX)/share/agent"/
 	mkdir -p "$(DESTDIR)$(PREFIX)/share/agent/nativeui"
-	cp ui/nativeui/cursor.tcl ui/nativeui/appearance.tcl ui/nativeui/pkgIndex.tcl "$(DESTDIR)$(PREFIX)/share/agent/nativeui"/
+	cp ui/nativeui/cursor.tcl ui/nativeui/appearance.tcl ui/nativeui/pkgIndex.tcl ui/nativeui/nativecursor.c ui/nativeui/nativecursor.mk "$(DESTDIR)$(PREFIX)/share/agent/nativeui"/
+	@if test -f ui/nativeui/nativecursor.so; then cp ui/nativeui/nativecursor.so "$(DESTDIR)$(PREFIX)/share/agent/nativeui"/; fi
 
 clean:
 	rm -rf build

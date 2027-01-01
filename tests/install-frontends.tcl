@@ -11,10 +11,19 @@ proc bytes {path} {
     set fd [open $path rb]
     try {return [read $fd]} finally {close $fd}
 }
-foreach name {agent.tcl terminal.tcl tui.tcl tui-keys.tcl gui.tcl text.tcl appearance.tcl nativeui/cursor.tcl nativeui/appearance.tcl nativeui/pkgIndex.tcl} {
+foreach name {agent.tcl terminal.tcl tui.tcl tui-keys.tcl gui.tcl text.tcl appearance.tcl nativeui/cursor.tcl nativeui/appearance.tcl nativeui/pkgIndex.tcl nativeui/nativecursor.c nativeui/nativecursor.mk} {
     set path [file join $installed $name]
     if {![file isfile $path] || [bytes $path] ne [bytes [file join $root ui $name]]} {
         error "Missing or differing installed frontend: $name"
+    }
+}
+# The optional binary is installed only when explicitly built. Validate it
+# byte-for-byte when present in the source package.
+set optional [file join $root ui nativeui nativecursor.so]
+if {[file isfile $optional]} {
+    set path [file join $installed nativeui nativecursor.so]
+    if {![file isfile $path] || [bytes $path] ne [bytes $optional]} {
+        error "Missing or differing installed optional native cursor module"
     }
 }
 foreach {name launch} {terminal tclsh gui wish} {

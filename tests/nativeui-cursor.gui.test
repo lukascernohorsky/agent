@@ -52,6 +52,29 @@ test nativeui-gui-4 {Another newly created dialog retains inherited system curso
     update
     inheritedCursor .probeAgain
 } -cleanup {destroy .probeAgain} -result 1
+# Optional native backend is qualified only where explicitly built. A
+# present-but-unloadable module is a failure, not a skipped native claim.
+::tcltest::testConstraint nativeCursor [expr {[tk windowingsystem] eq "x11" &&
+    [file isfile [file join $::nativeui::cursor::moduleDir nativecursor[info sharedlibextension]]]}]
+if {[info exists ::env(NATIVEUI_REQUIRE_XCURSOR)] && $::env(NATIVEUI_REQUIRE_XCURSOR) eq "1" &&
+    ![::tcltest::testConstraint nativeCursor]} {
+    error "Explicit native Xcursor qualification requires an X11 display and built adapter"
+}
+test nativeui-gui-5 {Optional X11 cursor extension applies inherited root and dialog client-window cursor only} -constraints nativeCursor -setup {
+    toplevel .nativeProbe
+    text .nativeProbe.text -cursor xterm
+    pack .nativeProbe.text
+} -body {
+    set pre [::nativeui::cursor::apply_native .nativeProbe]
+    update
+    set root [::nativeui::cursor::apply_native .]
+    set mapped [::nativeui::cursor::apply_native .nativeProbe]
+    set child [::nativeui::cursor::native_apply_x11 .nativeProbe.text]
+    .nativeProbe configure -cursor watch
+    set explicit [::nativeui::cursor::apply_native .nativeProbe]
+    set directExplicit [::nativeui::cursor::native_apply_x11 .nativeProbe]
+    list [package present nativeui::xcursor] $pre $root $mapped $child $explicit $directExplicit [.nativeProbe cget -cursor] [.nativeProbe.text cget -cursor]
+} -cleanup {destroy .nativeProbe} -result {0.1 1 1 1 0 0 0 watch xterm}
 set failed $::tcltest::numTests(Failed)
 ::tcltest::testConstraint interactive 1
 ::tcltest::cleanupTests

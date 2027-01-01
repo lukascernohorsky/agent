@@ -1,7 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
 # Shared GUI-only cursor bootstrap. This file must remain byte-identical
 # in IDE's library/nativeui and Agent's ui/nativeui (version 0.1).
-namespace eval ::nativeui::cursor {}
+namespace eval ::nativeui::cursor {
+    variable moduleDir [file dirname [file normalize [info script]]]
+    variable nativeBound
+    if {![info exists nativeBound]} {set nativeBound 0}
+}
 proc ::nativeui::cursor::desktop {environment} {
     foreach key {XDG_CURRENT_DESKTOP DESKTOP_SESSION} {
         if {![dict exists $environment $key]} {continue}
@@ -130,5 +134,38 @@ proc ::nativeui::cursor::initWindows {} {
         [option get . cursor Cursor] eq {}} {
         . configure -cursor {}
     }
+    init_native
+}
+# Apply only to an actual inherited root/toplevel cursor. Never touch
+# children, concrete cursor resources, explicit roles or busy overlays.
+proc ::nativeui::cursor::apply_native {window} {
+    if {![llength [info commands ::nativeui::cursor::native_apply_x11]]} {return 0}
+    if {[catch {
+        if {![winfo exists $window] || [winfo toplevel $window] ne $window ||
+            [$window cget -cursor] ne {} || [option get $window cursor Cursor] ne {}} {return 0}
+        if {![catch {tk busy status $window} busy] && $busy} {return 0}
+        ::nativeui::cursor::native_apply_x11 $window
+    } result]} {return 0}
+    return $result
+}
+# An optional module is loaded only from this shipped package directory,
+# never through auto_path or a caller-selected library name. Tk native
+# dialogs and platforms other than X11 keep their ordinary cursors.
+proc ::nativeui::cursor::init_native {} {
+    variable moduleDir
+    variable nativeBound
+    if {[tk windowingsystem] ne "x11"} {return 0}
+    if {![llength [info commands ::nativeui::cursor::native_apply_x11]]} {
+        set module [file join $moduleDir nativecursor[info sharedlibextension]]
+        if {![file isfile $module] || [catch {load $module Nativecursor}]} {return 0}
+    }
+    if {!$nativeBound} {
+        bind all <Map> +[list ::nativeui::cursor::apply_native %W]
+        bind all <Enter> +[list ::nativeui::cursor::apply_native %W]
+        set nativeBound 1
+    }
+    # The root already exists; the bridge can set its native client-window
+    # cursor before mapping, then apply to later dialogs at Map/Enter.
+    return [apply_native .]
 }
 package provide nativeui::cursor 0.1

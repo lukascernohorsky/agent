@@ -120,6 +120,70 @@ rename ::nativeui::cursor::query {}
 rename ::nativeui::cursor::realQuery ::nativeui::cursor::query
 rename ::nativeui::cursor::executable {}
 rename ::nativeui::cursor::realExecutable ::nativeui::cursor::executable
+# Exercise optional dispatch through the real startup/event procedures;
+# Tk's window model is injected here, actual X11 assignment is a GUI gate.
+set ::mockWs x11
+set ::mockCalls {}
+set ::mockBinds {}
+set ::mockBusy 0
+set ::mockResource {}
+proc tk {sub args} {
+    if {$sub eq "windowingsystem"} {return $::mockWs}
+    if {$sub eq "busy"} {return $::mockBusy}
+    error "unexpected tk call"
+}
+proc winfo {sub window} {
+    if {$sub eq "exists"} {return [expr {$window ne ".gone"}]}
+    if {$sub eq "toplevel"} {return [expr {$window eq ".dialog.child" ? ".dialog" : $window}]}
+    error "unexpected winfo call"
+}
+proc option {args} {return $::mockResource}
+proc bind {args} {lappend ::mockBinds $args}
+proc . {args} {return {}}
+proc .dialog {args} {return {}}
+proc .explicit {args} {return watch}
+test nativeui-cursor-11 {No optional backend retains functional fallback} -body {
+    set saved $::nativeui::cursor::moduleDir
+    set ::nativeui::cursor::moduleDir [file join [pwd] nonexistent-nativeui-[pid]]
+    try {list [::nativeui::cursor::init_native] $::mockBinds [::nativeui::cursor::apply_native .]} finally {
+        set ::nativeui::cursor::moduleDir $saved
+    }
+} -result {0 {} 0}
+proc ::nativeui::cursor::native_apply_x11 {window} {lappend ::mockCalls $window; return 1}
+test nativeui-cursor-12 {Native startup installs only one map/enter binding and applies root} -body {
+    list [::nativeui::cursor::initWindows] [::nativeui::cursor::init_native] \
+        [llength $::mockBinds] $::mockCalls
+} -result {1 1 2 {. .}}
+test nativeui-cursor-13 {Dialogs inherit native cursor, explicit child/busy/resource roles untouched} -body {
+    set ::mockCalls {}
+    set a [::nativeui::cursor::apply_native .dialog]
+    set b [::nativeui::cursor::apply_native .dialog.child]
+    set c [::nativeui::cursor::apply_native .explicit]
+    set d [::nativeui::cursor::apply_native .gone]
+    set ::mockBusy 1
+    set e [::nativeui::cursor::apply_native .dialog]
+    set ::mockBusy 0
+    set ::mockResource arrow
+    set f [::nativeui::cursor::apply_native .dialog]
+    set ::mockResource {}
+    list $a $b $c $d $e $f $::mockCalls
+} -result {1 0 0 0 0 0 .dialog}
+test nativeui-cursor-14 {Unsupported native window systems do not load or bind adapter} -body {
+    set ::mockWs aqua
+    set ::mockCalls {}
+    set a [::nativeui::cursor::init_native]
+    set ::mockWs win32
+    set b [::nativeui::cursor::init_native]
+    list $a $b $::mockCalls [llength $::mockBinds]
+} -result {0 0 {} 2}
+test nativeui-cursor-15 {Optional backend failure preserves Tk fallback} -body {
+    rename ::nativeui::cursor::native_apply_x11 ::nativeui::cursor::mock_apply
+    proc ::nativeui::cursor::native_apply_x11 {window} {error unavailable}
+    try {::nativeui::cursor::apply_native .dialog} finally {
+        rename ::nativeui::cursor::native_apply_x11 {}
+        rename ::nativeui::cursor::mock_apply ::nativeui::cursor::native_apply_x11
+    }
+} -result 0
 set failed $::tcltest::numTests(Failed)
 ::tcltest::cleanupTests
 exit [expr {$failed != 0}]
