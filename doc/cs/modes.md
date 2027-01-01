@@ -17,14 +17,25 @@ a kontextový náhled vpravo, v úzkém terminálu pod sebou.
 
 - `/preview`: přepnutí náhledu; `/preview follow`: sledování draftu nebo
   zvolené části konverzace.
-- `/preview draft`: rozpracovaný text; `/preview output`: poslední výstup
-  (omezený zobrazovací snímek).
+- `/preview draft`: rozpracovaný text; `/preview output`: připnutý poslední
+  výstup, `/preview follow-output`: průběžné sledování nejnovějšího výstupu
+  (omezené zobrazovací snímky).
 - `/preview line N`: připnutí existujícího řádku konverzace.
-- `/preview next`, `/preview prev`: posun; `/preview off`: skrytí.
+- `/preview file PATH`: explicitní výběr místního souboru pouze pro čtení,
+  např. `/preview file {soubor s mezerami.txt}`. `/preview refresh` obnoví
+  právě připnutý snímek; `/preview info` ukáže cestu, bajty a řádky.
+- `/preview next`, `/preview prev`: svislý posun; `/preview right`,
+  `/preview left`: vodorovný posun; `/preview off`: skrytí.
 
 Náhled je pouze pro čtení, nic neodesílá, nemění text a nespouští obsah.
 Po vymazání či vytlačení řádku z historie se připnutí označí za neplatné.
-Omezení zobrazení neovlivní skutečný obsah ani jeho export.
+Omezení zobrazení neovlivní skutečný obsah ani jeho export. Náhled souboru
+přijímá pouze explicitně zvolený běžný textový soubor UTF-8 bez NUL,
+maximálně 1 MiB a 20 000 logických řádků. Připnutý snímek se nemění bez
+výslovné obnovy; při chybě zůstává předchozí snímek. Sledování výstupu
+nereaguje na samotné příkazy náhledu. Stav `Tokens n/a` znamená, že pro
+nezávislé jednorázové požadavky tohoto frontendu zatím není k dispozici
+samostatný kanál naměřených tokenů, nikoli nulovou spotřebu.
 
 Běžné řádkové zadávání je nadále výchozí. V připojeném POSIX terminálu
 s UTF-8 lze volitelně zapnout okamžité klávesy:

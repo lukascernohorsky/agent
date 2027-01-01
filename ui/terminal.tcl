@@ -24,8 +24,8 @@ if {$tui} {
         exit 2
     }
 }
-set tuiNotice {}; set tuiLastOutput {}; set tuiPreviewOutput {}
-set tuiPreviewMode follow; set tuiPreviewSaved follow; set tuiPreviewPin 0; set tuiPreviewOffset 0
+set tuiNotice {}; set tuiNoticeOnly 0; set tuiLastOutput {}; set tuiPreviewOutput {}; set tuiPreviewFile {}
+set tuiPreviewMode follow; set tuiPreviewSaved follow; set tuiPreviewPin 0; set tuiPreviewOffset 0; set tuiPreviewColumn 0
 set tuiCompact 0; set tuiKeyChannel {}; set tuiKeySnapshot {}; set tuiKeyState {}; set tuiKeyQueue {}
 # Keep the existing line frontend's exact stream behavior. TUI only
 # retains bounded rendered notices; full transcript and draft data are
@@ -59,9 +59,27 @@ proc hideTuiPreview {} {
     if {$tuiPreviewMode ne "off"} {set tuiPreviewSaved $tuiPreviewMode}
     set tuiPreviewMode off
 }
+proc selectTuiPreview {mode} {
+    global tuiPreviewMode tuiPreviewSaved tuiPreviewOffset tuiPreviewColumn
+    set tuiPreviewMode $mode; set tuiPreviewSaved $mode
+    set tuiPreviewOffset 0; set tuiPreviewColumn 0
+}
+proc currentTuiPreview {{offset {}}} {
+    global transcript bookmarkBase discarded transcriptPageAnchor draft
+    global tuiPreviewMode tuiPreviewPin tuiPreviewOffset tuiPreviewOutput tuiPreviewFile tuiLastOutput
+    if {$offset eq {}} {set offset $tuiPreviewOffset}
+    return [::agent::tui::preview $tuiPreviewMode $tuiPreviewPin $offset \
+        $transcript $bookmarkBase $discarded $transcriptPageAnchor $draft $tuiPreviewOutput \
+        $tuiPreviewFile $tuiLastOutput]
+}
+proc selectedTuiFile {} {
+    global tuiPreviewMode tuiPreviewSaved tuiPreviewFile
+    return [expr {$tuiPreviewFile ne {} &&
+        ($tuiPreviewMode eq "file" || ($tuiPreviewMode eq "off" && $tuiPreviewSaved eq "file"))}]
+}
 proc renderTerminalTui {promptLabel {editOnly 0}} {
     global transcript bookmarkBase discarded transcriptPageAnchor draft
-    global tuiPreviewMode tuiPreviewPin tuiPreviewOffset tuiPreviewOutput tuiNotice
+    global tuiPreviewColumn tuiNotice
     global completed failed rejected status tuiCompact tuiKeyChannel tuiKeyState tuiRows tuiCols
     if {!$editOnly} {lassign [::agent::tui::dimensions] tuiRows tuiCols}
     set renderedPrompt $promptLabel
@@ -71,11 +89,10 @@ proc renderTerminalTui {promptLabel {editOnly 0}} {
     if {$editOnly} {
         puts -nonewline "\033\[$tuiRows;1H\033\[K$renderedPrompt"
     } else {
-        set preview [::agent::tui::preview $tuiPreviewMode $tuiPreviewPin $tuiPreviewOffset \
-            $transcript $bookmarkBase $discarded $transcriptPageAnchor $draft $tuiPreviewOutput]
-        set summary "Completed $completed | Failed $failed | Rejected $rejected | Draft [::agent::utf8Bytes $draft] bytes | Exit $status"
+        set preview [currentTuiPreview]
+        set summary "Completed $completed | Failed $failed | Rejected $rejected | Tokens n/a | Draft [::agent::utf8Bytes $draft] bytes | Exit $status"
         puts -nonewline [::agent::tui::render $tuiRows $tuiCols $transcript $tuiNotice $preview $summary \
-            $renderedPrompt $tuiCompact [expr {$tuiKeyChannel ne {}}]]
+            $renderedPrompt $tuiCompact [expr {$tuiKeyChannel ne {}}] $tuiPreviewColumn]
     }
     flush stdout
 }
@@ -123,9 +140,14 @@ try {
 while {1} {
     set promptLabel [expr {$draftCapture eq "idle" ? "> " : "draft> "}]
     if {$tui} {
-        if {$tuiNotice ne {}} {set tuiLastOutput $tuiNotice}
+        if {$tuiNotice ne {} && !$tuiNoticeOnly} {
+            set tuiLastOutput $tuiNotice
+            if {$tuiPreviewMode eq "follow-output" || ($tuiPreviewMode eq "off" && $tuiPreviewSaved eq "follow-output")} {
+                set tuiPreviewOffset 0; set tuiPreviewColumn 0
+            }
+        }
         renderTerminalTui $promptLabel
-        set tuiNotice {}
+        set tuiNotice {}; set tuiNoticeOnly 0
     } else {
         terminalEmit -nonewline $promptLabel
         flush stdout
@@ -207,31 +229,66 @@ while {1} {
     }
     if {$prompt eq ""} continue
     if {$tui && [string match /preview-* $prompt]} {
+        set tuiNoticeOnly 1
         terminalEmit "Unknown preview command; use /preview"
         continue
     }
     if {$tui && [regexp {^/preview(?:[ \t]|$)} $prompt]} {
+        set tuiNoticeOnly 1
         set arg [string trim [string range $prompt 8 end]]
         switch -- $arg {
             {} {toggleTuiPreview}
             off {hideTuiPreview}
-            follow - draft {set tuiPreviewMode $arg; set tuiPreviewSaved $arg; set tuiPreviewOffset 0}
-            output {set tuiPreviewMode output; set tuiPreviewSaved output; set tuiPreviewOutput $tuiLastOutput; set tuiPreviewOffset 0}
+            follow - draft - follow-output {selectTuiPreview $arg}
+            output {set tuiPreviewOutput $tuiLastOutput; selectTuiPreview output}
+            info {
+                if {[selectedTuiFile]} {terminalEmit [::agent::tui::fileInfo $tuiPreviewFile]} else {terminalEmit "Preview mode: $tuiPreviewMode"}
+            }
+            refresh {
+                if {![selectedTuiFile]} {
+                    terminalEmit "Select a file first: /preview file PATH"
+                } elseif {[catch {::agent::tui::fileSnapshot [dict get $tuiPreviewFile path]} snapshot]} {
+                    terminalEmit "File preview refresh refused: [safeText $snapshot]; previous snapshot retained"
+                } else {
+                    set tuiPreviewFile $snapshot
+                    set tuiPreviewOffset [::agent::tui::previewStep $tuiPreviewOffset 0 [::agent::tui::filePage $snapshot 0]]
+                    set tuiPreviewColumn [::agent::tui::previewColumnStep $tuiPreviewColumn 0 [::agent::tui::filePage $snapshot $tuiPreviewOffset]]
+                    terminalEmit [::agent::tui::fileInfo $snapshot]
+                }
+            }
             next - prev {
-                set initial [::agent::tui::preview $tuiPreviewMode $tuiPreviewPin 0 \
-                    $transcript $bookmarkBase $discarded $transcriptPageAnchor $draft $tuiPreviewOutput]
-                set tuiPreviewOffset [::agent::tui::previewStep $tuiPreviewOffset [expr {$arg eq "next" ? 5 : -5}] $initial]
+                if {$tuiPreviewMode ne "off"} {
+                    set tuiPreviewOffset [::agent::tui::previewStep $tuiPreviewOffset [expr {$arg eq "next" ? 5 : -5}] [currentTuiPreview 0]]
+                    set tuiPreviewColumn [::agent::tui::previewColumnStep $tuiPreviewColumn 0 [currentTuiPreview]]
+                }
+            }
+            left - right {
+                if {$tuiPreviewMode ne "off"} {
+                    set tuiPreviewColumn [::agent::tui::previewColumnStep $tuiPreviewColumn [expr {$arg eq "right" ? 20 : -20}] [currentTuiPreview]]
+                }
             }
             default {
                 if {[regexp {^line ([0-9]+)$} $arg -> number] &&
                     ![catch {::agent::terminalTranscriptLine [::agent::transcriptLineCount $transcript] $number} line]} {
-                    set tuiPreviewMode line; set tuiPreviewSaved line; set tuiPreviewPin [expr {$bookmarkBase+$discarded+$line}]; set tuiPreviewOffset 0
-                } else {terminalEmit "Usage: /preview ?follow|draft|output|line N|next|prev|off?"}
+                    set tuiPreviewPin [expr {$bookmarkBase+$discarded+$line}]
+                    selectTuiPreview line
+                } elseif {[regexp {^file(?:[ \t]|$)} $arg]} {
+                    if {[catch {::agent::tui::fileArgument [string trim [string range $arg 4 end]]} path]} {
+                        terminalEmit $path
+                    } elseif {[catch {::agent::tui::fileSnapshot $path} snapshot]} {
+                        terminalEmit "File preview refused: [safeText $snapshot]; previous preview retained"
+                    } else {
+                        set tuiPreviewFile $snapshot
+                        selectTuiPreview file
+                        terminalEmit [::agent::tui::fileInfo $snapshot]
+                    }
+                } else {terminalEmit "Usage: /preview ?follow|draft|output|follow-output|line N|file PATH|refresh|info|next|prev|left|right|off?"}
             }
         }
         continue
     }
     if {$tui && ([regexp {^/compact(?:[ \t]|$)} $prompt] || [string match /compact-* $prompt])} {
+        set tuiNoticeOnly 1
         set arg [string trim [string range $prompt 8 end]]
         switch -- $arg {
             {} {set tuiCompact [expr {!$tuiCompact}]}
@@ -242,7 +299,7 @@ while {1} {
         continue
     }
     if {$prompt eq "/help"} {
-        if {$tui} {terminalEmit "TUI preview: /preview (toggle), /preview follow|draft|output|line N|next|prev|off; /compact ?on|off?"}
+        if {$tui} {terminalEmit "TUI preview: /preview (toggle), /preview follow|draft|output|follow-output|line N|file PATH|refresh|info|next|prev|left|right|off; /compact ?on|off?"}
         terminalEmit "Local commands: /help, /status, /quit, /transcript, /transcript-info, /transcript-clear, /transcript-find LITERAL, /transcript-find-context LITERAL, /transcript-save PATH"
         terminalEmit "Read a numbered transcript page (up to 40 lines): /transcript-page ?LINE?, /transcript-prev, /transcript-next, /transcript-tail"
         terminalEmit "View or export exact retained rows: /transcript-show-lines FIRST LAST, /transcript-save-lines FIRST LAST PATH"
@@ -274,6 +331,7 @@ while {1} {
     }
     if {$prompt eq "/status"} {
         terminalEmit "[::agent::sessionCounts $completed $failed $rejected]; exit status so far: $status"
+        if {$tui} {terminalEmit "Token usage unavailable (independent one-shot frontend requests)"}
         continue
     }
     if {$prompt eq "/transcript"} {

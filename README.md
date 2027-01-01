@@ -88,22 +88,39 @@ ordinary CLI remains appropriate for redirected input/output. Windows TUI
 requires an advertised ANSI-capable native console; separate native TUI
 qualification on Windows/macOS/BSD is pending.
 
-The first TUI workspace has a retained conversation pane, bounded read-only
+The TUI workspace has a retained conversation pane, bounded read-only
 context preview, and a session/draft status line. A wide terminal displays
 the preview on the right; a narrow terminal stacks it below the conversation.
 Use the normal terminal frontend commands, plus:
 
-- `/preview`: toggle the preview (the selected mode and pinned row are retained); `/preview follow`: follow the staged draft
-  or current retained transcript location;
-- `/preview draft`: inspect the staged draft; `/preview output`: inspect the
-  previous local output snapshot (bounded presentation only);
+- `/preview`: toggle the preview, retaining its selected mode, pinned
+  row/file and scroll; `/preview follow`: follow the staged draft or current
+  retained transcript location.
+- `/preview draft`: inspect the staged draft; `/preview output`: pin the
+  previous local output snapshot; `/preview follow-output`: follow newly
+  produced local output. Both output views are bounded presentation snapshots;
+  preview navigation itself does not replace the latest command output.
 - `/preview line N`: pin a currently retained transcript line;
-  `/preview next` / `/preview prev`: scroll the preview; `/preview off`: hide it.\n- `/compact ?on|off?`: compact the layout independently of the preview.
+  `/preview file PATH`: explicitly read and pin a regular local UTF-8 text
+  file (one literal Tcl list element, e.g. `/preview file {notes with spaces.txt}`).
+  `/preview refresh` rereads the selected file explicitly; `/preview info`
+  reports its snapshot path, bytes and logical rows.
+- `/preview next` / `/preview prev`: vertical navigation;
+  `/preview right` / `/preview left`: horizontal character navigation;
+  `/preview off`: hide the preview.
+- `/compact ?on|off?`: compact the layout independently of the preview.
 
 Preview operations never send a request, edit a draft or execute content.
-Pinned rows expire if cleared or evicted, rather than silently referring to
-new conversation data. Clipping is display-only, and the original transcript
-and draft export/send limits remain unchanged. Canonical line input remains the default. On a foreground POSIX UTF-8
+File reads are explicit, read-only, NUL-free UTF-8 and limited to 1 MiB and
+20,000 logical lines. Nonregular or invalid files are refused; ordinary
+replacement/growth during a read is detected, and failed refresh retains the
+previous snapshot. A pinned snapshot never silently rereads a changed file.
+Pinned transcript rows expire if cleared or evicted, rather than silently
+referring to new conversation data. Clipping is display-only, and the original
+transcript and draft export/send limits remain unchanged. Token usage is shown
+as unavailable (`Tokens n/a`) because this terminal frontend uses independent
+one-shot requests and has no separate measured-token metadata channel;
+zero tokens are not inferred. Canonical line input remains the default. On a foreground POSIX UTF-8
 terminal, opt in to the immediate key editor without another package:
 
 ```sh

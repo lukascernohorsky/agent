@@ -10,6 +10,9 @@ source -encoding utf-8 [file join $root ui tui-keys.tcl]
 test tui-fit-1 {Clip only the view, escape all terminal control bytes} -body {
     list [::agent::tui::fit abcdef 4] [::agent::tui::fit "a\x1b\[2J\x07b" 20] [::agent::tui::fit abc 0]
 } -result {abc> {a?[2J?b} {}}
+test tui-fit-tabs {Code indentation expands safely within the pane instead of emitting a terminal tab} -body {
+    list [::agent::tui::fit "\tcode" 12] [::agent::tui::fit "a\tb" 8]
+} -result {{    code} {a   b}}
 test tui-fit-2 {Unicode view never splits a supplementary character} -body {
     set emoji [encoding convertfrom utf-8 [binary format H* f09f9880]]
     list [expr {[::agent::tui::fit "${emoji}x" 3] eq "${emoji}x"}]         [expr {[::agent::tui::fit "${emoji}xyz" 2] eq ">"}]
@@ -129,6 +132,63 @@ test tui-keys-7 {Requested raw mode on redirected input refuses before helper or
     set rc [catch {exec -- [info nameofexecutable] $launcher --tui --keys nonexistent ollama unused unused << "/quit\n" 2>@1} out opts]
     list $rc [lindex [dict get $opts -errorcode] 2] [expr {[string first {TUI requires an attached ANSI terminal} $out]>=0}]
 } -result {1 2 1}
+# All file tests use isolated local fixtures. There is no provider,
+# command execution or modification of the selected file by preview.
+proc previewWrite {path bytes} {
+    set channel [open $path wb]
+    try {puts -nonewline $channel $bytes} finally {close $channel}
+}
+test tui-file-1 {Literal spaced filename, exact BOM/CRLF/UTF-8 snapshot and numbered display} -setup {
+    close [file tempfile directory]; file delete -- $directory; file mkdir $directory
+    set path [file join $directory {preview with spaces [literal].txt}]
+    set data [binary format H* efbbbfc48d0d0af09f98800a]
+    previewWrite $path $data
+} -body {
+    set selected [::agent::tui::fileArgument [list $path]]
+    set snapshot [::agent::tui::fileSnapshot $selected]
+    set page [::agent::tui::filePage $snapshot 0]
+    set channel [open $path rb]; set after [read $channel]; close $channel
+    list [expr {$selected eq $path}] [dict get $snapshot bytes] [dict get $snapshot count]         [expr {[encoding convertto utf-8 [dict get $snapshot text]] eq $data && $after eq $data}]         [binary encode hex [encoding convertto utf-8 [lindex [lindex $page 1] 0]]]         [binary encode hex [encoding convertto utf-8 [lindex [lindex $page 1] 1]]]
+} -cleanup {file delete -force -- $directory} -result {1 12 2 1 313a20c48d 323a20f09f9880}
+test tui-file-2 {Pinned snapshot does not follow disk changes; explicit refresh reads new bytes} -setup {
+    close [file tempfile path]; previewWrite $path "old\nsecond\n"
+} -body {
+    set old [::agent::tui::fileSnapshot $path]
+    previewWrite $path "new\n"
+    set new [::agent::tui::fileSnapshot $path]
+    list [dict get $old text] [dict get $new text]         [lindex [::agent::tui::filePage $old 100] 1]         [lindex [::agent::tui::filePage $new 0] 1]
+} -cleanup {file delete -- $path} -result {{old
+second
+} {new
+} {{2: second}} {{1: new}}}
+test tui-file-3 {Nonregular, malformed UTF-8/NUL and all display limits reject without partial preview} -setup {
+    close [file tempfile path]
+    close [file tempfile directory]; file delete -- $directory; file mkdir $directory
+} -body {
+    set result [list [catch {::agent::tui::fileSnapshot $directory}]         [catch {::agent::tui::fileArgument {{one} {two}}}]]
+    foreach bytes [list [binary format H* 610062] [binary format H* eda080] [string repeat x 1048577] [string repeat "\n" 20001]] {
+        previewWrite $path $bytes
+        lappend result [catch {::agent::tui::fileSnapshot $path}]
+    }
+    previewWrite $path [string repeat x 1048576]
+    set exact [::agent::tui::fileSnapshot $path]
+    lappend result [dict get $exact bytes] [dict get $exact count]
+    previewWrite $path {}
+    lappend result [lindex [::agent::tui::filePage [::agent::tui::fileSnapshot $path] 0] 1]
+    set result
+} -cleanup {file delete -- $path; file delete -force -- $directory} -result {1 1 1 1 1 1 1048576 1 {{Empty file}}}
+test tui-preview-live-output {Follow latest output and pinned output remain distinct snapshots} -body {
+    list [::agent::tui::preview output 0 0 {} 0 0 0 {} "old output" {} "new output"]         [::agent::tui::preview follow-output 0 0 {} 0 0 0 {} "old output" {} "new output"]
+} -result {{{Last output (bounded display)} {{old output}}} {{Live output (follow)} {{new output}}}}
+test tui-preview-horizontal {Read-only horizontal scroll is bounded and preserves whole supplementary characters} -body {
+    set emoji [encoding convertfrom utf-8 [binary format H* f09f9880]]
+    set text "a${emoji}bc"
+    set boundary [expr {[string length $emoji]==2 ? 2 : 1}]
+    set shifted [::agent::tui::shiftPreviewLine $text $boundary]
+    set preview [list File [list "12345678901234567890long suffix"]]
+    set rendered [::agent::tui::render 24 120 {} {} $preview status "> " 0 0 20]
+    list [expr {$shifted eq "bc" || $shifted eq "${emoji}bc"}]         [::agent::tui::previewColumnStep 0 100 $preview]         [::agent::tui::previewColumnStep 100 -20 $preview]         [expr {[string first "21+ | File" $rendered]>=0 && [string first "long suffix" $rendered]>=0}]
+} -result {1 30 10 1}
 set failed $::tcltest::numTests(Failed)
 ::tcltest::cleanupTests
 exit [expr {$failed ? 1 : 0}]

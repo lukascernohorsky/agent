@@ -234,4 +234,59 @@ try:
     assert open(marker,"rb").read()==b"x"
     print("PASS 60-column actual stacked key UI, pinned preview persists across F5 and F6, one isolated mock response")
 finally:cleanup(pid,master,slave,out)
+
+# Actual local file preview and output follow/pin. The native key helper
+# is the only allowed child invocation here; any unexpected prompt would
+# create the existing mock marker and fail the test.
+os.unlink(marker)
+preview_path=os.path.join(temporary.name,"preview with spaces [literal].txt")
+original_bytes=("a"*42+"tail-visible\r\nrow-two\r\nrow-three\r\nrow-four\r\nrow-five\r\nrow-six\r\n").encode()
+with open(preview_path,"wb") as file: file.write(original_bytes)
+fifo=os.path.join(temporary.name,"not-a-file")
+os.mkfifo(fifo)
+pid,master,slave,original,out=spawn([tclsh,launcher,"--tui","--keys",mock,"ollama","unused","demo"])
+try:
+    read_until(out,prompt);raw(slave)
+    command=("/preview file {"+preview_path+"}\n").encode()
+    frame=send(master,command,prompt)
+    assert b"File (pinned, read-only)" in frame and b"1: aaaa" in frame
+    assert b"tail-visible" not in frame and open(preview_path,"rb").read()==original_bytes
+    frame=send(master,b"/preview next\n",prompt)
+    assert b"6: row-six" in frame and b"1: aaaa" not in frame
+    send(master,b"/preview prev\n",prompt)
+    frame=send(master,b"/preview right\n",prompt)
+    assert b"21+ | File" in frame and b"tail-visible" in frame
+    send(master,b"/preview left\n",prompt)
+    send(master,b"\x1b[15~",prompt)
+    new_bytes=b"new-snapshot\n"
+    with open(preview_path,"wb") as file: file.write(new_bytes)
+    frame=send(master,b"\x1b[15~",prompt)
+    assert b"1: aaaa" in frame and b"new-snapshot" not in frame
+    frame=send(master,b"/preview refresh\n",prompt)
+    assert b"1: new-snapshot" in frame and open(preview_path,"rb").read()==new_bytes
+    with open(preview_path,"wb") as file: file.write(b"bad\x00file")
+    frame=send(master,b"/preview refresh\n",prompt)
+    assert b"refresh refused" in frame and b"1: new-snapshot" in frame
+    frame=send(master,("/preview file {"+fifo+"}\n").encode(),prompt)
+    assert b"File preview refused" in frame and b"1: new-snapshot" in frame
+    frame=send(master,b"/status\n",prompt)
+    assert b"Tokens n/a" in frame and b"Token usage unavailable" in frame
+    frame=send(master,b"/preview follow-output\n",prompt)
+    assert b"Live output (follow)" in frame and b"Session:" in frame
+    frame=send(master,b"/preview output\n",prompt)
+    assert b"Last output (bounded display)" in frame and b"Session:" in frame
+    frame=send(master,b"/help\n",prompt)
+    assert b"Last output (bounded display)" in frame and b"Session:" in frame
+    frame=send(master,b"/preview follow-output\n",prompt)
+    assert b"Live output (follow)" in frame and b"TUI preview:" in frame
+    frame=send(master,command,prompt)
+    assert b"File preview refused" in frame and b"Live output (follow)" in frame
+    send(master,b"\x1b[17~",prompt)
+    os.write(master,b"/quit\n")
+    assert wait(pid)==0
+    restored(slave,original)
+    assert not os.path.exists(marker)
+    assert open(preview_path,"rb").read()==b"bad\x00file"
+    print("PASS actual local file snapshot/pin/refresh, vertical/horizontal navigation, FIFO refusal, output follow/pin, tokens unavailable, zero mock requests")
+finally:cleanup(pid,master,slave,out)
 temporary.cleanup()
