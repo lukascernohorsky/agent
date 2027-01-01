@@ -1129,12 +1129,13 @@ proc requestDraftEditorClose {} {
     closeDraftEditor
     return 1
 }
-# Tk 9.1 X11 retains a copy of the remaining wrapped logical segment
-# for each display line during backward measurement (e.g. Text see).
+# Tk 9.1 X11 and Aqua use the shared base-chunk layout in tkTextDisp.c.
+# It retains the remaining wrapped logical segment for each display
+# line during backward measurement (e.g. Text see).
 # Do not create thousands of such lines for a huge unbroken draft.
 # This is a display-only fallback, not an input/byte-budget limit.
 proc draftEditorLongLineFallback {} {
-    expr {[tk windowingsystem] eq "x11" &&
+    expr {[tk windowingsystem] in {x11 aqua} &&
         [regexp {^9\.1(?:[.ab]|$)} [package provide Tk]]}
 }
 proc draftEditorNeedsHorizontal {draft} {

@@ -461,3 +461,56 @@ ověřuje stránky, výběr, schránku a úplné vymazání bez odeslání.
 Lokálně prošlo 168/168 Tcl testů při UTF-8 i cp1252, bez přeskočení.
 Skutečné nativní desktopové GUI a případné další dlouhé Text operace
 ještě musí ověřit CI.
+
+Tenth Agent [all-platform CI #10](https://github.com/lukascernohorsky/agent/actions/runs/53073774077),
+candidate `aa2d1a3a`: all seven native Tcl text suites passed
+168/168. Windows and the five Unix lanes completed their native GUI
+suites with 144/149; the first failure was test 68's fixture still
+using a page-local Entry get/delete as if it were the entire draft.
+The retained oversized draft contaminated four later fixtures. Test 68
+now asserts the exact complete model, exercises the actual Clear full
+prompt control, checks that the parked draft stays intact, and performs
+explicit full cleanup. All original small prompt, no-dispatch and
+parked-draft assertions remain. An isolated Tcl native-command model
+reproduced the old test 0/1 with 1044482 bytes left after cleanup, and
+the corrected exact test 1/1. This is not a native GUI pass.
+
+Aqua made real progress: the former composer stalls in tests 4 and 11
+both completed promptly. The last completed test was 93; test 94
+entered update at 02:10:06.270528 UTC after native insertion of
+524289 two-byte characters into the expanded Text editor, and the job
+was canceled at 02:49:14.932806 UTC without returning from update.
+This is the existing over-limit expanded-editor fixture, not the
+paged Entry. The
+[Tk 9.1.0 Aqua platform header](https://github.com/tcltk/tk/blob/core-9-1-0/macosx/tkMacOSXInt.h)
+defines TK_LAYOUT_WITH_BASE_CHUNKS and TK_DRAW_IN_CONTEXT, the same
+shared Text layout path in tkTextDisp.c that motivated the X11
+long-logical-line display fallback. The exact native hang mechanism is
+not independently reproduced on Aqua. Apply the existing display-only
+no-wrap/horizontal-scroll mitigation to Aqua Tk 9.1 as well as X11;
+retain the actual native Text, entire contents, selection, editing and
+undo, and restore normal wrapping when the content shrinks. The
+8.6/native Windows behavior is unchanged. Test 94 now additionally
+checks the entire oversized native Text and the applicable native
+display mode. The existing long-line native GUI regression now
+independently requires the fallback on both affected window systems
+and checks ordinary short undo/redo, long exact content, selection,
+caret, horizontal movement and restored wrapping after shrink.
+
+Local actual Tcl text tests remained 168/168 under UTF-8 and cp1252
+with zero skips/failures. The existing Tcl trace model passed 20
+controls in each simulated X11 and Aqua Tk 9.1 environment, including
+the exact 1048578-byte Unicode case and shrink/undo/redo; this proves
+the application policy, not Aqua-native rendering. Full native GUI
+qualification remains pending; no test, limit or timeout was waived.
+
+Česky: CI #10 prošlo textovými testy 168/168 na všech sedmi systémech.
+Windows a pět Unix systémů dokončily GUI 144/149; první chyba byla
+záměna viditelné stránky a celého obsahu v testu 68. Opravený test
+ověřuje celý model, skutečné úplné vymazání a zachování odloženého
+draftu. Mac prošel dříve blokujícími testy 4 a 11, ale u testu 94
+visel nativní víceřádkový Text při layoutu obřího řádku. Tk 9.1 Aqua
+používá stejnou implementaci rozvržení jako dříve zasažené X11,
+proto je využita existující čistě zobrazovací ochrana se
+zachováním celého textu a undo. Lokální model prošel, skutečná
+nativní Aqua kvalifikace stále čeká na CI.
