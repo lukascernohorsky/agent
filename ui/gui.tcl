@@ -17,6 +17,7 @@ source -encoding utf-8 [file join [file dirname [info script]] nativeui cursor.t
 package require Tk 8.6 9
 ::nativeui::cursor::initWindows
 source -encoding utf-8 [file join [file dirname [info script]] text.tcl]
+source -encoding utf-8 [file join [file dirname [info script]] appearance.tcl]
 lassign $argv exe provider url model
 proc captureReadingWidget {widget} {
     set values {}
@@ -29,7 +30,16 @@ proc captureReadingTag {widget tag} {
     return [list -background [$widget tag cget $tag -background] -foreground [$widget tag cget $tag -foreground]]
 }
 proc applyReadingPalette {} {
-    global readingPaletteMode transcriptSystemPalette previewSystemPalette
+    global readingPaletteMode transcriptNativePalette transcriptSystemPalette previewNativePalette previewSystemPalette
+    ::agent::appearance::sync_mode
+    set systemPalette [::agent::readingPalette $::agent::appearance::effectiveMode]
+    if {$systemPalette eq {}} {
+        set transcriptSystemPalette $transcriptNativePalette
+        set previewSystemPalette $previewNativePalette
+    } else {
+        set transcriptSystemPalette $systemPalette
+        set previewSystemPalette [dict get $systemPalette widget]
+    }
     set palette [::agent::readingPalette $readingPaletteMode]
     if {$palette eq {}} {set logPalette $transcriptSystemPalette} else {set logPalette $palette}
     .log configure {*}[dict get $logPalette widget]
@@ -94,8 +104,10 @@ set transcriptBaseSize [font configure AgentTranscriptFont -size]
 .log configure -font AgentTranscriptFont
 .log tag configure searchMatch -background #f6db75 -foreground black
 .log tag configure allMatches -background #d1e6fa -foreground black
-set transcriptSystemPalette [dict create widget [captureReadingWidget .log] current [captureReadingTag .log searchMatch] all [captureReadingTag .log allMatches]]
+set transcriptNativePalette [dict create widget [captureReadingWidget .log] current [captureReadingTag .log searchMatch] all [captureReadingTag .log allMatches]]
+set transcriptSystemPalette $transcriptNativePalette
 set readingPaletteMode System
+set previewNativePalette {}
 set previewSystemPalette {}
 # Keep the current match and native selection more prominent than the
 # optional snapshot of all matches.
@@ -999,8 +1011,8 @@ proc openDraftPreview {scope} {
     text .draftPreview.body -wrap word -width 70 -height 18 -yscrollcommand [list .draftPreview.scroll set]
     ttk::scrollbar .draftPreview.scroll -orient vertical -command [list .draftPreview.body yview]
     ttk::button .draftPreview.close -text Close -command closeDraftPreview
-    global previewSystemPalette
-    set previewSystemPalette [captureReadingWidget .draftPreview.body]
+    global previewNativePalette
+    set previewNativePalette [captureReadingWidget .draftPreview.body]
     applyReadingPalette
     .draftPreview.body insert 1.0 $text
     .draftPreview.body configure -state disabled
@@ -2323,6 +2335,8 @@ if {[tk windowingsystem] eq "aqua"} {
     bind .log <Command-c> {copyTranscript selection; break}
 }
 wm protocol . WM_DELETE_WINDOW quit
+bind . <Destroy> +[list ::agent::appearance::window_destroyed %W]
+applyReadingPalette
 focus .prompt
 # tclsh, unlike wish, must keep the GUI open after the script returns.
 if {$::agentNativeUiWait && [winfo exists .]} {tkwait window .}

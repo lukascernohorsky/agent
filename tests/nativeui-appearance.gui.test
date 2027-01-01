@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: Apache-2.0
+set ui [file normalize [lindex $argv 0]]
+set argv [lrange $argv 1 end]; set argc [llength $argv]
+package require tcltest 2
+package require Tk 8.6 9
+namespace import ::tcltest::test
+source -encoding utf-8 [file join [file dirname [info script]] gui-test-harness.tcl]
+configureGuiTestHarness [expr {[tk windowingsystem] eq "aqua"}]
+proc ::bgerror {message} {puts stderr $message; exit 1}
+sourceGuiFixture [file join $ui gui.tcl] unused fixture http://127.0.0.1:1 appearance-test
+::agent::appearance::stop_monitor
+rename ::agent::appearance::probe_plan ::agent::appearance::actual_probe_plan
+proc ::agent::appearance::probe_plan {} {return {desktop fixture nativeTheme clam accent #3574c5 probes {theme {test-theme}}}}
+rename ::agent::appearance::query ::agent::appearance::actual_query
+proc ::agent::appearance::query {args} {return $::testTheme}
+after 30000 {puts stderr "Appearance GUI watchdog"; exit 1}
+set ::testTheme Light
+logText "local transcript\n"
+.log tag add sel 1.0 1.4
+zoomTranscript larger
+set composerText "local draft"
+openDraftPreview current
+proc capture_reading_state {} {
+    list [.log get 1.0 end-1c] [.log cget -state] [.log tag ranges sel] [font configure AgentTranscriptFont -size] [.draftPreview.body get 1.0 end-1c] [.draftPreview.body cget -state] $::composerText
+}
+proc sample_theme {} {
+    ::agent::appearance::stop_monitor
+    ::agent::appearance::monitor_begin $::agent::appearance::generation
+    set deadline [expr {[clock milliseconds]+5000}]
+    while {1} {
+        set id $::agent::appearance::monitorTimer
+        if {$id ne {} && [lindex [lindex [after info $id] 0] 0] eq "::agent::appearance::monitor_begin"} {return}
+        if {[clock milliseconds] >= $deadline} {error "Appearance refresh did not complete"}
+        after 10 {set ::wait 1}; vwait ::wait
+    }
+}
+test agent-nativeui-gui-1 {System theme updates actual reading widgets without changing transcript preview and zoom} -body {
+    sample_theme
+    set before [capture_reading_state]
+    set ::testTheme Dark
+    sample_theme
+    list [expr {[captureReadingWidget .log] eq [dict get [::agent::readingPalette Dark] widget]}] [expr {[captureReadingWidget .draftPreview.body] eq [dict get [::agent::readingPalette Dark] widget]}] [expr {$before eq [capture_reading_state]}]
+} -result {1 1 1}
+test agent-nativeui-gui-2 {Explicit Contrast locks appearance and cancels in-progress sample} -body {
+    set before [capture_reading_state]
+    set ::testTheme Light
+    ::agent::appearance::stop_monitor
+    ::agent::appearance::monitor_begin $::agent::appearance::generation
+    set readingPaletteMode Contrast
+    applyReadingPalette
+    after 100 {set ::wait 1}; vwait ::wait
+    list [expr {[captureReadingWidget .log] eq [dict get [::agent::readingPalette Contrast] widget]}] [expr {$before eq [capture_reading_state]}] $::agent::appearance::monitorTimer
+} -result {1 1 {}}
+set failed $::tcltest::numTests(Failed)
+::tcltest::testConstraint interactive 1
+::tcltest::cleanupTests
+destroy .
+exit [expr {$failed != 0}]

@@ -1,0 +1,99 @@
+# SPDX-License-Identifier: Apache-2.0
+# Real Tcl event loop with injected desktop query and GUI paint callbacks.
+# No Tk, display, external model/provider or desktop settings operation.
+set root [file dirname [file dirname [file normalize [info script]]]]
+set ui [file join $root ui]
+if {[llength $argv] == 1} {set ui [file normalize [lindex $argv 0]]; set argv {}; set argc 0}
+package require tcltest 2
+namespace import ::tcltest::test
+if {[package provide nativeui::appearance] eq {}} {
+    source [file join $ui nativeui cursor.tcl]
+    source [file join $ui appearance.tcl]
+}
+if {[package provide Tk] ne {}} {error "Appearance contract unexpectedly loaded Tk"}
+proc tk {sub} {return x11}
+namespace eval ttk {}
+proc ttk::style {args} {return {clam}}
+proc winfo {sub window} {return 1}
+rename ::agent::appearance::query ::agent::appearance::actual_query
+proc ::agent::appearance::query {args} {
+    lappend ::probeCalls $args
+    set key [lindex $args end]
+    return [expr {[dict exists $::values $key] ? [dict get $::values $key] : {}}]
+}
+set ::readingPaletteMode System
+set ::env(XDG_CURRENT_DESKTOP) XFCE
+set ::values {/Gtk/FontName {Sans 11}}
+set ::repaints 0
+set ::probeCalls {}
+proc applyReadingPalette {} {incr ::repaints}
+proc refresh_now {} {
+    ::agent::appearance::stop_monitor
+    ::agent::appearance::monitor_begin $::agent::appearance::generation
+    set deadline [expr {[clock milliseconds]+5000}]
+    while {1} {
+        set id $::agent::appearance::monitorTimer
+        if {$id ne {} && [lindex [lindex [after info $id] 0] 0] eq "::agent::appearance::monitor_begin"} {return}
+        if {[clock milliseconds] >= $deadline} {error "Appearance refresh did not complete"}
+        after 10 {set ::wait 1}; vwait ::wait
+    }
+}
+test agent-nativeui-1 {Font-only evidence preserves native Tk colors} -body {
+    refresh_now
+    list $::agent::appearance::effectiveMode $::repaints [package provide Tk]
+} -result {System 0 {}}
+test agent-nativeui-2 {A successful light read is different from fallback light} -body {
+    dict set ::values /Net/ThemeName BreezeLight
+    refresh_now
+    list $::agent::appearance::effectiveMode $::repaints
+} -result {Light 1}
+test agent-nativeui-3 {Real timer processing detects dark theme; repeated snapshot no repaint} -body {
+    dict set ::values /Net/ThemeName BreezeDark
+    refresh_now
+    refresh_now
+    list $::agent::appearance::effectiveMode $::repaints
+} -result {Dark 2}
+test agent-nativeui-4 {Transient probe failure retains current colors} -body {
+    set ::values {}
+    refresh_now
+    list $::agent::appearance::effectiveMode $::repaints
+} -result {Dark 2}
+test agent-nativeui-5 {A changed system font does not reset transcript zoom or recolor} -body {
+    set ::values {/Gtk/FontName {Serif 13}}
+    refresh_now
+    list $::agent::appearance::effectiveMode $::repaints
+} -result {Dark 2}
+test agent-nativeui-6 {Switching explicit palette invalidates outstanding sampling} -body {
+    ::agent::appearance::stop_monitor
+    set ::values {/Net/ThemeName BreezeLight}
+    set ::probeCalls {}
+    ::agent::appearance::monitor_begin $::agent::appearance::generation
+    set old $::agent::appearance::generation
+    set ::readingPaletteMode Contrast
+    ::agent::appearance::sync_mode
+    ::agent::appearance::monitor_begin $old
+    after 100 {set ::wait 1}; vwait ::wait
+    list $::repaints [llength $::probeCalls] $::agent::appearance::monitorTimer
+} -result {2 1 {}}
+test agent-nativeui-7 {Returning to System resumes sampling} -body {
+    set ::readingPaletteMode System
+    ::agent::appearance::sync_mode
+    set armed [expr {$::agent::appearance::monitorTimer ne {}}]
+    refresh_now
+    list $armed $::agent::appearance::effectiveMode $::repaints
+} -result {1 Light 3}
+test agent-nativeui-8 {Only root destruction stops monitoring} -body {
+    ::agent::appearance::window_destroyed .child
+    set armed [expr {$::agent::appearance::monitorTimer ne {}}]
+    ::agent::appearance::window_destroyed .
+    list $armed $::agent::appearance::monitorTimer
+} -result {1 {}}
+test agent-nativeui-9 {Unknown desktop has no probes and no polling} -body {
+    set ::env(XDG_CURRENT_DESKTOP) unknown
+    set ::env(DESKTOP_SESSION) unknown
+    ::agent::appearance::schedule_monitor
+    list [dict size [dict get [::agent::appearance::probe_plan] probes]] $::agent::appearance::monitorTimer
+} -result {0 {}}
+set failed $::tcltest::numTests(Failed)
+::tcltest::cleanupTests
+exit [expr {$failed != 0}]

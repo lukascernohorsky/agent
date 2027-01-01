@@ -54,10 +54,12 @@ if {[auto_execok xvfb-run] ne {}} {
     set guiRunner {xvfb-run -a}
     runGui {*}$guiRunner [info nameofexecutable] -encoding utf-8 tests/gui.test
     runGui {*}$guiRunner [info nameofexecutable] tests/nativeui-cursor.gui.test ui
+    runGui {*}$guiRunner [info nameofexecutable] tests/nativeui-appearance.gui.test ui
 } elseif {[info exists ::env(DISPLAY)] || $::tcl_platform(platform) eq "windows" || $::tcl_platform(os) eq "Darwin"} {
     set guiRunner {}
     runGui [info nameofexecutable] -encoding utf-8 tests/gui.test
     runGui [info nameofexecutable] tests/nativeui-cursor.gui.test ui
+    runGui [info nameofexecutable] tests/nativeui-appearance.gui.test ui
 } elseif {$requireGui} {error "GUI test qualification requires a graphical environment"
 } else {puts "SKIP GUI: no graphical environment"}
 if {$libai ne {}} {
@@ -103,6 +105,10 @@ if {$libai ne {}} {
         run [info nameofexecutable] tests/install-frontends.tcl [file join $stage usr local]
         set installedUi [file join $stage usr local share agent]
         run [info nameofexecutable] tests/nativeui-cursor.test [file join $installedUi nativeui]
-        if {[info exists guiRunner]} {runGui {*}$guiRunner [info nameofexecutable] tests/nativeui-cursor.gui.test $installedUi}
+        run [info nameofexecutable] tests/nativeui-appearance.test $installedUi
+        if {[info exists guiRunner]} {
+            runGui {*}$guiRunner [info nameofexecutable] tests/nativeui-cursor.gui.test $installedUi
+            runGui {*}$guiRunner [info nameofexecutable] tests/nativeui-appearance.gui.test $installedUi
+        }
     }
 } elseif {$stage ne {} || $fixture ne {}} {error "Specify --with-libai for integration or installation"}
