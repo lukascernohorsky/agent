@@ -3508,6 +3508,38 @@ test agent-gui-expanded-long-pages {Native expanded Text retains full data and u
         set undo [expr {$undo && [.draftEditor.body get 1.0 end-1c] eq $original}]
         .draftEditor.body edit redo; update
         set undo [expr {$undo && [.draftEditor.body get 1.6000 1.6002] eq "Z\u010d"}]
+        # Exercise BMP Unicode and native word semantics across a page edge.
+        # Windows Tk 8.6 has no Text locale command; its next-word
+        # selection extends to the next start, unlike Tk 9.1.
+        set wordDraft "[string repeat x 2046] \u010d\u00e9 word [string repeat z 10000]"
+        .draftEditor.body replace 1.0 end-1c $wordDraft
+        .draftEditor.body edit reset
+        .draftEditor.body tag remove sel 1.0 end
+        .draftEditor.body mark set insert 1.2047
+        event generate .draftEditor.body <<SelectNextChar>>; update
+        set keys [expr {$keys && [.draftEditor.body index insert] eq "1.2048" &&
+            [.draftEditor.body tag ranges sel] eq {1.2047 1.2048}}]
+        tk_textCopy .draftEditor.body
+        set copy [expr {$copy && [clipboard get -displayof .draftEditor.body] eq "\u010d"}]
+        .draftEditor.body mark set insert 1.2050
+        event generate .draftEditor.body <<PrevWord>>; update
+        set keys [expr {$keys && [.draftEditor.body index insert] eq "1.2047"}]
+        event generate .draftEditor.body <<NextWord>>; update
+        set keys [expr {$keys && [.draftEditor.body index insert] eq "1.2050"}]
+        event generate .draftEditor.body <<PrevWord>>; update
+        event generate .draftEditor.body <<SelectNextWord>>; update
+        set expectedEnd [expr {[package vcompare [package provide Tk] 9.1a0] < 0 ?
+            "1.2050" : "1.2049"}]
+        set keys [expr {$keys && [.draftEditor.body index insert] eq $expectedEnd &&
+            [.draftEditor.body tag ranges sel] eq [list 1.2047 $expectedEnd]}]
+        .draftEditor.body tag remove sel 1.0 end
+        .draftEditor.body mark set insert 1.2048
+        .draftEditor.body edit separator
+        event generate .draftEditor.body <Delete>; update
+        set keys [expr {$keys && [.draftEditor.body get 1.0 end-1c] eq
+            "[string range $wordDraft 0 2047][string range $wordDraft 2049 end]"}]
+        .draftEditor.body edit undo; update
+        set keys [expr {$keys && [.draftEditor.body get 1.0 end-1c] eq $wordDraft}]
     }
     .draftEditor.body replace 1.0 end-1c short
     update

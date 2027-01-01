@@ -658,3 +658,16 @@ SDK dependencies are unchanged.
 Česky: CI25 se na Windows zastavilo při vykreslování obřího řádku, ne při
 překladu. Windows nyní používá existující omezené zobrazování dlouhého
 logického řádku bez ztráty dat. Nativní testy nadále musí projít úplně.
+
+CI #26 (run 53214588911) reached and passed the previously stalled Windows
+long-draft case, then exposed the missing Text `locale` API in Tk 8.6.18.
+Paged navigation now detects modern locale boundary support and otherwise
+uses logical character indices and Tcl's native word boundaries, including
+Windows next-word selection. Local Tcl 8.6 boundary-model controls passed
+9/9 and the modern locale model 8/8; actual Windows GUI qualification is
+still required. The native regression also checks a Unicode page edge,
+selection, clipboard, deletion and undo.
+
+Česky: CI26 prošlo původně zaseknutým případem, ale odhalilo chybějící
+Text `locale` API v Tk 8.6. Oprava používá nativní logické znaky a hranice
+slov a zachovává výběr, schránku a undo. Nativní ověření Windows stále čeká.

@@ -1223,24 +1223,41 @@ proc stepDraftEditorPage {direction} {
     $body see insert
     focus $body
 }
-# Tk 9.1 class character/word bindings operate on -displaychars. With
-# long-line elision they could jump over or delete hidden text. Use the
-# same native Unicode boundary commands over logical Text content only
-# while paging; ordinary short Text keeps its original class bindings.
+# Native class character/word bindings operate on display indices.
+# With long-line elision they could jump over or delete hidden text.
+# Tk 9.1 has locale-aware boundary commands; older Tk has logical
+# character indices and Tcl's native word-boundary commands.
+proc draftEditorBoundaryLocale {body index} {
+    if {[llength [info commands ::tk::endOfCluster]] &&
+        ![catch {$body locale $index} locale]} {
+        # A single argument, even when the locale string is empty.
+        return [list $locale]
+    }
+    return {}
+}
 proc draftEditorLogicalBoundary {index direction boundary} {
     set body .draftEditor.body
     set index [$body index $index]
-    set locale [$body locale $index]
+    set locale [draftEditorBoundaryLocale $body $index]
+    if {$locale eq {}} {
+        switch -- $boundary {
+            tk::startOfCluster {return [$body index "$index - 1 any chars"]}
+            tk::endOfCluster {return [$body index "$index + 1 any chars"]}
+            tk::startOfPreviousWord {set boundary tcl_startOfPreviousWord}
+            tk::startOfNextWord {set boundary tcl_startOfNextWord}
+            tk::endOfWord {set boundary tcl_endOfWord}
+        }
+    }
     if {$direction eq "previous"} {
         if {[$body compare $index <= 1.0]} {return 1.0}
         set data [$body get 1.0 $index]
-        set offset [$boundary $data end $locale]
+        set offset [$boundary $data end {*}$locale]
         if {$offset < 0} {return 1.0}
         return [$body index "1.0 + $offset any chars"]
     }
     if {[$body compare $index >= end]} {return [$body index end]}
     set data [$body get $index end]
-    set offset [$boundary $data 0 $locale]
+    set offset [$boundary $data 0 {*}$locale]
     if {$offset < 0} {return [$body index end]}
     return [$body index "$index + $offset any chars"]
 }
@@ -1249,7 +1266,14 @@ proc draftEditorLogicalWord {direction {select 0}} {
         return [draftEditorLogicalBoundary insert previous tk::startOfPreviousWord]
     }
     set end [draftEditorLogicalBoundary insert next tk::endOfWord]
-    if {$select} {return $end}
+    # Tk 8.6's TextNextWord moves/selects to the next start on Windows
+    # and to the word end elsewhere. Retain the newer Tk selection rule
+    # on the locale-aware path.
+    if {[draftEditorBoundaryLocale .draftEditor.body insert] eq {}} {
+        if {[tk windowingsystem] ne "win32"} {return $end}
+    } elseif {$select} {
+        return $end
+    }
     return [draftEditorLogicalBoundary $end next tk::startOfNextWord]
 }
 proc draftEditorPageMove {direction unit select} {
