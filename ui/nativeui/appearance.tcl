@@ -151,4 +151,19 @@ proc ::nativeui::appearance::rebase_zoom {oldBase current newBase lower upper} {
     set size [expr {max(min($lower,$base), min(max($upper,$base),$size))}]
     return [expr {$newBase < 0 ? -$size : $size}]
 }
+# Size fallback vector icons from Tk's measured pixels per typographic
+# point. Keep the 96-DPI design at smaller/invalid scales and cap growth
+# to four times the original size. No platform settings or Tk state change.
+proc ::nativeui::appearance::icon_extent {base scaling} {
+    if {![string is integer -strict $base] || $base < 1 || $base > 64} {error "Invalid icon baseline"}
+    if {![string is double -strict $scaling] || [catch {expr {$scaling > 0 && $scaling < 1000}} valid] || !$valid} {
+        return $base
+    }
+    return [expr {int(round($base * max(1.0,min(4.0,0.75*$scaling))))}]
+}
+# Original rectangle coordinates are integer boundaries on a known grid.
+# Round boundaries consistently so adjacent rectangles stay adjacent.
+proc ::nativeui::appearance::icon_rectangle {base extent rect} {
+    return [lmap coordinate $rect {expr {($coordinate*$extent+$base/2)/$base}}]
+}
 package provide nativeui::appearance 0.1

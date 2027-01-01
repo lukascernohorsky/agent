@@ -273,3 +273,23 @@ promítají i do pojmenovaných písem grafického Agenta, při zachování
 přiblížení přepisu, textu a výběru. Chybějící adaptér používá stávající Tk
 fallback; změna fontu sama o sobě nemění barvy. Nativní DPI, kurzory a další
 platformní integrace se kvalifikují samostatně.
+
+## UI-N02/UI-N05 scalable fallback icons (candidate)
+
+IDE's bundled vector rectangles and tab-close glyph now share a bounded
+sizing transform based on Tk's actual display scaling (96-DPI design sizes
+16 and 12; 144 DPI gives 24 and 18; 192 DPI gives 32 and 24). Invalid or
+smaller scales retain baseline size; growth is capped at four times baseline.
+Named photos are redrawn in place on appearance application or detected
+root configure/focus scale change; production code does not change Tk
+scaling. Agent shares the pure helper and test contract but retains its
+existing text-button GUI. No optional desktop adapter or mandatory
+dependency is added. Real Tk photo/geometry tests across launch modes and
+installed variants remain required; the transform model alone does not
+establish rendered desktop per-monitor DPI behavior, native icon theme
+lookup (including optional SVG decoding) or actual cursor theme/size.
+
+**CZ:** Vestavěné náhradní ikony IDE a zavírací ikona záložky reagují na
+škálování hlášené Tk; Agent dál používá stávající textová tlačítka. Jde o
+náhradní ikony, nikoli o doloženou integraci nativního motivu ikon. Nativní
+GUI a změny DPI mezi monitory vyžadují skutečné platformní ověření.
