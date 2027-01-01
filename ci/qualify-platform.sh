@@ -90,4 +90,11 @@ if [ "$platform" != Darwin ] && [ "$platform" != Windows ] && ! command -v xvfb-
     done
 fi
 "$tclsh" ci/run.tcl --require-gui "--make=$maker" "--with-libai=$stage/libai/usr/local" "--fixture=$root/.ci-libai/tests/http_fixture.tcl" "--stage=$stage/agent"
+# Linux PTY tests are qualification-only; the application and ordinary
+# make/check never need Python. Exercise the exact installed native binary.
+if [ "${AGENT_QUALIFY_PTY:-0}" = 1 ]; then
+    [ "$platform" = Linux ] || { echo "Linux PTY qualification requested on $platform" >&2; exit 1; }
+    python3 tests/tui-pty.py "$stage/agent/usr/local/bin/agent" "$tclsh"
+    echo "AGENT_NATIVE_PTY_QUALIFIED $platform"
+fi
 echo "AGENT_NATIVE_PLATFORM_QUALIFIED $platform"

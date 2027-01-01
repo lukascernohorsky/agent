@@ -627,3 +627,15 @@ receipt, skipping redundant standard jobs. Routine develop pushes select
 no extended runner. Previous explicit test refs and manual dispatch
 remain supported; this avoids creating a new test branch for every
 candidate.
+
+The full run following combined Agent commit `c508d6fb` includes the
+optional native Linux PTY qualification on both Debian and Fedora, against
+the exact installed executable. Local Tcl TUI 16/16, text 168/168 and 14
+actual PTY controls in each token configuration passed; C17 and native
+make CI also passed. Python is a test-only package in these two CI jobs,
+not a runtime dependency. Native GUI and all seven platform lanes remain
+required and are qualified independently of the local results.
+
+Česky: V plné CI navíc ověřujeme skutečný terminálový vstup F5/F6 na obou
+linuxových distribucích s instalovaným binárním souborem; Python zůstává
+pouze volitelnou testovací závislostí.
