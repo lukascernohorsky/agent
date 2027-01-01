@@ -343,3 +343,55 @@ režim. Lokální Tcl 8.6.16 přesně reprodukovalo původních 122/164,
 bez jediného přeskočení; osm nativních lokálních C/HTTP fixture prošlo,
 včetně skutečného BOM/CRLF přenosu. Windows UCRT musí opravu teprve
 potvrdit vlastním CI.
+
+The macOS lane of Agent CI #8 (job 164281279010) reached Tcl/Tk 9.1.0 Aqua,
+passed its native SDK and 164/164 text tests, then printed two Tcltest
+unknown-option warnings containing the GUI launcher arguments. The GUI
+process was canceled after 39 minutes without a test total or a specific
+failing fixture. It is not a qualified macOS GUI run.
+
+Tcltest 2 lazily processes its command-line options on the first
+configurable-option access. The GUI fixture previously replaced argv with
+its four application parameters before that access, which explains the
+warnings. A local inert Tcl 8.6 reproduction with those arguments emitted
+the same warnings but passed its test; the warnings alone do not prove
+the Aqua stall. The fixture now initializes Tcltest configuration with
+the real runner options, saves and restores argv/argc in a try/finally
+around the global GUI source, including source errors. Required native GUI
+runs (including checkout and installed cursor GUI tests) all enable
+per-test enter/leave and normal start/pass diagnostics; the caller's trace
+environment is restored after each subprocess.
+Tcltest's start line follows setup, so its execution-enter trace identifies
+a stalled setup as well. Aqua additionally reports the entry/return of
+native update calls, and all markers flush immediately. Trace output shows
+only fixture names, phase and status, never prompt text or command bodies.
+No production behavior, timeout, test assertion or platform coverage is
+changed.
+
+One plausible native dependency mechanism remains unconfirmed:
+[Tk 9.1.0 Text display source](https://github.com/tcltk/tk/blob/core-9-1-0/generic/tkTextDisp.c)
+reschedules AsyncUpdateLineMetrics on a 1 ms timer while redraw is pending;
+[upstream Tk ticket 1348333](https://core.tcl-lang.org/tk/tktview?name=1348333fffffffffffffffffffffffffffffffff)
+describes update not returning when redraw remains pending in native GUI
+tests. The canceled Agent log cannot establish whether that, large
+widget layout, or another native operation was active. Do not equate
+diagnostic improvements with a production fix or passed Aqua suite.
+
+The local real Tcl test entrypoint tests/gui-exit.test passed 2/2,
+including actual lazy-option parsing, source success/error restoration,
+pre-setup/cleanup/update trace ordering, a deliberate ordinary failed
+control counted as a failure and returned exit status 1, with the
+original -match preserved. Six local runGui controls also passed for
+required/optional trace configuration and success/failure restoration.
+Native Aqua is still unavailable locally and
+the real macOS matrix must complete.
+
+Česky: macOS CI #8 prošlo nativním SDK a 164/164 textovými testy, ale
+GUI Tk 9.1 Aqua bylo po 39 minutách zrušeno bez výsledku. Varování
+Tcltest vznikala záměnou argumentů testovacího frameworku a GUI; nyní
+jsou oddělené a obnovené také při chybě source. Kvalifikační běhy zapisují
+jméno testu před setup i po cleanup, na Aqua také vstup a návrat update,
+aniž by měnily GUI události, limity nebo očekávané výsledky. Lokální
+harness prošel 2/2 včetně ověření skutečného návratového kódu po chybě.
+Přesná příčina původního Aqua zablokování a nativní kvalifikace zůstávají
+neověřené.

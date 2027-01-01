@@ -23,24 +23,17 @@ proc failUnexpectedGuiBackgroundError {message options} {
     exit 1
 }
 interp bgerror {} failUnexpectedGuiBackgroundError
-proc guiQualificationTrace {phase} {
-    if {[info exists ::env(AGENT_GUI_TRACE)] && $::env(AGENT_GUI_TRACE) eq "1"} {
-        puts "Native GUI phase: $phase"
-        flush stdout
-    }
-}
 package require tcltest 2
 namespace import ::tcltest::test
-if {[info exists ::env(AGENT_GUI_TRACE)] && $::env(AGENT_GUI_TRACE) eq "1"} {
-    # Preserve ordinary failures and totals, but identify the last active
-    # native test if the GUI interpreter is killed by the test host.
-    ::tcltest::configure -verbose [concat [::tcltest::configure -verbose] {start pass}]
-}
 set root [file dirname [file dirname [file normalize [info script]]]]
+source -encoding utf-8 [file join $root tests gui-test-harness.tcl]
+configureGuiTestHarness [expr {[tk windowingsystem] eq "aqua"}]
 set exeext [expr {$::tcl_platform(platform) eq "windows" ? ".exe" : ""}]
-set argv [list [file join $root build agent$exeext] ollama http://127.0.0.1:1/api/chat abc]
-source -encoding utf-8 [file join $root ui gui.tcl]
+guiQualificationTrace {startup before sourcing GUI}
+sourceGuiFixture [file join $root ui gui.tcl] [file join $root build agent$exeext] ollama http://127.0.0.1:1/api/chat abc
+guiQualificationTrace {startup GUI sourced; processing callbacks}
 update
+guiQualificationTrace {startup update returned}
 test agent-gui-1 {Empty prompt does not launch a request} -body {
     .send invoke
     list $channel [.status cget -text]

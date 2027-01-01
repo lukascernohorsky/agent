@@ -28,6 +28,22 @@ proc run {args} {
         return -options $options $message
     }
 }
+# Required native GUI qualification always reports the active fixture,
+# including setup and cleanup, without changing optional local runs or
+# leaking the trace setting into another test subprocess.
+proc runGui {args} {
+    global requireGui
+    set hadGuiTrace [info exists ::env(AGENT_GUI_TRACE)]
+    if {$hadGuiTrace} {set savedGuiTrace $::env(AGENT_GUI_TRACE)}
+    try {
+        if {$requireGui} {set ::env(AGENT_GUI_TRACE) 1}
+        run {*}$args
+    } finally {
+        if {$hadGuiTrace} {
+            set ::env(AGENT_GUI_TRACE) $savedGuiTrace
+        } else {unset -nocomplain ::env(AGENT_GUI_TRACE)}
+    }
+}
 run $make {*}$makeFlags TCLSH=[info nameofexecutable] check
 run [info nameofexecutable] -encoding utf-8 tests/text.test
 set ::env(AGENT_TEST_MAKE) $make
@@ -36,12 +52,12 @@ unset ::env(AGENT_TEST_MAKE)
 run [info nameofexecutable] tests/gui-exit.test
 if {[auto_execok xvfb-run] ne {}} {
     set guiRunner {xvfb-run -a}
-    run {*}$guiRunner [info nameofexecutable] -encoding utf-8 tests/gui.test
-    run {*}$guiRunner [info nameofexecutable] tests/nativeui-cursor.gui.test ui
+    runGui {*}$guiRunner [info nameofexecutable] -encoding utf-8 tests/gui.test
+    runGui {*}$guiRunner [info nameofexecutable] tests/nativeui-cursor.gui.test ui
 } elseif {[info exists ::env(DISPLAY)] || $::tcl_platform(platform) eq "windows" || $::tcl_platform(os) eq "Darwin"} {
     set guiRunner {}
-    run [info nameofexecutable] -encoding utf-8 tests/gui.test
-    run [info nameofexecutable] tests/nativeui-cursor.gui.test ui
+    runGui [info nameofexecutable] -encoding utf-8 tests/gui.test
+    runGui [info nameofexecutable] tests/nativeui-cursor.gui.test ui
 } elseif {$requireGui} {error "GUI test qualification requires a graphical environment"
 } else {puts "SKIP GUI: no graphical environment"}
 if {$libai ne {}} {
@@ -81,6 +97,6 @@ if {$libai ne {}} {
         run [info nameofexecutable] tests/install-frontends.tcl [file join $stage usr local]
         set installedUi [file join $stage usr local share agent]
         run [info nameofexecutable] tests/nativeui-cursor.test [file join $installedUi nativeui]
-        if {[info exists guiRunner]} {run {*}$guiRunner [info nameofexecutable] tests/nativeui-cursor.gui.test $installedUi}
+        if {[info exists guiRunner]} {runGui {*}$guiRunner [info nameofexecutable] tests/nativeui-cursor.gui.test $installedUi}
     }
 } elseif {$stage ne {} || $fixture ne {}} {error "Specify --with-libai for integration or installation"}

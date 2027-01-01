@@ -1,15 +1,18 @@
 # SPDX-License-Identifier: Apache-2.0
 # Tk widget policy test, not a visual system cursor measurement.
 set ui [file normalize [lindex $argv 0]]
-set argv {}
+set argv [lrange $argv 1 end]
+set argc [llength $argv]
 package require tcltest 2
 package require Tk 8.6 9
-set argv {unused fixture http://127.0.0.1:1 cursor-test}
-source [file join $ui gui.tcl]
-set argv {}
-set ::dialogCommands {openTranscriptLineChooser .gotoTranscript openTranscriptOutline .outline}
 namespace import ::tcltest::test
+source -encoding utf-8 [file join [file dirname [info script]] gui-test-harness.tcl]
+configureGuiTestHarness [expr {[tk windowingsystem] eq "aqua"}]
 proc ::bgerror {message} {puts stderr $message; exit 1}
+guiQualificationTrace {cursor startup before sourcing GUI}
+sourceGuiFixture [file join $ui gui.tcl] unused fixture http://127.0.0.1:1 cursor-test
+guiQualificationTrace {cursor startup GUI sourced}
+set ::dialogCommands {openTranscriptLineChooser .gotoTranscript openTranscriptOutline .outline}
 after 30000 {puts stderr "Cursor GUI watchdog expired"; exit 1}
 proc inheritedCursor {w} {expr {[$w cget -cursor] eq [option get $w cursor Cursor]}}
 test nativeui-gui-1 {Real root and package initialized} -body {

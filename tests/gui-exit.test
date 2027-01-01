@@ -24,6 +24,71 @@ test gui-exit-status-1 {Tk-loaded cleanup cannot hide a test failure} -body {
     }
     set statuses
 } -result {0 1}
+test gui-launch-arguments-1 {Isolate launcher arguments, preserve Tcltest options and trace native setup/body/cleanup without changing results} -body {
+    set script [file tempfile filename]
+    set fixture [file tempfile fixturePath]
+    puts $fixture {set ::observedLauncher [list $argv $argc]}
+    close $fixture
+    puts $script {package require tcltest 2}
+    puts $script [list source [file join $dir gui-test-harness.tcl]]
+    puts $script [list source [file join $dir gui-test-finish.tcl]]
+    puts $script [list set fixturePath $fixturePath]
+    puts $script {
+        namespace import ::tcltest::test
+        set ::env(AGENT_GUI_TRACE) 1
+        set original [list $argv $argc]
+        configureGuiTestHarness 1
+        sourceGuiFixture $fixturePath fixture-agent ollama http://127.0.0.1:1/api/chat model
+        if {$::observedLauncher ne {{fixture-agent ollama http://127.0.0.1:1/api/chat model} 4} ||
+            [list $argv $argc] ne $original} {error "Launcher arguments leaked"}
+        set fd [open $fixturePath w]
+        puts $fd {error "ordinary source fixture failure" {} {AGENT FIXTURE}}
+        close $fd
+        if {![catch {sourceGuiFixture $fixturePath failure} message options] ||
+            $message ne "ordinary source fixture failure" ||
+            [dict get $options -errorcode] ne {AGENT FIXTURE} ||
+            [list $argv $argc] ne $original} {error "Source error or arguments changed"}
+        if {![catch {update not-an-option} message options] ||
+            [lindex [dict get $options -errorcode] 0] ne "TCL"} {
+            error "Native update error was swallowed or changed"
+        }
+        test fixture-success {Setup update precedes verbose body start} -setup {
+            update
+        } -body {
+            return -level 0 1
+        } -cleanup {update idletasks} -result 1
+        test fixture-error {Native return code is preserved by leave trace} -body {
+            error "ordinary expected error"
+        } -returnCodes error -result "ordinary expected error"
+        test fixture-failure {Deliberate failing control must keep the genuine failure status} -body {
+            return -level 0 0
+        } -result 1
+        test filtered-test {Original -match excludes this deliberate control} -body {
+            error "Original -match was ignored"
+        } -result {}
+        set counts [list $::tcltest::numTests(Total) $::tcltest::numTests(Passed) \
+            $::tcltest::numTests(Skipped) $::tcltest::numTests(Failed)]
+        if {$counts ne {4 2 1 1}} {error "Tcltest counts changed: $counts"}
+        finishGuiTests
+    }
+    close $script
+    try {
+        set code [catch {exec [info nameofexecutable] $filename -match fixture-* -verbose {body error} 2>@1} output options]
+        if {!$code || [lindex [dict get $options -errorcode] 0] ne "CHILDSTATUS" ||
+            [lindex [dict get $options -errorcode] 2] != 1} {error $output}
+        set entered [string first {Native GUI phase: test-enter fixture-success} $output]
+        set setup [string first {Native GUI phase: update-enter events} $output $entered]
+        set started [string first {---- fixture-success start} $output]
+        set cleaned [string first {Native GUI phase: update-enter idletasks} $output $started]
+        set left [string first {Native GUI phase: test-leave fixture-success code 0} $output]
+        list [expr {[string first {unknown option} $output] < 0}] \
+            [expr {$entered >= 0 && $setup > $entered && $started > $setup &&
+                $cleaned > $started && $left > $cleaned}] \
+            [expr {[string first {Native GUI phase: update-leave events code 1} $output] >= 0}] \
+            [expr {[string first {fixture-error PASSED} $output] >= 0}] \
+            [expr {[string first "Total\t4\tPassed\t2\tSkipped\t1\tFailed\t1" $output] >= 0}]
+    } finally {file delete -- $filename $fixturePath}
+} -result {1 1 1 1 1}
 set failed $::tcltest::numTests(Failed)
 ::tcltest::cleanupTests
 exit [expr {$failed != 0}]
