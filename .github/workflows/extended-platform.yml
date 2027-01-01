@@ -16,7 +16,7 @@ concurrency:
   group: agent-platform-${{ github.ref }}
   cancel-in-progress: false
 env:
-  LIBAI_REVISION: b46209b587f208f18e9d1c195e527ac8e924992680b758d183a9779825851baf
+  LIBAI_REVISION: 72da4b01101a926e5b22ab673a3a88a12b38eff75c14a3f008a02436fa9a3d39
   LIBAI_TREE: 6701a4e9d821a9bdd8a636d61fbd9ed0b0ccdad5348ce26da1e9b826b91df0fb
 jobs:
   linux:
