@@ -47,6 +47,31 @@ test context-preview-pages {Pin exact bounded Unicode snapshot, preserving all p
     list $cases [::agent::contextPreviewPages {}] \
         [::agent::contextPreviewPages [string repeat x 1048577]]
 } -result {4 {empty {}} {over {}}}
+test context-file-snapshot-shared {Exact local file bytes and logical rows, stable capture and strict display limits} -setup {
+    close [file tempfile directory]
+    file delete -- $directory
+    file mkdir $directory
+    set filePath [file join $directory {preview literal [name] with spaces.txt}]
+    set initial [binary format H* efbbbfc48d0d0af09f98800a]
+    set fd [open $filePath wb]; puts -nonewline $fd $initial; close $fd
+} -body {
+    set first [::agent::contextFileSnapshot $filePath]
+    set fd [open $filePath wb]; puts -nonewline $fd "new"; close $fd
+    set second [::agent::contextFileSnapshot $filePath]
+    set old [expr {[encoding convertto utf-8 [dict get $first text]] eq $initial}]
+    set correct [expr {[dict get $first path] eq [file normalize $filePath] &&
+        [dict get $first bytes]==12 && [dict get $first count]==2 &&
+        [dict get $second text] eq "new"}]
+    set rejected [list [catch {::agent::contextFileSnapshot $directory}]]
+    foreach payload [list [binary format H* 610062] [binary format H* eda080] \
+        [string repeat x 1048577] [string repeat "\n" 20001]] {
+        set fd [open $filePath wb]; puts -nonewline $fd $payload; close $fd
+        lappend rejected [catch {::agent::contextFileSnapshot $filePath}]
+    }
+    set fd [open $filePath wb]; close $fd
+    set empty [::agent::contextFileSnapshot $filePath]
+    list $old $correct $rejected [dict get $empty text] [dict get $empty bytes] [dict get $empty count]
+} -cleanup {file delete -force -- $directory} -result {1 1 {1 1 1 1 1} {} 0 0}
 test composer-page-splice-exact {Page edit preserves outside text, exact byte limits and original draft} -body {
     set original "[string repeat x 1048575]a"
     set n [string length $original]

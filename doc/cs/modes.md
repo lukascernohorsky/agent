@@ -95,5 +95,11 @@ prochází menší nativní stránky a F5 zachová i pozici. Clear odstraní
 snímek; vymazání přepisu odstraní také připnutý výběr přepisu.
 Prázdný či příliš velký nový výběr zachová předchozí snímek. Panel
 přebírá písmo a paletu přepisu, nemění výběr ani koncept a nic
-neodesílá. Automatické sledování výstupu a souborů zatím není součástí
+neodesílá. Tlačítko Open file... otevře nativní dialog pro výběr
+místního textového souboru. Stejná pravidla jako v TUI vyžadují běžný
+soubor UTF-8 bez NUL, do 1 MiB a 20 000 logických řádků. Panel zobrazí
+název, původní bajty a doslovný text po stránkách. Refresh jej výslovně
+znovu načte a vrátí na první stránku; zrušený dialog nebo chybná obnova
+zachovají původní snímek. Soubor se automaticky nečte ani nepřidává
+do konceptu. Automatické sledování výstupu a souborů zatím není součástí
 této etapy GUI.

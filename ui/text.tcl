@@ -235,6 +235,51 @@ proc ::agent::decodeDraftFile {bytes} {
     }
     return $text
 }
+# File preview is explicit, read-only and independently bounded. Use a
+# normalized path (never a Tcl pipeline), refuse non-regular files and
+# detect ordinary replacement/growth during the snapshot. No automatic
+# refresh or provider interaction occurs.
+proc ::agent::contextFileSnapshot {path} {
+    if {$path eq {} || [string first "\u0000" $path]>=0} {error "Select a regular UTF-8 file"}
+    set path [file normalize $path]
+    set limit 1048576
+    if {[catch {file stat $path before}] || $before(type) ne "file"} {
+        error "Select a regular UTF-8 file"
+    }
+    if {$before(size)>$limit} {error "Preview file exceeds 1 MiB"}
+    set channel {}
+    try {
+        # Nonblocking open prevents an ordinary POSIX file replacement
+        # with a pipe from trapping a preview request in open/read.
+        if {$::tcl_platform(platform) eq "windows"} {
+            set channel [open $path rb]
+        } else {
+            set channel [open $path {RDONLY NONBLOCK}]
+            fconfigure $channel -blocking 0 -translation binary
+        }
+        set bytes [read $channel [expr {$limit+1}]]
+        if {[chan blocked $channel] && [string length $bytes]!=$before(size)} {
+            error "Preview file changed during read"
+        }
+    } on error {message options} {
+        error "Unable to read preview file"
+    } finally {
+        if {$channel ne {}} {close $channel}
+    }
+    if {[string length $bytes]>$limit} {error "Preview file exceeds 1 MiB"}
+    if {[catch {file stat $path after}] || $after(type) ne "file" ||
+        [string length $bytes]!=$before(size)} {
+        error "Preview file changed during read"
+    }
+    foreach field {dev ino size mtime ctime} {
+        if {[info exists before($field)] && [info exists after($field)] &&
+            $before($field) ne $after($field)} {error "Preview file changed during read"}
+    }
+    if {[catch {::agent::decodeDraftFile $bytes} text]} {error "Preview file is not valid NUL-free UTF-8 text"}
+    set count [::agent::transcriptLineCount $text]
+    if {$count>20000} {error "Preview file exceeds 20000 lines"}
+    return [dict create path $path text $text bytes [string length $bytes] count $count]
+}
 proc ::agent::readDraftFile {path} {
     if {$path eq ""} {error "Empty draft path"}
     set path [file normalize $path]

@@ -3762,5 +3762,81 @@ test agent-gui-side-preview {F5 dock pins literal snapshots with bounded navigat
     updateTranscriptTools
     clearTranscript
 } -result {1 1 1 1 1 1 1 1 1 1 1}
+test agent-gui-side-file-preview {Explicit file chooser and refresh pin exact pages; invalid source and stale chooser are inert} -setup {
+    clearTranscript
+    clearPromptModel
+    clearContextPreview
+    if {$contextPreviewVisible} {toggleContextPreview}
+    set composerText "draft \u010d"
+    set parkedPrompt "parked"
+    logText "Transcript remains unchanged"
+    selectTranscript
+    set originalSelection [selectedTranscriptText]
+    set counters [list $completed $failedRequests $rejected $channel]
+    close [file tempfile previewDirectory]
+    file delete -- $previewDirectory
+    file mkdir $previewDirectory
+    set filePath [file join $previewDirectory {preview [literal] with spaces.txt}]
+    set content "\ufeff\u010d\r\n[string repeat a 1020]$emoji[string repeat b 4100]\r\n"
+    set fd [open $filePath wb]; puts -nonewline $fd [encoding convertto utf-8 $content]; close $fd
+    set chooserMode selected
+    rename tk_getOpenFile realGetContextFile
+    proc tk_getOpenFile {args} {
+        switch -- $::chooserMode {
+            cancel {return {}}
+            stale {pinContextPreview current}
+        }
+        return $::filePath
+    }
+} -body {
+    .transcriptActions.menu invoke "Open text file in side preview..."
+    update
+    set visible [expr {[winfo ismapped .contextPreview] && $contextPreviewScope eq "file" &&
+        [.contextPreview.refresh instate !disabled] &&
+        [.contextPreview.body cget -state] eq "disabled"}]
+    set joined [.contextPreview.body get 1.0 end-1c]
+    set guard 0
+    while {[.contextPreview.next instate !disabled] && $guard<16} {
+        .contextPreview.next invoke
+        append joined [.contextPreview.body get 1.0 end-1c]
+        incr guard
+    }
+    set fd [open $filePath rb]; set raw [read $fd]; close $fd
+    set exact [expr {$joined eq $content && $raw eq [encoding convertto utf-8 $content]}]
+    set last [.contextPreview.body get 1.0 end-1c]
+    set page $contextPreviewIndex
+    set fd [open $filePath wb]; puts -nonewline $fd "new"; close $fd
+    toggleContextPreview
+    toggleContextPreview
+    set pinned [expr {$contextPreviewIndex==$page && [.contextPreview.body get 1.0 end-1c] eq $last}]
+    set chooserMode cancel
+    .contextPreview.open invoke
+    set canceled [expr {$contextPreviewIndex==$page && [.contextPreview.body get 1.0 end-1c] eq $last}]
+    .contextPreview.refresh invoke
+    set refreshed [expr {$contextPreviewIndex==0 && [.contextPreview.body get 1.0 end-1c] eq "new"}]
+    set fd [open $filePath wb]; puts -nonewline $fd [binary format H* 610062]; close $fd
+    .contextPreview.refresh invoke
+    set refused [expr {[.contextPreview.body get 1.0 end-1c] eq "new" && $contextPreviewScope eq "file"}]
+    set fd [open $filePath wb]; close $fd
+    .contextPreview.refresh invoke
+    set empty [expr {[.contextPreview.body get 1.0 end-1c] eq {} &&
+        [.contextPreview.page cget -text] eq "Empty file | 0 B" && [.contextPreview.refresh instate !disabled]}]
+    set chooserMode stale
+    .contextPreview.open invoke
+    set stale [expr {$contextPreviewScope eq "current" && [.contextPreview.refresh instate disabled] &&
+        [.contextPreview.body get 1.0 end-1c] eq $composerText}]
+    list $visible $exact $pinned $canceled $refreshed $refused $empty $stale \
+        [expr {$composerText eq "draft \u010d" && $parkedPrompt eq "parked" &&
+            [selectedTranscriptText] eq $originalSelection &&
+            $counters eq [list $completed $failedRequests $rejected $channel]}]
+} -cleanup {
+    rename tk_getOpenFile {}; rename realGetContextFile tk_getOpenFile
+    file delete -force -- $previewDirectory
+    clearContextPreview
+    if {$contextPreviewVisible} {toggleContextPreview}
+    clearPromptModel
+    set parkedPrompt {}
+    clearTranscript
+} -result {1 1 1 1 1 1 1 1 1}
 source [file join $root tests gui-test-finish.tcl]
 finishGuiTests

@@ -741,7 +741,14 @@ Hide/F5 keeps the snapshot and page intact, Clear removes it. A new empty or
 oversized pin leaves the previous snapshot unchanged. Explicitly clearing the
 transcript also clears a pinned transcript selection. The dock uses the same
 native reading font and palette as the transcript; it does not change or send a
-draft, replace the native selection, read files or execute content. This is
+draft, replace the native selection or execute content. **Open file...** in the
+pane (or Transcript actions) explicitly selects a local UTF-8 text file using
+the native chooser. The same read-only snapshot policy as the TUI applies:
+a regular NUL-free UTF-8 file of at most 1 MiB and 20,000 logical lines.
+The pane shows the filename, original byte count and literal paged text.
+**Refresh** reads the selected file explicitly and resets to its first page;
+a canceled chooser or unsuccessful refresh leaves the previous snapshot
+untouched. No file is automatically reread or included in a prompt. This is
 the pinned snapshot stage, not automatic output/file following.
 Uncheck **Transcript tools** (F8 anywhere in the window) to collapse the
 optional navigation, export and font panels and give the transcript more

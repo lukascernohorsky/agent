@@ -103,6 +103,8 @@ set contextPreviewVisible 0
 set contextPreviewPages {}
 set contextPreviewIndex 0
 set contextPreviewScope {}
+set contextPreviewFile {}
+set contextPreviewRevision 0
 wm title . "Agent"
 text .log -wrap word -state disabled -yscrollcommand [list .scroll set] \
     -xscrollcommand [list .hscroll set]
@@ -276,10 +278,12 @@ menu .transcriptActions.menu.bookmarks -tearoff 0 -postcommand rebuildTranscript
 .transcriptActions.menu add separator
 .transcriptActions.menu add command -label "Toggle side preview (F5)" -command toggleContextPreview
 .transcriptActions.menu add command -label "Pin selection in side preview" -command [list pinContextPreview selection]
+.transcriptActions.menu add command -label "Open text file in side preview..." -command chooseContextFile
+.transcriptActions.menu add command -label "Refresh pinned file" -command refreshContextFile
 # The dock is independent of transcript-tool density. Its page widget never
 # acquires the native PRIMARY selection, and does not submit or edit content.
 ttk::frame .contextPreview -padding 4
-ttk::label .contextPreview.title -text "Context preview"
+ttk::label .contextPreview.title -text "Context preview" -width 30
 text .contextPreview.body -state disabled -width 26 -height 6 -wrap word \
     -font AgentTranscriptFont -exportselection 0 -yscrollcommand [list .contextPreview.scroll set]
 ttk::scrollbar .contextPreview.scroll -orient vertical -command [list .contextPreview.body yview]
@@ -288,6 +292,8 @@ ttk::button .contextPreview.previous -text Previous -command [list stepContextPr
 ttk::button .contextPreview.next -text Next -command [list stepContextPreview 1]
 ttk::button .contextPreview.clear -text Clear -command clearContextPreview
 ttk::button .contextPreview.close -text Hide -command toggleContextPreview
+ttk::button .contextPreview.open -text "Open file..." -command chooseContextFile
+ttk::button .contextPreview.refresh -text Refresh -command refreshContextFile
 grid .contextPreview.title -row 0 -column 0 -columnspan 2 -sticky w
 grid .contextPreview.body -row 1 -column 0 -sticky nsew
 grid .contextPreview.scroll -row 1 -column 1 -sticky ns
@@ -297,12 +303,15 @@ grid .contextPreview.previous -in .contextPreview.controls -row 0 -column 0 -sti
 grid .contextPreview.next -in .contextPreview.controls -row 0 -column 1 -sticky ew
 grid .contextPreview.clear -in .contextPreview.controls -row 1 -column 0 -sticky ew
 grid .contextPreview.close -in .contextPreview.controls -row 1 -column 1 -sticky ew
+grid .contextPreview.open -in .contextPreview.controls -row 2 -column 0 -sticky ew
+grid .contextPreview.refresh -in .contextPreview.controls -row 2 -column 1 -sticky ew
 grid columnconfigure .contextPreview.controls {0 1} -weight 1
 grid .contextPreview.controls -row 3 -column 0 -columnspan 2 -sticky ew
 grid rowconfigure .contextPreview 1 -weight 1
 grid columnconfigure .contextPreview 0 -weight 1
 .contextPreview.previous state disabled
 .contextPreview.next state disabled
+.contextPreview.refresh state disabled
 grid .contextPreview -row 0 -column 3 -rowspan 11 -sticky nsew
 grid remove .contextPreview
 grid .transcriptFeedback -row 10 -column 0 -sticky ew
@@ -339,7 +348,13 @@ proc renderContextPreview {} {
     if {$count} {$body insert 1.0 [lindex $contextPreviewPages $contextPreviewIndex]}
     $body configure -state disabled
     $body yview moveto 0
-    .contextPreview.page configure -text [expr {$count ? "Page [expr {$contextPreviewIndex+1}] of $count" : "Nothing pinned"}]
+    set pageLabel [expr {$count ? "Page [expr {$contextPreviewIndex+1}] of $count" : "Nothing pinned"}]
+    if {$::contextPreviewScope eq "file"} {
+        if {[dict get $::contextPreviewFile bytes]==0} {set pageLabel "Empty file"}
+        append pageLabel " | [dict get $::contextPreviewFile bytes] B"
+    }
+    .contextPreview.page configure -text $pageLabel
+    .contextPreview.refresh state [expr {$::contextPreviewScope eq "file" ? "!disabled" : "disabled"}]
     .contextPreview.previous state [expr {$contextPreviewIndex>0 ? "!disabled" : "disabled"}]
     .contextPreview.next state [expr {$contextPreviewIndex+1<$count ? "!disabled" : "disabled"}]
 }
@@ -355,6 +370,8 @@ proc clearContextPreview {} {
     set ::contextPreviewPages {}
     set ::contextPreviewIndex 0
     set ::contextPreviewScope {}
+    set ::contextPreviewFile {}
+    incr ::contextPreviewRevision
     .contextPreview.title configure -text "Context preview"
     renderContextPreview
 }
@@ -373,10 +390,53 @@ proc pinContextPreview {scope} {
     set ::contextPreviewPages $pages
     set ::contextPreviewIndex 0
     set ::contextPreviewScope $scope
+    set ::contextPreviewFile {}
+    incr ::contextPreviewRevision
     .contextPreview.title configure -text "$title (pinned)"
     renderContextPreview
     if {!$::contextPreviewVisible} {toggleContextPreview}
     return 1
+}
+# File reading is explicit and read-only; a failed refresh or newly
+# invalid file leaves the already displayed snapshot and page unchanged.
+proc pinContextFile {path} {
+    if {[catch {::agent::contextFileSnapshot $path} snapshot]} {
+        .transcriptFeedback configure -text $snapshot
+        return 0
+    }
+    lassign [::agent::contextPreviewPages [dict get $snapshot text]] status pages
+    if {$status eq "empty"} {
+        # An empty file is a valid snapshot, unlike an empty selection.
+        set pages [list {}]
+    } elseif {$status ne "ready"} {
+        .transcriptFeedback configure -text "File exceeds the side preview limit"
+        return 0
+    }
+    # Keep path/size only; the display pages already own the exact text.
+    set ::contextPreviewFile [dict remove $snapshot text]
+    set ::contextPreviewPages $pages
+    set ::contextPreviewIndex 0
+    set ::contextPreviewScope file
+    incr ::contextPreviewRevision
+    .contextPreview.title configure -text "File: [file tail [dict get $snapshot path]]"
+    renderContextPreview
+    .transcriptFeedback configure -text "File pinned (read-only)"
+    if {!$::contextPreviewVisible} {toggleContextPreview}
+    return 1
+}
+proc chooseContextFile {} {
+    set revision $::contextPreviewRevision
+    set path [tk_getOpenFile -parent . -title "Preview UTF-8 text file" \
+        -filetypes {{{Text files} {.txt .md}} {{All files} {*}}}]
+    if {$path eq {} || ![winfo exists .contextPreview.body]} {return 0}
+    # A modal chooser may run nested events. Do not overwrite another
+    # context that was pinned or cleared while it was open.
+    if {$revision != $::contextPreviewRevision} {return 0}
+    return [pinContextFile $path]
+}
+proc refreshContextFile {} {
+    if {$::contextPreviewScope ne "file"} {return 0}
+    return [pinContextFile [dict get $::contextPreviewFile path]]
 }
 # Leave the composer, search, scrollbars, retention and follow available
 # when the optional export/navigation/font controls are collapsed. Grid
