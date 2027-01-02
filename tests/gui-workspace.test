@@ -55,7 +55,36 @@ test workspace-gui-1 {Selected workspace view is read-only and never mutates act
             update
             set refused [expr {[string first {refused} [.workspaceChooser.status cget -text]]>=0 &&
                 [.contextPreview.body get 1.0 end-1c] eq $pinned}]
-            set result [expr {$listing && $pinned eq "workspace text \u010d" && $refused &&
+            # Pin a multi-page view, then change the fixture; navigation
+            # must locate the original escaped content without reopening.
+            set f [open [file join $tmp nested long.txt] wb]
+            try {puts -nonewline $f [encoding convertto utf-8 "row one\n[string repeat x 1500]needle needle\nlast needle"]} finally {close $f}
+            set workspaceRelativeInput nested/long.txt
+            .workspaceChooser.preview invoke
+            set f [open [file join $tmp nested long.txt] wb]
+            try {puts -nonewline $f "changed on disk"} finally {close $f}
+            rename ::agent::workspaceSnapshot ::agent::workspaceSnapshotOriginal
+            proc ::agent::workspaceSnapshot {args} {error "Unexpected workspace read during navigation"}
+            try {
+            set workspaceSearchInput needle
+            .workspaceChooser.find invoke
+            set found [expr {$contextPreviewIndex>0 && [string first {Workspace row 2} [.workspaceChooser.status cget -text]]>=0 &&
+                [string first needle [.contextPreview.body get 1.0 end-1c]]>=0}]
+            .workspaceChooser.findNext invoke
+            set next [expr {[string first {Workspace row 2} [.workspaceChooser.status cget -text]]>=0}]
+            .workspaceChooser.findNext invoke
+            set third [expr {[string first {Workspace row 3} [.workspaceChooser.status cget -text]]>=0}]
+            .workspaceChooser.findNext invoke
+            set missing [expr {[string first {No further match} [.workspaceChooser.status cget -text]]>=0}]
+            set workspaceRowInput 1
+            .workspaceChooser.go invoke
+            set navigated [expr {$contextPreviewIndex==0 && [string first {row one} [.contextPreview.body get 1.0 end-1c]]==0 &&
+                [string first {changed on disk} [.contextPreview.body get 1.0 end-1c]]<0}]
+            } finally {
+                rename ::agent::workspaceSnapshot {}
+                rename ::agent::workspaceSnapshotOriginal ::agent::workspaceSnapshot
+            }
+            set result [expr {$listing && $pinned eq "workspace text \u010d" && $refused && $found && $next && $third && $missing && $navigated &&
                 [.contextPreview.body cget -state] eq "disabled"}]
         } finally {
             cd $saved

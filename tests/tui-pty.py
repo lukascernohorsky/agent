@@ -210,11 +210,14 @@ mock=os.path.join(temporary.name,"mock-agent")
 marker=os.path.join(temporary.name,"mock-count")
 with open(mock,"w") as f:
     f.write("#!/bin/sh\n")
-    f.write('if [ "$1" = "--tui-input" ] || [ "$1" = "--workspace-wire" ]; then exec "$AGENT_TUI_NATIVE" "$@"; fi\n')
+    f.write('if [ "$1" = "--workspace-wire" ]; then printf x >> "$AGENT_TUI_WORKSPACE_MARKER"; exec "$AGENT_TUI_NATIVE" "$@"; fi\n')
+    f.write('if [ "$1" = "--tui-input" ]; then exec "$AGENT_TUI_NATIVE" "$@"; fi\n')
     f.write('printf x >> "$AGENT_TUI_MARKER"\nprintf "reply:"\ncat\n')
 os.chmod(mock,0o700)
 os.environ["AGENT_TUI_NATIVE"]=exe
 os.environ["AGENT_TUI_MARKER"]=marker
+workspace_marker=os.path.join(temporary.name,"workspace-count")
+os.environ["AGENT_TUI_WORKSPACE_MARKER"]=workspace_marker
 pid,master,slave,original,out=spawn([tclsh,launcher,"--tui","--keys",mock,"ollama","unused","demo"],columns=60)
 try:
     read_until(out,prompt);raw(slave)
@@ -337,7 +340,7 @@ workspace_root=os.path.join(temporary.name,"read-only workspace")
 os.mkdir(workspace_root)
 os.mkdir(os.path.join(workspace_root,"nested"))
 with open(os.path.join(workspace_root,"nested",">literal"),"wb") as file:
-    file.write("local workspace text \u010d".encode())
+    file.write(("local workspace text \u010d\n"+"x"*120+"needle needle\nlast needle").encode())
 os.symlink(temporary.name,os.path.join(workspace_root,"link"))
 pid,master,slave,original,out=spawn([tclsh,launcher,"--tui","--keys",mock,"ollama","unused","demo"])
 try:
@@ -348,17 +351,35 @@ try:
     assert b">literal" in frame
     frame=send(master,b"/workspace preview {nested/>literal}\n",prompt)
     assert b"local workspace text" in frame
+    # Search and goto use the retained snapshot, not the now changed file.
+    with open(os.path.join(workspace_root,"nested",">literal"),"wb") as file:
+        file.write(b"changed on disk")
+    frame=send(master,b"/workspace find needle\n",prompt)
+    assert b"Workspace match at row 2" in frame and b"needle" in frame
+    frame=send(master,b"/workspace find-next\n",prompt)
+    assert b"Workspace match at row 2" in frame
+    frame=send(master,b"/workspace find-next\n",prompt)
+    assert b"Workspace match at row 3" in frame and b"needle" in frame
+    frame=send(master,b"/workspace find-next\n",prompt)
+    assert b"No further match" in frame
+    frame=send(master,b"/workspace goto 1\n",prompt)
+    assert b"local workspace text" in frame and b"changed on disk" not in frame
+    frame=send(master,b"/workspace goto 99999\n",prompt)
+    assert b"Use a workspace row" in frame and b"local workspace text" in frame
+    assert open(workspace_marker,"rb").read()==b"xxx"  # root, list, preview only
     frame=send(master,b"/workspace preview link/not-a-file\n",prompt)
     assert b"operation refused" in frame and b"local workspace text" in frame
     frame=send(master,b"\x1b[15~",prompt)
     assert b"local workspace text" not in frame
     frame=send(master,b"\x1b[15~",prompt)
     assert b"local workspace text" in frame
+    assert open(workspace_marker,"rb").read()==b"xxxx"  # one explicit refusal
     send(master,b"/workspace clear\n",prompt)
+    assert open(workspace_marker,"rb").read()==b"xxxx"
     os.write(master,b"/quit\n")
     assert wait(pid)==0
     restored(slave,original)
     assert not os.path.exists(marker)
-    print("PASS actual native workspace listing/preview, literal filename, link refusal, F5 and zero mock requests")
+    print("PASS actual native workspace listing/preview, literal filename, snapshot-only search/goto, no additional native reads or mock requests")
 finally:cleanup(pid,master,slave,out)
 temporary.cleanup()

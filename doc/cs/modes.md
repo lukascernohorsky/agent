@@ -208,7 +208,14 @@ Nová nabídka GUI **Read-only workspace...** otevře pole kořene a relativní
 cesty; výběr adresáře pouze vyplní pole. Tlačítka List/Preview připnou
 nativní výsledek v bočním náhledu bez změny konverzace, výběru a konceptu.
 V TUI slouží `/workspace root PATH` (výběr a výpis), `/workspace list ?REL_DIR?`,
-`/workspace preview REL_FILE` a `/workspace clear`. Cesty jsou doslovné prvky
+ `/workspace preview REL_FILE`, `/workspace clear`, dále
+`/workspace find LITERAL`, `/workspace find-next` a `/workspace goto ROW`.
+V dialogu GUI mají odpovídající tlačítka Find/Find next a Go. Hledá se
+doslovně v připnutém escapovaném zobrazení, rozlišuje se velikost písmen,
+nejvýše 4096 bajtů UTF-8 na jednom řádku, bez opětovného čtení disku.
+Další výskyt nepřetáčí hledání na začátek; neplatná nebo nenalezená shoda
+ponechá zobrazení. Nový úspěšný výpis/náhled hledání resetuje.
+GUI zobrazí začátek shody na příslušné stránce náhledu. Cesty jsou doslovné prvky
 seznamu Tcl, např. `/workspace root {/home/ja/muj projekt}`. F5 i dosavadní
 posun náhledu fungují dál. Žádné automatické procházení či obnovení.
 Escapovaný zobrazovaný výsledek má samostatný limit 1 MiB; odmítnutí
@@ -217,3 +224,5 @@ doslovnými cestami bez náhradního čtení v Tcl. Windows oznámí nedostupnos
 pracovní oblasti, nikoli původního přímého náhledu souboru. Kořen je cesta
 znovu otevřená při každé výslovné akci, nikoli trvalý deskriptor nebo atomický
 snímek adresáře.
+
+Podrobnosti: [plán nativní kvalifikace Windows](../workspace-windows-qualification.md).

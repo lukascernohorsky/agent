@@ -123,8 +123,15 @@ The new GUI menu **Read-only workspace...** opens an explicit root field and
 relative-path field; Choose directory only fills the field. List or Preview
 pins the native read-only result in the side pane, preserving the active draft,
 transcript and selection. In TUI use `/workspace root PATH` (select and list),
-`/workspace list ?REL_DIR?`, `/workspace preview REL_FILE`, and
-`/workspace clear`. Root and relative paths are literal Tcl list elements
+`/workspace list ?REL_DIR?`, `/workspace preview REL_FILE`, `/workspace clear`, plus
+`/workspace find LITERAL`, `/workspace find-next`, and `/workspace goto ROW`.
+The GUI workspace chooser provides equivalent Find/Find next and Go controls.
+Search is case-sensitive, a nonempty one-line literal up to 4096 UTF-8 bytes;
+navigation uses the already pinned escaped view, never rereads a directory or
+file. Find next advances without wrapping, including within a single row.
+A missing or invalid match retains the view, and a new successful List/Preview
+resets search. In GUI, the match start is shown on its retained display page;
+ordinary Previous/Next still navigate page boundaries. Root and relative paths are literal Tcl list elements
 (e.g. `/workspace root {/home/me/my project}`). F5 and existing preview
 scroll controls remain available. No browsing or refresh is automatic.
 The GUI/TUI rendered escaped view is independently capped at 1 MiB; failed
@@ -132,7 +139,7 @@ or oversized views retain the previous pin. Both use a fixed native frontend
 protocol with encoded literal paths, not a Tcl filesystem fallback; Windows
 reports the workspace capability unavailable, without restricting direct
 explicit-file preview. The selected root is a path reopened for each explicit
-action, not a persistent filesystem handle or atomic directory snapshot.
+action, not a persistent filesystem handle or atomic directory snapshot. See [Windows qualification plan](doc/workspace-windows-qualification.md).
 
 ### TUI context workspace
 

@@ -38,6 +38,7 @@ set tuiNotice {}; set tuiNoticeOnly 0; set tuiLastOutput {}; set tuiPreviewOutpu
 set tuiPreviewMode follow; set tuiPreviewSaved follow; set tuiPreviewPin 0; set tuiPreviewOffset 0; set tuiPreviewColumn 0
 set tuiFileQuery {}; set tuiFileHit {}
 set tuiWorkspaceRoot {}; set tuiWorkspaceSnapshot {}
+set tuiWorkspaceQuery {}; set tuiWorkspaceHit {}
 set tuiCompact 0; set tuiKeyChannel {}; set tuiKeySnapshot {}; set tuiKeyState {}; set tuiKeyQueue {}
 # Keep the existing line frontend's exact stream behavior. TUI only
 # retains bounded rendered notices; full transcript and draft data are
@@ -333,7 +334,7 @@ while {1} {
     if {$prompt eq ""} continue
     if {[regexp {^/workspace(?:[ \t-]|$)} $prompt]} {
         set tuiNoticeOnly 1
-        set usage "Usage: /workspace root PATH|list ?REL_DIR?|preview REL_FILE|clear"
+        set usage "Usage: /workspace root PATH|list ?REL_DIR?|preview REL_FILE|find LITERAL|find-next|goto ROW|clear"
         if {!$tui} {
             terminalEmit "Use --tui for workspace views or native agent --workspace"
         } elseif {![regexp {^/workspace[ \t]+(.*)$} $prompt -> args] ||
@@ -341,8 +342,42 @@ while {1} {
             terminalEmit $usage
         } else {
             lassign $args action relative
-            if {$action eq "clear" && $count==1} {
+            if {($action in {find goto} && $count==2) || ($action eq "find-next" && $count==1)} {
+                if {$tuiPreviewMode ne "workspace" || $tuiWorkspaceSnapshot eq {}} {
+                    terminalEmit "Select a visible workspace preview first"
+                } else {
+                    set text [dict get $tuiWorkspaceSnapshot text]
+                    if {$action eq "goto"} {
+                        if {[catch {::agent::workspaceGoto $text $relative} location]} {
+                            terminalEmit $location
+                        } else {
+                            set tuiPreviewOffset [dict get $location row]
+                            set tuiPreviewColumn 0
+                            terminalEmit "Workspace row [expr {$tuiPreviewOffset+1}]"
+                        }
+                    } elseif {$action eq "find-next" && $tuiWorkspaceHit eq {}} {
+                        terminalEmit "Search workspace first: /workspace find LITERAL"
+                    } else {
+                        set query $relative; set start 0
+                        if {$action eq "find-next"} {
+                            set query $tuiWorkspaceQuery
+                            set start [expr {[dict get $tuiWorkspaceHit index]+[string length $query]}]
+                        }
+                        if {[catch {::agent::workspaceFind $text $query $start} location]} {
+                            terminalEmit $location
+                        } elseif {$location eq {}} {
+                            terminalEmit "No further match in workspace snapshot"
+                        } else {
+                            set tuiWorkspaceQuery $query; set tuiWorkspaceHit $location
+                            set tuiPreviewOffset [dict get $location row]
+                            set tuiPreviewColumn [dict get $location column]
+                            terminalEmit "Workspace match at row [expr {$tuiPreviewOffset+1}]"
+                        }
+                    }
+                }
+            } elseif {$action eq "clear" && $count==1} {
                 set tuiWorkspaceRoot {}; set tuiWorkspaceSnapshot {}
+                set tuiWorkspaceQuery {}; set tuiWorkspaceHit {}
                 if {$tuiPreviewMode eq "workspace"} {
                     selectTuiPreview follow
                 } elseif {$tuiPreviewMode eq "off" && $tuiPreviewSaved eq "workspace"} {
@@ -355,6 +390,7 @@ while {1} {
                     terminalEmit $snapshot
                 } else {
                     set tuiWorkspaceRoot $relative; set tuiWorkspaceSnapshot $snapshot
+                    set tuiWorkspaceQuery {}; set tuiWorkspaceHit {}
                     selectTuiPreview workspace
                     terminalEmit "Workspace root selected (read-only)"
                 }
@@ -365,6 +401,7 @@ while {1} {
                     terminalEmit $snapshot
                 } else {
                     set tuiWorkspaceSnapshot $snapshot
+                    set tuiWorkspaceQuery {}; set tuiWorkspaceHit {}
                     selectTuiPreview workspace
                     terminalEmit "Workspace view pinned (read-only)"
                 }
@@ -471,7 +508,7 @@ while {1} {
         continue
     }
     if {$prompt eq "/help"} {
-        if {$tui} {terminalEmit "Workspace: /workspace root PATH|list ?REL_DIR?|preview REL_FILE|clear (literal Tcl list elements)"}
+        if {$tui} {terminalEmit "Workspace: /workspace root PATH|list ?REL_DIR?|preview REL_FILE|find LITERAL|find-next|goto ROW|clear (literal Tcl list elements)"}
         if {$tui} {terminalEmit "TUI preview: /preview (toggle), /preview follow|draft|output|follow-output|line N|file PATH|refresh|info|goto LINE|find LITERAL|find-next|next|prev|left|right|off; /compact ?on|off?"}
         terminalEmit "Local commands: /help, /status, /quit, /transcript, /transcript-info, /transcript-clear, /transcript-find LITERAL, /transcript-find-context LITERAL, /transcript-save PATH"
         terminalEmit "Read a numbered transcript page (up to 40 lines): /transcript-page ?LINE?, /transcript-prev, /transcript-next, /transcript-tail"

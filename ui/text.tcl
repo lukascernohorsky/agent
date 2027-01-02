@@ -314,6 +314,45 @@ proc ::agent::workspaceSnapshot {exe operation root {relative {}}} {
     set title [expr {$operation eq "list" ? "Workspace listing (read-only)" : "Workspace file (escaped, read-only)"}]
     return [dict create root $root relative $relative operation $operation title $title text $text limited $limited]
 }
+# Navigation searches the retained escaped display only, never the disk.
+# Coordinates are zero-based Tcl character/row/column positions, including
+# surrogate units on 8.6. A match always starts at a complete character.
+proc ::agent::workspaceLocation {text index} {
+    set prefix [string range $text 0 [expr {$index-1}]]
+    return [dict create index $index row [regexp -all -- "\n" $prefix] \
+        column [expr {$index-[string last "\n" $prefix]-1}]]
+}
+proc ::agent::workspaceFind {text query {start 0}} {
+    if {$query eq {} || [::agent::utf8Bytes $query]>4096 ||
+        [regexp {[\x00\r\n]} $query]} {
+        error "Use a nonempty one-line literal of at most 4096 UTF-8 bytes"
+    }
+    set index [string first $query $text $start]
+    if {$index<0} {return {}}
+    return [workspaceLocation $text $index]
+}
+proc ::agent::workspaceGoto {text value} {
+    set count [::agent::transcriptLineCount $text]
+    if {![regexp {^[0-9]{1,5}$} $value] ||
+        [scan $value %d line]!=1 || $line<1 || $line>$count} {
+        error "Use a workspace row from 1 to $count"
+    }
+    set index 0
+    for {set row 1} {$row<$line} {incr row} {
+        set index [expr {[string first "\n" $text $index]+1}]
+    }
+    return [dict create index $index row [expr {$line-1}] column 0]
+}
+proc ::agent::workspacePageAt {pages index} {
+    set page 0
+    foreach text $pages {
+        set length [string length $text]
+        if {$index<$length} {return [list $page $index]}
+        incr index -$length
+        incr page
+    }
+    error "Workspace position is not retained"
+}
 proc ::agent::contextFileSnapshot {path} {
     if {$path eq {} || [string first "\u0000" $path]>=0} {error "Select a regular UTF-8 file"}
     set path [file normalize $path]

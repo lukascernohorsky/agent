@@ -2298,6 +2298,23 @@ test draft-native-layout-policy-1 {Native long-line display fallbacks preserve o
     set out
 } -result {{1 1} {1 1} {1 1} {0 0} {0 0} {1 0} {0 0} {0 0} {1 1}}
 
+test workspace-navigation-1 {Literal retained snapshot navigation without filesystem access} -body {
+    set smile [encoding convertfrom utf-8 [binary format H* f09f9880]]
+    set text "first\n[string repeat x 2000]${smile}needle needle\nlast needle\n"
+    set hit [::agent::workspaceFind $text needle]
+    set second [::agent::workspaceFind $text needle [expr {[dict get $hit index]+6}]]
+    set third [::agent::workspaceFind $text needle [expr {[dict get $second index]+6}]]
+    lassign [::agent::contextPreviewPages $text] state pages
+    lassign [::agent::workspacePageAt $pages [dict get $hit index]] page offset
+    list [dict get $hit row] [expr {[dict get $hit column]>2000}] \
+        [expr {[dict get $second column]>[dict get $hit column]}] [dict get $third row] \
+        [::agent::workspaceFind $text needle [expr {[dict get $third index]+6}]] \
+        [expr {[string first needle [lindex $pages $page] $offset]==$offset}] \
+        [dict get [::agent::workspaceGoto $text 00003] row] \
+        [catch {::agent::workspaceGoto $text 4}] [catch {::agent::workspaceFind $text {}}] \
+        [catch {::agent::workspaceFind $text "a\nb"}] [catch {::agent::workspaceFind $text [string repeat x 4097]}] \
+        [expr {[dict get [::agent::workspaceFind $text $smile] column]==2000}]
+} -result {1 1 1 2 {} 1 2 1 1 1 1 1}
 set failed $::tcltest::numTests(Failed)
 ::tcltest::cleanupTests
 exit [expr {$failed != 0}]

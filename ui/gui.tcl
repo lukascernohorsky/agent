@@ -504,6 +504,8 @@ proc openWorkspaceChooser {} {
     if {[winfo exists .workspaceChooser]} {raise .workspaceChooser; return}
     if {![info exists ::workspaceRootInput]} {set ::workspaceRootInput {}}
     if {![info exists ::workspaceRelativeInput]} {set ::workspaceRelativeInput {}}
+    if {![info exists ::workspaceSearchInput]} {set ::workspaceSearchInput {}}
+    if {![info exists ::workspaceRowInput]} {set ::workspaceRowInput {}}
     toplevel .workspaceChooser
     wm title .workspaceChooser "Read-only workspace"
     wm transient .workspaceChooser .
@@ -514,11 +516,26 @@ proc openWorkspaceChooser {} {
     ttk::entry .workspaceChooser.relative -textvariable workspaceRelativeInput -exportselection 0 -width 42
     ttk::button .workspaceChooser.list -text "List directory" -command [list applyWorkspaceChooser list]
     ttk::button .workspaceChooser.preview -text "Preview file" -command [list applyWorkspaceChooser preview]
+    ttk::label .workspaceChooser.searchLabel -text "Find literal in pinned view (no reread)"
+    ttk::entry .workspaceChooser.search -textvariable workspaceSearchInput -exportselection 0 -width 42
+    ttk::button .workspaceChooser.find -text Find -command [list navigateWorkspaceChooser find]
+    ttk::button .workspaceChooser.findNext -text "Find next" -command [list navigateWorkspaceChooser find-next]
+    ttk::label .workspaceChooser.rowLabel -text "Go to displayed row"
+    ttk::entry .workspaceChooser.row -textvariable workspaceRowInput -exportselection 0 -width 10
+    ttk::button .workspaceChooser.go -text Go -command [list navigateWorkspaceChooser goto]
     ttk::label .workspaceChooser.status -text "Explicit read-only view; file contents are never sent." -wraplength 360
     ttk::button .workspaceChooser.close -text Close -command {destroy .workspaceChooser}
-    foreach child {rootLabel root choose relativeLabel relative list preview status close} {
-        pack .workspaceChooser.$child -fill x -padx 8 -pady 3
+    foreach {child row column span} {
+        rootLabel 0 0 2 root 1 0 2 choose 2 0 2
+        relativeLabel 3 0 2 relative 4 0 2 list 5 0 1 preview 5 1 1
+        searchLabel 6 0 2 search 7 0 2 find 8 0 1 findNext 8 1 1
+        rowLabel 9 0 2 row 10 0 1 go 10 1 1 status 11 0 2 close 12 0 2
+    } {
+        grid .workspaceChooser.$child -row $row -column $column -columnspan $span -sticky ew -padx 8 -pady 3
     }
+    grid columnconfigure .workspaceChooser {0 1} -weight 1
+    bind .workspaceChooser.search <Return> {navigateWorkspaceChooser find; break}
+    bind .workspaceChooser.row <Return> {navigateWorkspaceChooser goto; break}
     bind .workspaceChooser <Escape> {destroy .workspaceChooser; break}
     focus .workspaceChooser.root
 }
@@ -538,6 +555,7 @@ proc applyWorkspaceChooser {operation} {
     set ::contextPreviewPages $pages
     set ::contextPreviewIndex 0
     set ::contextPreviewScope workspace
+    set ::workspaceSearchQuery {}; set ::workspaceSearchHit {}
     set ::contextPreviewFile {}
     set ::contextPreviewResponseBytes 0
     set ::contextPreviewArchiveBytes 0
@@ -546,6 +564,46 @@ proc applyWorkspaceChooser {operation} {
     renderContextPreview
     .workspaceChooser.status configure -text [expr {[dict get $snapshot limited] ?
         "Read-only listing limited to 256 entries" : "Workspace view pinned (read-only)"}]
+    if {!$::contextPreviewVisible} {toggleContextPreview}
+    return 1
+}
+# A workspace navigation operation consumes only the already pinned pages.
+# It never reopens the root or file and never changes the transcript selection.
+proc navigateWorkspaceChooser {action} {
+    if {![winfo exists .workspaceChooser]} {return 0}
+    if {$::contextPreviewScope ne "workspace"} {
+        .workspaceChooser.status configure -text "Pin a workspace view first"
+        return 0
+    }
+    set text [join $::contextPreviewPages {}]
+    if {$action eq "goto"} {
+        set rc [catch {::agent::workspaceGoto $text $::workspaceRowInput} location]
+    } else {
+        set query $::workspaceSearchInput; set start 0
+        if {$action eq "find-next"} {
+            if {$::workspaceSearchHit eq {}} {
+                .workspaceChooser.status configure -text "Find a literal first"
+                return 0
+            }
+            set query $::workspaceSearchQuery
+            set start [expr {[dict get $::workspaceSearchHit index]+[string length $query]}]
+        }
+        set rc [catch {::agent::workspaceFind $text $query $start} location]
+    }
+    if {$rc || $location eq {}} {
+        .workspaceChooser.status configure -text [expr {$rc ? $location : "No further match in workspace snapshot"}]
+        return 0
+    }
+    lassign [::agent::workspacePageAt $::contextPreviewPages [dict get $location index]] page offset
+    if {$action ne "goto"} {
+        set ::workspaceSearchQuery $query; set ::workspaceSearchHit $location
+    }
+    set ::contextPreviewIndex $page
+    renderContextPreview
+    # Show the start in the bounded page; a match spanning two display
+    # pages remains available through the normal Previous/Next controls.
+    .contextPreview.body see "1.0 + $offset chars"
+    .workspaceChooser.status configure -text "Workspace row [expr {[dict get $location row]+1}] | page [expr {$page+1}]"
     if {!$::contextPreviewVisible} {toggleContextPreview}
     return 1
 }
