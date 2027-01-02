@@ -96,6 +96,21 @@ proc ::agent::composerPageSpan {text start} {
     set stop [::agent::composerSafeBoundary $text [expr {min($n,$start+1024)}] -1]
     return [list $start $stop]
 }
+# Make an explicitly pinned read-only context snapshot. Each page stays
+# within the native display bound, without changing the original bytes.
+# Construct once, not once per navigation, and never split a surrogate pair.
+proc ::agent::contextPreviewPages {text} {
+    if {$text eq {}} {return [list empty {}]}
+    if {[::agent::utf8Bytes $text] > 1048576} {return [list over {}]}
+    if {[::agent::composerInlineFits $text]} {return [list ready [list $text]]}
+    set pages {}
+    set n [string length $text]
+    for {set start 0} {$start < $n} {set start $stop} {
+        set stop [::agent::composerSafeBoundary $text [expr {min($n,$start+1024)}] -1]
+        lappend pages [string range $text $start [expr {$stop-1}]]
+    }
+    return [list ready $pages]
+}
 proc ::agent::composerCursorPage {text cursor {first {}} {last {}}} {
     set cursor [::agent::composerSafeBoundary $text $cursor -1]
     set right $cursor

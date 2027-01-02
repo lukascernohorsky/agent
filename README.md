@@ -733,6 +733,16 @@ From the transcript, prompt or search field, Ctrl+F (also Command+F on
 macOS) focuses and selects the search query; F3 and Shift+F3 find the next
 and previous match without sending the pending prompt. Search, navigation
 and export controls use separate rows to reduce the required window width.
+In the GUI, **F5** independently toggles a right-hand read-only context pane.
+Use **Transcript actions → Pin selection in side preview**, or the Draft menu's
+**Pin current draft / Pin parked draft in side preview**, to capture a literal
+snapshot. Previous/Next traverse bounded native pages (up to 1 MiB total);
+Hide/F5 keeps the snapshot and page intact, Clear removes it. A new empty or
+oversized pin leaves the previous snapshot unchanged. Explicitly clearing the
+transcript also clears a pinned transcript selection. The dock uses the same
+native reading font and palette as the transcript; it does not change or send a
+draft, replace the native selection, read files or execute content. This is
+the pinned snapshot stage, not automatic output/file following.
 Uncheck **Transcript tools** (F8 anywhere in the window) to collapse the
 optional navigation, export and font panels and give the transcript more
 space. The prompt, send control, search, retention, wrap and follow stay

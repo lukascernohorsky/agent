@@ -3683,5 +3683,84 @@ test agent-gui-composer-pages {Actual native paged entry retains entire draft, n
     clipboard clear
     if {$savedClipboardExists} {clipboard append -- $savedClipboard}
 } -result {1 1 1 1 1 1 1}
+test agent-gui-side-preview {F5 dock pins literal snapshots with bounded navigation, independent palette and no request} -setup {
+    clearTranscript
+    clearPromptModel
+    clearContextPreview
+    if {$contextPreviewVisible} {toggleContextPreview}
+    set showTranscriptTools 1
+    updateTranscriptTools
+    logText "Selected \u010d$emoji\n"
+    selectTranscript
+    set originalSelection [selectedTranscriptText]
+    set composerText "[string repeat a 1023]$emoji[string repeat b 4200]\u010d"
+    set original $composerText
+    set parkedPrompt "parked \u010d"
+    set counters [list $completed $failedRequests $rejected $channel]
+} -body {
+    .transcriptActions.menu invoke "Pin selection in side preview"
+    update
+    set selectionOk [expr {[winfo ismapped .contextPreview] &&
+        [.contextPreview.body get 1.0 end-1c] eq $originalSelection &&
+        [selectedTranscriptText] eq $originalSelection &&
+        [.contextPreview.body cget -state] eq "disabled"}]
+    .draft.menu invoke "Pin current draft in side preview"
+    update
+    set joined [.contextPreview.body get 1.0 end-1c]
+    # Real Tk button commands, with a guard against unexpected layout loops.
+    set guard 0
+    while {[.contextPreview.next instate !disabled] && $guard<16} {
+        .contextPreview.next invoke
+        append joined [.contextPreview.body get 1.0 end-1c]
+        incr guard
+    }
+    set exact [expr {$joined eq $original && [.contextPreview.next instate disabled]}]
+    set page $contextPreviewIndex
+    set before [.contextPreview.body get 1.0 end-1c]
+    focus -force .prompt
+    update
+    event generate .prompt <KeyPress-F5>
+    update
+    set hidden [expr {![winfo ismapped .contextPreview] && $contextPreviewIndex==$page}]
+    event generate .prompt <KeyPress-F8>
+    update
+    event generate .prompt <KeyPress-F5>
+    update
+    set restored [expr {[winfo ismapped .contextPreview] && !$showTranscriptTools &&
+        $contextPreviewIndex==$page && [.contextPreview.body get 1.0 end-1c] eq $before &&
+        [focus] eq ".prompt"}]
+    set readingPaletteMode Dark
+    applyReadingPalette
+    set colors [expr {[captureReadingWidget .contextPreview.body] eq [captureReadingWidget .log]}]
+    set composerText {}
+    set refused [expr {![pinContextPreview current] &&
+        [.contextPreview.body get 1.0 end-1c] eq $before}]
+    .draft.menu invoke "Pin parked draft in side preview"
+    set parked [expr {[.contextPreview.body get 1.0 end-1c] eq $parkedPrompt}]
+    clearTranscript
+    set preservedParked [expr {[.contextPreview.body get 1.0 end-1c] eq $parkedPrompt}]
+    logText "Disposable selection"
+    selectTranscript
+    pinContextPreview selection
+    clearTranscript
+    set clearedSelection [expr {[.contextPreview.body get 1.0 end-1c] eq {} &&
+        $contextPreviewScope eq {}}]
+    pinContextPreview parked
+    .contextPreview.clear invoke
+    set cleared [expr {[.contextPreview.body get 1.0 end-1c] eq {} &&
+        [.contextPreview.previous instate disabled] && [.contextPreview.next instate disabled]}]
+    list $selectionOk $exact $hidden $restored $colors $refused $parked $preservedParked $clearedSelection $cleared \
+        [expr {$counters eq [list $completed $failedRequests $rejected $channel]}]
+} -cleanup {
+    clearContextPreview
+    if {$contextPreviewVisible} {toggleContextPreview}
+    clearPromptModel
+    set parkedPrompt {}
+    set readingPaletteMode System
+    applyReadingPalette
+    set showTranscriptTools 1
+    updateTranscriptTools
+    clearTranscript
+} -result {1 1 1 1 1 1 1 1 1 1 1}
 source [file join $root tests gui-test-finish.tcl]
 finishGuiTests

@@ -43,6 +43,9 @@ proc applyReadingPalette {} {
     set palette [::agent::readingPalette $readingPaletteMode]
     if {$palette eq {}} {set logPalette $transcriptSystemPalette} else {set logPalette $palette}
     .log configure {*}[dict get $logPalette widget]
+    if {[winfo exists .contextPreview.body]} {
+        .contextPreview.body configure {*}[dict get $logPalette widget]
+    }
     .log tag configure searchMatch {*}[dict get $logPalette current]
     .log tag configure allMatches {*}[dict get $logPalette all]
     if {[winfo exists .draftPreview.body]} {
@@ -96,6 +99,10 @@ set lastTranscriptQuery ""
 set transcriptQuery ""
 set matchTranscriptCase 0
 set showTranscriptTools 1
+set contextPreviewVisible 0
+set contextPreviewPages {}
+set contextPreviewIndex 0
+set contextPreviewScope {}
 wm title . "Agent"
 text .log -wrap word -state disabled -yscrollcommand [list .scroll set] \
     -xscrollcommand [list .hscroll set]
@@ -135,6 +142,8 @@ menu .draft.menu -tearoff 0
 .draft.menu add separator
 .draft.menu add command -label "Preview current draft..." -command [list openDraftPreview current]
 .draft.menu add command -label "Preview parked draft..." -command [list openDraftPreview parked]
+.draft.menu add command -label "Pin current draft in side preview" -command [list pinContextPreview current]
+.draft.menu add command -label "Pin parked draft in side preview" -command [list pinContextPreview parked]
 .draft.menu add command -label "Edit in expanded composer..." -command openDraftEditor
 .draft.menu add command -label "Edit parked draft in expanded composer..." -command [list openDraftEditor parked]
 .draft.menu add separator
@@ -264,10 +273,111 @@ menu .transcriptActions.menu.bookmarks -tearoff 0 -postcommand rebuildTranscript
 .transcriptActions.menu add command -label "Reading position" -command showTranscriptReadingPosition
 .transcriptActions.menu add command -label "Conversation outline..." -command openTranscriptOutline
 .transcriptActions.menu add command -label "Stage selection as prompt..." -command stageTranscriptSelection
+.transcriptActions.menu add separator
+.transcriptActions.menu add command -label "Toggle side preview (F5)" -command toggleContextPreview
+.transcriptActions.menu add command -label "Pin selection in side preview" -command [list pinContextPreview selection]
+# The dock is independent of transcript-tool density. Its page widget never
+# acquires the native PRIMARY selection, and does not submit or edit content.
+ttk::frame .contextPreview -padding 4
+ttk::label .contextPreview.title -text "Context preview"
+text .contextPreview.body -state disabled -width 26 -height 6 -wrap word \
+    -font AgentTranscriptFont -exportselection 0 -yscrollcommand [list .contextPreview.scroll set]
+ttk::scrollbar .contextPreview.scroll -orient vertical -command [list .contextPreview.body yview]
+ttk::label .contextPreview.page -text "Nothing pinned"
+ttk::button .contextPreview.previous -text Previous -command [list stepContextPreview -1]
+ttk::button .contextPreview.next -text Next -command [list stepContextPreview 1]
+ttk::button .contextPreview.clear -text Clear -command clearContextPreview
+ttk::button .contextPreview.close -text Hide -command toggleContextPreview
+grid .contextPreview.title -row 0 -column 0 -columnspan 2 -sticky w
+grid .contextPreview.body -row 1 -column 0 -sticky nsew
+grid .contextPreview.scroll -row 1 -column 1 -sticky ns
+grid .contextPreview.page -row 2 -column 0 -columnspan 2 -sticky w
+ttk::frame .contextPreview.controls
+grid .contextPreview.previous -in .contextPreview.controls -row 0 -column 0 -sticky ew
+grid .contextPreview.next -in .contextPreview.controls -row 0 -column 1 -sticky ew
+grid .contextPreview.clear -in .contextPreview.controls -row 1 -column 0 -sticky ew
+grid .contextPreview.close -in .contextPreview.controls -row 1 -column 1 -sticky ew
+grid columnconfigure .contextPreview.controls {0 1} -weight 1
+grid .contextPreview.controls -row 3 -column 0 -columnspan 2 -sticky ew
+grid rowconfigure .contextPreview 1 -weight 1
+grid columnconfigure .contextPreview 0 -weight 1
+.contextPreview.previous state disabled
+.contextPreview.next state disabled
+grid .contextPreview -row 0 -column 3 -rowspan 11 -sticky nsew
+grid remove .contextPreview
 grid .transcriptFeedback -row 10 -column 0 -sticky ew
 grid .transcriptActions -row 10 -column 1 -sticky e
 grid rowconfigure . 0 -weight 1
 grid columnconfigure . 0 -weight 1
+# Toggle without replacing the snapshot, page, or draft. Keep focus in
+# the main window when hiding a previously focused dock widget.
+proc toggleContextPreview {} {
+    global contextPreviewVisible followTranscript
+    set top [.log index @0,0]
+    set contextPreviewVisible [expr {!$contextPreviewVisible}]
+    if {$contextPreviewVisible} {
+        grid .contextPreview
+    } else {
+        if {[string match .contextPreview.* [focus]]} {focus .prompt}
+        grid remove .contextPreview
+    }
+    update idletasks
+    if {![winfo exists .log]} {return}
+    if {$followTranscript} {
+        scrollFollowingTranscript
+    } else {
+        if {[package vcompare [package provide Tk] 8.6.5] >= 0} {.log sync}
+        .log yview $top
+    }
+}
+proc renderContextPreview {} {
+    global contextPreviewPages contextPreviewIndex
+    set count [llength $contextPreviewPages]
+    set body .contextPreview.body
+    $body configure -state normal
+    $body delete 1.0 end
+    if {$count} {$body insert 1.0 [lindex $contextPreviewPages $contextPreviewIndex]}
+    $body configure -state disabled
+    $body yview moveto 0
+    .contextPreview.page configure -text [expr {$count ? "Page [expr {$contextPreviewIndex+1}] of $count" : "Nothing pinned"}]
+    .contextPreview.previous state [expr {$contextPreviewIndex>0 ? "!disabled" : "disabled"}]
+    .contextPreview.next state [expr {$contextPreviewIndex+1<$count ? "!disabled" : "disabled"}]
+}
+proc stepContextPreview {delta} {
+    global contextPreviewPages contextPreviewIndex
+    set next [expr {$contextPreviewIndex+$delta}]
+    if {$next<0 || $next>=[llength $contextPreviewPages]} {return 0}
+    set contextPreviewIndex $next
+    renderContextPreview
+    return 1
+}
+proc clearContextPreview {} {
+    set ::contextPreviewPages {}
+    set ::contextPreviewIndex 0
+    set ::contextPreviewScope {}
+    .contextPreview.title configure -text "Context preview"
+    renderContextPreview
+}
+proc pinContextPreview {scope} {
+    switch -- $scope {
+        selection {set text [selectedTranscriptText]; set title "Transcript selection"}
+        current {set text $::composerText; set title "Current draft"}
+        parked {set text $::parkedPrompt; set title "Parked draft"}
+        default {return 0}
+    }
+    lassign [::agent::contextPreviewPages $text] status pages
+    if {$status ne "ready"} {
+        .transcriptFeedback configure -text [expr {$status eq "empty" ? "$title is empty" : "$title exceeds the 1 MiB side preview limit"}]
+        return 0
+    }
+    set ::contextPreviewPages $pages
+    set ::contextPreviewIndex 0
+    set ::contextPreviewScope $scope
+    .contextPreview.title configure -text "$title (pinned)"
+    renderContextPreview
+    if {!$::contextPreviewVisible} {toggleContextPreview}
+    return 1
+}
 # Leave the composer, search, scrollbars, retention and follow available
 # when the optional export/navigation/font controls are collapsed. Grid
 # remembers each panel's layout without destroying widget state.
@@ -791,6 +901,7 @@ proc saveTranscript {{scope all}} {
 proc clearTranscript {} {
     global channel discardedTranscriptLines transcriptBookmarks
     if {$channel ne ""} return
+    if {$::contextPreviewScope eq "selection"} {clearContextPreview}
     .log configure -state normal
     .log delete 1.0 end
     .log configure -state disabled
@@ -2437,6 +2548,7 @@ if {[tk windowingsystem] eq "x11"} {
 }
 # Collapse/restore tools from any widget; zoom shortcuts remain available
 # while the optional font bar is hidden, and do not edit an entry.
+bind . <F5> {toggleContextPreview; break}
 bind . <F8> {toggleTranscriptTools; break}
 foreach {key action} {plus larger equal larger minus smaller 0 reset} {
     bind .log <Control-KeyPress-$key> "zoomTranscript $action; break"

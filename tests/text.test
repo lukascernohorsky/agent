@@ -29,6 +29,24 @@ test composer-page-unicode-boundaries {Bound native pages without splitting supp
         [expr {$tailLast == $n && $tailFirst < $tailLast}] \
         [::agent::composerPageSpan "short \u010d" 2]
 } -result {1 1 1 {0 7}}
+test context-preview-pages {Pin exact bounded Unicode snapshot, preserving all page bytes} -body {
+    set cases 0
+    foreach original [list "short \u010d" "[string repeat a 1023]$emoji[string repeat b 4200]\r\n\u010d" \
+        [string repeat x 1048576] [string repeat $emoji 262144]] {
+        lassign [::agent::contextPreviewPages $original] status pages
+        if {$status ne "ready" || [join $pages {}] ne $original} {error "Changed snapshot"}
+        foreach page $pages {
+            if {![::agent::composerInlineFits $page] || $page eq {}} {error "Unbounded or empty page"}
+            # Round-trip each independent page through external UTF-8.
+            if {[encoding convertfrom utf-8 [encoding convertto utf-8 $page]] ne $page} {
+                error "Split Unicode page"
+            }
+        }
+        incr cases
+    }
+    list $cases [::agent::contextPreviewPages {}] \
+        [::agent::contextPreviewPages [string repeat x 1048577]]
+} -result {4 {empty {}} {over {}}}
 test composer-page-splice-exact {Page edit preserves outside text, exact byte limits and original draft} -body {
     set original "[string repeat x 1048575]a"
     set n [string length $original]

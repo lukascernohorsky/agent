@@ -83,3 +83,17 @@ Běžný `make check` zahrnuje přenositelné Tcl testy kláves a rozložení.
 Volitelný `make check-tui-pty` na Linuxu spustí skutečný nativní test
 pseudoterminálu a obnovy režimu; Python 3 je potřeba pouze pro tento
 explicitní testovací cíl, nikoli pro aplikaci.
+
+
+## Boční náhled GUI
+
+F5 nezávisle zobrazí/skryje pravý panel pouze pro čtení; F8 nadále
+zmenšuje panely nástrojů přepisu. V nabídce Transcript actions lze
+připnout výběr přepisu, v Draft pak aktuální nebo odložený koncept.
+Připnutý snímek zachovává přesný text (do 1 MiB); Previous/Next
+prochází menší nativní stránky a F5 zachová i pozici. Clear odstraní
+snímek; vymazání přepisu odstraní také připnutý výběr přepisu.
+Prázdný či příliš velký nový výběr zachová předchozí snímek. Panel
+přebírá písmo a paletu přepisu, nemění výběr ani koncept a nic
+neodesílá. Automatické sledování výstupu a souborů zatím není součástí
+této etapy GUI.
