@@ -3,6 +3,7 @@ source [file join [file dirname [file dirname [file normalize [info script]]]] c
 ::agent::ci::checkNativeHost
 if {$argc!=1} {error "usage: workspace-native.tcl PATH_TO_AGENT"}
 set exe [file normalize [lindex $argv 0]]
+source -encoding utf-8 [file join [file dirname [info script]] .. ui text.tcl]
 proc check {condition message} {if {![uplevel 1 [list expr $condition]]} {error $message}}
 proc rejected {code args} {
     global exe
@@ -13,6 +14,7 @@ proc rejected {code args} {
 }
 if {$::tcl_platform(platform) eq "windows"} {
     check {[string first {unavailable on Windows} [rejected 2 list unused]]>=0} "Missing unsupported status"
+    check {[catch {::agent::workspaceSnapshot $exe list unused} m] && [string first {unavailable on Windows} $m]>=0} "Missing frontend unavailable status"
     puts "PASS: Windows workspace explicitly unavailable"
     exit 0
 }
@@ -41,6 +43,12 @@ try {
     set listing [exec -- $exe --workspace list $root]
     check {[string first "directory\tnested" $listing]>=0 && [string first "symlink\tlink" $listing]>=0 &&
         [string first {name\x0Aline} $listing]>=0 && [string first "outside.txt" $listing]<0} "Incorrect bounded listing"
+    set snap [::agent::workspaceSnapshot $exe list $root]
+    check {[string first "directory\tnested" [dict get $snap text]]>=0} "Frontend root listing"
+    fixtureWrite [file join $root {>literal}] "redirect-like filename"
+    check {[dict get [::agent::workspaceSnapshot $exe preview $root {>literal}] text] eq {redirect-like filename}} "Literal frontend path"
+    check {[catch {::agent::workspaceSnapshot $exe preview $root link/outside.txt}]} "Frontend followed link"
+    check {[catch {::agent::workspaceSnapshot $exe preview $root ../outside/outside.txt}]} "Frontend traversed parent"
     set nested [exec -- $exe --workspace list $root nested]
     check {$nested eq "file\tsample \[literal\].txt"} "Wrong directory listing"
     set preview [exec -- $exe --cli --workspace preview $root {nested/sample [literal].txt}]
@@ -65,6 +73,8 @@ try {
         fixtureWrite $path $data
         rejected 2 preview $root limit
     }
+    fixtureWrite $path [binary format H* 610062]
+    check {[catch {::agent::workspaceSnapshot $exe preview $root limit} msg] && [string first {NUL-free UTF-8} $msg]>=0} "Missing binary refusal detail"
     fixtureWrite $path [string repeat x 1048576]
     check {[string length [exec -- $exe --workspace preview $root limit]]==1048576} "Exact byte limit"
     fixtureWrite $path [string repeat "\n" 20000]
@@ -77,6 +87,14 @@ try {
     set report [rejected 3 list $root large]
     check {[regexp -all -line {^file\t} $report]==256 &&
         [string first {listing limited to 256 entries} $report]>=0} "Listing cap"
+    set limited [::agent::workspaceSnapshot $exe list $root large]
+    check {[dict get $limited limited] && [regexp -all -line {^file\t} [dict get $limited text]]==256} "Frontend listing cap"
+    set file [file join $root limit]
+    fixtureWrite $file [string repeat "\x1b" 150000]
+    check {[catch {::agent::workspaceSnapshot $exe preview $root limit} msg] && [string first {1 MiB} $msg]>=0} "Frontend display cap"
+    foreach invalid {00 zz 0} {
+        check {[catch {exec -- $exe --workspace-wire list $invalid 2>@1} msg opts] && [lindex [dict get $opts -errorcode] 2]==2} "Invalid frontend arguments"
+    }
     set fd [open [file join $outside outside.txt] rb]
     try {check {[read $fd] eq {outside fixture}} "Fixture changed"} finally {close $fd}
     puts "PASS: explicitly selected read-only workspace, bounded listing/UTF-8 preview, symlinks and nonregular entries refused"

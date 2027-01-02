@@ -203,5 +203,17 @@ pevné odkazy a připojené souborové systémy mají běžnou sémantiku OS.
 Příkazy nic nespouštějí z obsahu souborů, nemění soubory, nekontaktují
 poskytovatele a nemění konverzaci ani rozpracovaný text. Windows tuto
 novou funkci zatím výslovně odmítá, dokud nebude bezpečně řešeno nativní
-chování reparse points. Původní přímý náhled GUI/TUI zůstává beze změny;
-integrace pracovní oblasti do obou rozhraní je další samostatná etapa.
+chování reparse points. Původní přímý náhled GUI/TUI zůstává beze změny.
+Nová nabídka GUI **Read-only workspace...** otevře pole kořene a relativní
+cesty; výběr adresáře pouze vyplní pole. Tlačítka List/Preview připnou
+nativní výsledek v bočním náhledu bez změny konverzace, výběru a konceptu.
+V TUI slouží `/workspace root PATH` (výběr a výpis), `/workspace list ?REL_DIR?`,
+`/workspace preview REL_FILE` a `/workspace clear`. Cesty jsou doslovné prvky
+seznamu Tcl, např. `/workspace root {/home/ja/muj projekt}`. F5 i dosavadní
+posun náhledu fungují dál. Žádné automatické procházení či obnovení.
+Escapovaný zobrazovaný výsledek má samostatný limit 1 MiB; odmítnutí
+ponechá předchozí náhled. Obě UI používají pevný nativní protokol s kódovanými
+doslovnými cestami bez náhradního čtení v Tcl. Windows oznámí nedostupnost
+pracovní oblasti, nikoli původního přímého náhledu souboru. Kořen je cesta
+znovu otevřená při každé výslovné akci, nikoli trvalý deskriptor nebo atomický
+snímek adresáře.

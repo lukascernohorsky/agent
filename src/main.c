@@ -999,6 +999,7 @@ int main(int argc,char **argv)
     /* Explicit mode is an alias for the existing dependency-free CLI. */
     if(argc>1 && !strcmp(argv[1],"--cli")) {++argv;--argc;}
     if(argc>1 && !strcmp(argv[1],"--workspace")) return agent_workspace(argc-2,argv+2);
+    if(argc>1 && !strcmp(argv[1],"--workspace-wire")) return agent_workspace_wire(argc-2,argv+2);
     if(argc==5 && !strcmp(argv[1],"--session-read"))
         return session_read_mode(argv[2],argv[3],argv[4]);
     if(argc==2 && !strcmp(argv[1],"--session-protocol")) {puts("AGENT-SESSION-1");return 0;}

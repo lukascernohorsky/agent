@@ -254,6 +254,66 @@ proc ::agent::decodeDraftFile {bytes} {
 # normalized path (never a Tcl pipeline), refuse non-regular files and
 # detect ordinary replacement/growth during the snapshot. No automatic
 # refresh or provider interaction occurs.
+# Read only the fixed native workspace frontend. Encode user paths as
+# hex so Tcl cannot treat them as process pipeline/redirection syntax.
+# No Tcl filesystem fallback, even when the native helper is unavailable.
+proc ::agent::workspaceSnapshot {exe operation root {relative {}}} {
+    if {$::tcl_platform(platform) eq "windows"} {error "Native workspace unavailable on Windows"}
+    if {$operation ni {list preview} || $root eq {} || ($operation eq "preview" && $relative eq {})} {
+        error "Select a workspace root and relative path"
+    }
+    set resolved [auto_execok $exe]
+    if {[llength $resolved]!=1} {error "Native workspace helper unavailable"}
+    set executable [file normalize [lindex $resolved 0]]
+    set command [list $executable --workspace-wire $operation]
+    foreach path [expr {$relative eq {} ? [list $root] : [list $root $relative]}] {
+        if {[string first "\u0000" $path]>=0 || [::agent::utf8Bytes $path]>4096} {
+            error "Invalid workspace path"
+        }
+        lappend command [binary encode hex [encoding convertto utf-8 $path]]
+    }
+    if {[catch {open [list | {*}$command 2>@1] r} channel]} {
+        error "Native workspace helper unavailable"
+    }
+    set limit 1048576
+    set text {}; set readFailed 0
+    try {
+        fconfigure $channel -encoding utf-8 -translation lf -eofchar {}
+        if {[catch {read $channel [expr {$limit+1}]} text]} {set readFailed 1}
+    } finally {
+        set failed [catch {close $channel} message options]
+    }
+    if {$readFailed || [::agent::utf8Bytes $text]>$limit} {error "Workspace display exceeds 1 MiB or could not be read"}
+    set limited 0
+    if {$failed} {
+        if {![dict exists $options -errorcode]} {error "Workspace operation failed"}
+        set ec [dict get $options -errorcode]
+        if {$operation eq "list" && [lindex $ec 0] eq "CHILDSTATUS" && [lindex $ec 2]==3} {
+            set limited 1
+        } else {
+            # Only known constant native diagnostics may reach the UI.
+            # Do not expose partial contents, arbitrary child output or paths.
+            set detail [string trimright $text "\n"]
+            if {$detail in {
+                {Workspace: select an absolute directory without symbolic links}
+                {Workspace: use a nonempty relative path}
+                {Workspace: invalid or unavailable workspace path}
+                {Workspace: select a regular file of at most 1 MiB}
+                {Workspace: file exceeds 1 MiB}
+                {Workspace: file exceeds 20000 logical rows}
+                {Workspace: file is not NUL-free UTF-8 text}
+                {Workspace: file changed during preview}
+                {Workspace: cannot enumerate directory}
+                {Workspace: directory enumeration failed}
+            }} {
+                error "Workspace operation refused: [string range $detail 11 end]"
+            }
+            error "Workspace operation refused; check root, relative path, file type and limits"
+        }
+    }
+    set title [expr {$operation eq "list" ? "Workspace listing (read-only)" : "Workspace file (escaped, read-only)"}]
+    return [dict create root $root relative $relative operation $operation title $title text $text limited $limited]
+}
 proc ::agent::contextFileSnapshot {path} {
     if {$path eq {} || [string first "\u0000" $path]>=0} {error "Select a regular UTF-8 file"}
     set path [file normalize $path]

@@ -65,6 +65,9 @@ if {[auto_execok xvfb-run] ne {}} {
 if {$libai ne {}} {
     set flags [list LIBAI_INCLUDE=[file join $libai include libai] LIBAI_ARCHIVE=[file join $libai lib libai.a]]
     run $make {*}$makeFlags {*}$flags all
+    if {[info exists guiRunner]} {
+        runGui {*}$guiRunner [info nameofexecutable] -encoding utf-8 tests/gui-workspace.test
+    }
     # An omitted fixture must remain omitted, rather than accidentally
     # inheriting the Makefile's sibling-checkout default.
     run $make {*}$makeFlags {*}$flags LIBAI_FIXTURE=$fixture TCLSH=[info nameofexecutable] check-token-toggle

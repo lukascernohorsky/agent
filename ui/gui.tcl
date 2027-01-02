@@ -321,6 +321,7 @@ menu .transcriptActions.menu.bookmarks -tearoff 0 -postcommand rebuildTranscript
 .transcriptActions.menu add command -label "Toggle side preview (F5)" -command toggleContextPreview
 .transcriptActions.menu add command -label "Pin selection in side preview" -command [list pinContextPreview selection]
 .transcriptActions.menu add command -label "Open text file in side preview..." -command chooseContextFile
+.transcriptActions.menu add command -label "Read-only workspace..." -command openWorkspaceChooser
 .transcriptActions.menu add command -label "Refresh pinned file" -command refreshContextFile
 .transcriptActions.menu add command -label "Pin latest completed response" -command [list selectResponsePreview response]
 .transcriptActions.menu add command -label "Follow completed responses" -command [list selectResponsePreview follow-response]
@@ -496,6 +497,57 @@ proc chooseContextFile {} {
     # context that was pinned or cleared while it was open.
     if {$revision != $::contextPreviewRevision} {return 0}
     return [pinContextFile $path]
+}
+# Explicit modeless workspace view: selecting a directory only prepares
+# its field. The List/Preview buttons are the sole native read actions.
+proc openWorkspaceChooser {} {
+    if {[winfo exists .workspaceChooser]} {raise .workspaceChooser; return}
+    if {![info exists ::workspaceRootInput]} {set ::workspaceRootInput {}}
+    if {![info exists ::workspaceRelativeInput]} {set ::workspaceRelativeInput {}}
+    toplevel .workspaceChooser
+    wm title .workspaceChooser "Read-only workspace"
+    wm transient .workspaceChooser .
+    ttk::label .workspaceChooser.rootLabel -text "Absolute workspace root"
+    ttk::entry .workspaceChooser.root -textvariable workspaceRootInput -exportselection 0 -width 42
+    ttk::button .workspaceChooser.choose -text "Choose directory..." -command chooseWorkspaceDirectory
+    ttk::label .workspaceChooser.relativeLabel -text "Relative path (empty for root listing)"
+    ttk::entry .workspaceChooser.relative -textvariable workspaceRelativeInput -exportselection 0 -width 42
+    ttk::button .workspaceChooser.list -text "List directory" -command [list applyWorkspaceChooser list]
+    ttk::button .workspaceChooser.preview -text "Preview file" -command [list applyWorkspaceChooser preview]
+    ttk::label .workspaceChooser.status -text "Explicit read-only view; file contents are never sent." -wraplength 360
+    ttk::button .workspaceChooser.close -text Close -command {destroy .workspaceChooser}
+    foreach child {rootLabel root choose relativeLabel relative list preview status close} {
+        pack .workspaceChooser.$child -fill x -padx 8 -pady 3
+    }
+    bind .workspaceChooser <Escape> {destroy .workspaceChooser; break}
+    focus .workspaceChooser.root
+}
+proc chooseWorkspaceDirectory {} {
+    set path [tk_chooseDirectory -parent .workspaceChooser -title "Select read-only workspace root" -mustexist 1]
+    if {$path ne {} && [winfo exists .workspaceChooser]} {set ::workspaceRootInput $path}
+}
+proc applyWorkspaceChooser {operation} {
+    if {![winfo exists .workspaceChooser]} {return 0}
+    if {[catch {::agent::workspaceSnapshot $::exe $operation $::workspaceRootInput $::workspaceRelativeInput} snapshot]} {
+        .workspaceChooser.status configure -text $snapshot
+        return 0
+    }
+    lassign [::agent::contextPreviewPages [dict get $snapshot text]] status pages
+    if {$status eq "over"} {.workspaceChooser.status configure -text "Workspace display exceeds 1 MiB"; return 0}
+    if {$status eq "empty"} {set pages [list {}]}
+    set ::contextPreviewPages $pages
+    set ::contextPreviewIndex 0
+    set ::contextPreviewScope workspace
+    set ::contextPreviewFile {}
+    set ::contextPreviewResponseBytes 0
+    set ::contextPreviewArchiveBytes 0
+    incr ::contextPreviewRevision
+    .contextPreview.title configure -text [dict get $snapshot title]
+    renderContextPreview
+    .workspaceChooser.status configure -text [expr {[dict get $snapshot limited] ?
+        "Read-only listing limited to 256 entries" : "Workspace view pinned (read-only)"}]
+    if {!$::contextPreviewVisible} {toggleContextPreview}
+    return 1
 }
 proc refreshContextFile {} {
     if {$::contextPreviewScope ne "file"} {return 0}

@@ -37,6 +37,7 @@ if {$tui} {
 set tuiNotice {}; set tuiNoticeOnly 0; set tuiLastOutput {}; set tuiPreviewOutput {}; set tuiPreviewFile {}
 set tuiPreviewMode follow; set tuiPreviewSaved follow; set tuiPreviewPin 0; set tuiPreviewOffset 0; set tuiPreviewColumn 0
 set tuiFileQuery {}; set tuiFileHit {}
+set tuiWorkspaceRoot {}; set tuiWorkspaceSnapshot {}
 set tuiCompact 0; set tuiKeyChannel {}; set tuiKeySnapshot {}; set tuiKeyState {}; set tuiKeyQueue {}
 # Keep the existing line frontend's exact stream behavior. TUI only
 # retains bounded rendered notices; full transcript and draft data are
@@ -87,6 +88,10 @@ proc currentTuiPreview {{offset {}}} {
     global transcript bookmarkBase discarded transcriptPageAnchor draft
     global tuiPreviewMode tuiPreviewPin tuiPreviewOffset tuiPreviewOutput tuiPreviewFile tuiLastOutput
     if {$offset eq {}} {set offset $tuiPreviewOffset}
+    if {$tuiPreviewMode eq "workspace" && $::tuiWorkspaceSnapshot ne {}} {
+        return [list [dict get $::tuiWorkspaceSnapshot title] \
+            [::agent::tui::pageRows [dict get $::tuiWorkspaceSnapshot text] $offset "Empty workspace view"]]
+    }
     if {$tuiPreviewMode eq "archive" && $::tuiArchivePage ne {}} {
         return [list [dict get $::tuiArchivePage title] \
             [::agent::tui::pageRows [dict get $::tuiArchivePage text] $offset "Empty message"]]
@@ -326,6 +331,47 @@ while {1} {
         break
     }
     if {$prompt eq ""} continue
+    if {[regexp {^/workspace(?:[ \t-]|$)} $prompt]} {
+        set tuiNoticeOnly 1
+        set usage "Usage: /workspace root PATH|list ?REL_DIR?|preview REL_FILE|clear"
+        if {!$tui} {
+            terminalEmit "Use --tui for workspace views or native agent --workspace"
+        } elseif {![regexp {^/workspace[ \t]+(.*)$} $prompt -> args] ||
+            [catch {llength $args} count] || $count<1 || $count>2} {
+            terminalEmit $usage
+        } else {
+            lassign $args action relative
+            if {$action eq "clear" && $count==1} {
+                set tuiWorkspaceRoot {}; set tuiWorkspaceSnapshot {}
+                if {$tuiPreviewMode eq "workspace"} {
+                    selectTuiPreview follow
+                } elseif {$tuiPreviewMode eq "off" && $tuiPreviewSaved eq "workspace"} {
+                    set tuiPreviewSaved follow
+                    set tuiPreviewOffset 0; set tuiPreviewColumn 0
+                }
+                terminalEmit "Workspace selection cleared"
+            } elseif {$action eq "root" && $count==2} {
+                if {[catch {::agent::workspaceSnapshot $exe list $relative} snapshot]} {
+                    terminalEmit $snapshot
+                } else {
+                    set tuiWorkspaceRoot $relative; set tuiWorkspaceSnapshot $snapshot
+                    selectTuiPreview workspace
+                    terminalEmit "Workspace root selected (read-only)"
+                }
+            } elseif {$action in {list preview} && ($action eq "list" || $count==2)} {
+                if {$tuiWorkspaceRoot eq {}} {
+                    terminalEmit "Select a workspace root first"
+                } elseif {[catch {::agent::workspaceSnapshot $exe $action $tuiWorkspaceRoot $relative} snapshot]} {
+                    terminalEmit $snapshot
+                } else {
+                    set tuiWorkspaceSnapshot $snapshot
+                    selectTuiPreview workspace
+                    terminalEmit "Workspace view pinned (read-only)"
+                }
+            } else {terminalEmit $usage}
+        }
+        continue
+    }
     if {$tui && [string match /preview-* $prompt]} {
         set tuiNoticeOnly 1
         terminalEmit "Unknown preview command; use /preview"
@@ -425,6 +471,7 @@ while {1} {
         continue
     }
     if {$prompt eq "/help"} {
+        if {$tui} {terminalEmit "Workspace: /workspace root PATH|list ?REL_DIR?|preview REL_FILE|clear (literal Tcl list elements)"}
         if {$tui} {terminalEmit "TUI preview: /preview (toggle), /preview follow|draft|output|follow-output|line N|file PATH|refresh|info|goto LINE|find LITERAL|find-next|next|prev|left|right|off; /compact ?on|off?"}
         terminalEmit "Local commands: /help, /status, /quit, /transcript, /transcript-info, /transcript-clear, /transcript-find LITERAL, /transcript-find-context LITERAL, /transcript-save PATH"
         terminalEmit "Read a numbered transcript page (up to 40 lines): /transcript-page ?LINE?, /transcript-prev, /transcript-next, /transcript-tail"

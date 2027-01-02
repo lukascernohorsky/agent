@@ -118,8 +118,21 @@ listing output. Preview reads only an opened regular file, up to 1 MiB and
 produce no partial preview; terminal control characters and backslash are
 rendered as escapes, not interpreted. Windows explicitly reports the native
 workspace capability unavailable until a corresponding safe reparse-point
-implementation exists. Existing GUI/TUI direct file previews remain unchanged;
-integration with this workspace boundary is a separate milestone.
+implementation exists. Existing GUI/TUI direct file previews remain unchanged.
+The new GUI menu **Read-only workspace...** opens an explicit root field and
+relative-path field; Choose directory only fills the field. List or Preview
+pins the native read-only result in the side pane, preserving the active draft,
+transcript and selection. In TUI use `/workspace root PATH` (select and list),
+`/workspace list ?REL_DIR?`, `/workspace preview REL_FILE`, and
+`/workspace clear`. Root and relative paths are literal Tcl list elements
+(e.g. `/workspace root {/home/me/my project}`). F5 and existing preview
+scroll controls remain available. No browsing or refresh is automatic.
+The GUI/TUI rendered escaped view is independently capped at 1 MiB; failed
+or oversized views retain the previous pin. Both use a fixed native frontend
+protocol with encoded literal paths, not a Tcl filesystem fallback; Windows
+reports the workspace capability unavailable, without restricting direct
+explicit-file preview. The selected root is a path reopened for each explicit
+action, not a persistent filesystem handle or atomic directory snapshot.
 
 ### TUI context workspace
 

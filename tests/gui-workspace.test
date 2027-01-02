@@ -1,0 +1,75 @@
+# SPDX-License-Identifier: Apache-2.0
+# Real native workspace executable and GUI entry point, isolated local files.
+source [file join [file dirname [file dirname [file normalize [info script]]]] ci freebsd-baseline.tcl]
+::agent::ci::checkNativeHost
+package require Tk 8.6 9
+package require tcltest 2
+namespace import ::tcltest::test
+set root [file dirname [file dirname [file normalize [info script]]]]
+source -encoding utf-8 [file join $root tests gui-test-harness.tcl]
+configureGuiTestHarness [expr {[tk windowingsystem] eq "aqua"}]
+proc failWorkspaceGuiBgerror {message options} {
+    puts stderr "Unexpected workspace GUI background error: $message"
+    if {[dict exists $options -errorinfo]} {puts stderr [dict get $options -errorinfo]}
+    exit 1
+}
+interp bgerror {} failWorkspaceGuiBgerror
+set exeext [expr {$::tcl_platform(platform) eq "windows" ? ".exe" : ""}]
+sourceGuiFixture [file join $root ui gui.tcl] [file join $root build agent$exeext] ollama http://127.0.0.1:1/no-chat demo
+update
+test workspace-gui-1 {Selected workspace view is read-only and never mutates active draft, transcript or selection} -body {
+    set composerText "draft retained"
+    logText "transcript retained\n"
+    .log tag add sel 1.0 1.4
+    set selected [.log tag ranges sel]
+    set oldText [.log get 1.0 end-1c]
+    set before [list $completed $failedRequests $rejected]
+    .transcriptActions.menu invoke "Read-only workspace..."
+    if {$::tcl_platform(platform) eq "windows"} {
+        set workspaceRootInput unused
+        .workspaceChooser.list invoke
+        set result [expr {[string first {unavailable on Windows} [.workspaceChooser.status cget -text]]>=0 &&
+            $contextPreviewScope eq {} && $channel eq {}}]
+    } else {
+        close [file tempfile tmp]
+        file delete -- $tmp
+        file mkdir $tmp
+        set saved [pwd]
+        try {
+            cd $tmp
+            set workspaceRootInput [exec -- pwd -P]
+            cd $saved
+            file mkdir [file join $tmp nested]
+            set f [open [file join $tmp nested {>literal}] wb]
+            try {puts -nonewline $f [encoding convertto utf-8 "workspace text \u010d"]} finally {close $f}
+            file link -symbolic [file join $tmp linked] [file join $tmp nested]
+            .workspaceChooser.list invoke
+            update
+            set listing [expr {$contextPreviewScope eq "workspace" && [string first "directory\tnested" [.contextPreview.body get 1.0 end-1c]]>=0}]
+            set workspaceRelativeInput {nested/>literal}
+            .workspaceChooser.preview invoke
+            update
+            set pinned [.contextPreview.body get 1.0 end-1c]
+            set workspaceRelativeInput {linked/>literal}
+            .workspaceChooser.preview invoke
+            update
+            set refused [expr {[string first {refused} [.workspaceChooser.status cget -text]]>=0 &&
+                [.contextPreview.body get 1.0 end-1c] eq $pinned}]
+            set result [expr {$listing && $pinned eq "workspace text \u010d" && $refused &&
+                [.contextPreview.body cget -state] eq "disabled"}]
+        } finally {
+            cd $saved
+            file delete -force -- $tmp
+        }
+    }
+    list $result [expr {$composerText eq "draft retained" && [.log get 1.0 end-1c] eq $oldText &&
+        [.log tag ranges sel] eq $selected && $channel eq {} &&
+        [list $completed $failedRequests $rejected] eq $before}]
+} -cleanup {
+    if {[winfo exists .workspaceChooser]} {destroy .workspaceChooser}
+    clearContextPreview
+    clearPromptModel
+    clearTranscript
+} -result {1 1}
+source [file join $root tests gui-test-finish.tcl]
+finishGuiTests

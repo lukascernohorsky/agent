@@ -211,3 +211,44 @@ int agent_workspace(int argc,char **argv)
     return file?preview_file(fd):list_directory(fd);
 #endif
 }
+
+
+/* Internal frontend protocol: hex arguments cannot be interpreted as
+ * Tcl pipeline operators or redirects. Decode only bounded non-NUL paths;
+ * the normal native workspace dispatcher enforces the same path rules. */
+#ifndef _WIN32
+static int hex_value(unsigned char c)
+{
+    if(c>='0' && c<='9') return c-'0';
+    if(c>='a' && c<='f') return c-'a'+10;
+    if(c>='A' && c<='F') return c-'A'+10;
+    return -1;
+}
+static int wire_path(const char *hex,char path[WS_PATH_MAX+1])
+{
+    size_t n=strlen(hex);
+    if(!n || n%2 || n>2*WS_PATH_MAX) return 0;
+    for(size_t i=0;i<n;i+=2) {
+        int a=hex_value((unsigned char)hex[i]),b=hex_value((unsigned char)hex[i+1]);
+        if(a<0 || b<0 || (!a && !b)) return 0;
+        path[i/2]=(char)(a*16+b);
+    }
+    path[n/2]=0;
+    return 1;
+}
+#endif
+int agent_workspace_wire(int argc,char **argv)
+{
+#ifdef _WIN32
+    return agent_workspace(argc,argv);
+#else
+    char root[WS_PATH_MAX+1],relative[WS_PATH_MAX+1];
+    if((argc!=2 && argc!=3) ||
+        (strcmp(argv[0],"list") && strcmp(argv[0],"preview")) ||
+        !wire_path(argv[1],root) ||
+        (argc==3 && !wire_path(argv[2],relative)))
+        return fail("invalid workspace frontend arguments");
+    char *args[]={argv[0],root,relative};
+    return agent_workspace(argc,args);
+#endif
+}

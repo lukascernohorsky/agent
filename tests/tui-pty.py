@@ -210,7 +210,7 @@ mock=os.path.join(temporary.name,"mock-agent")
 marker=os.path.join(temporary.name,"mock-count")
 with open(mock,"w") as f:
     f.write("#!/bin/sh\n")
-    f.write('if [ "$1" = "--tui-input" ]; then exec "$AGENT_TUI_NATIVE" "$@"; fi\n')
+    f.write('if [ "$1" = "--tui-input" ] || [ "$1" = "--workspace-wire" ]; then exec "$AGENT_TUI_NATIVE" "$@"; fi\n')
     f.write('printf x >> "$AGENT_TUI_MARKER"\nprintf "reply:"\ncat\n')
 os.chmod(mock,0o700)
 os.environ["AGENT_TUI_NATIVE"]=exe
@@ -330,5 +330,35 @@ try:
     assert not os.path.exists(marker)
     assert open(preview_path,"rb").read()==b"bad\x00file"
     print("PASS actual local file snapshot/pin/refresh, vertical/horizontal command and immediate key navigation, unchanged partial input, FIFO refusal, output follow/pin, tokens unavailable, zero mock requests")
+finally:cleanup(pid,master,slave,out)
+# Workspace actions use the actual native descriptor-relative helper.
+# No other mock child request may occur, even on invalid paths.
+workspace_root=os.path.join(temporary.name,"read-only workspace")
+os.mkdir(workspace_root)
+os.mkdir(os.path.join(workspace_root,"nested"))
+with open(os.path.join(workspace_root,"nested",">literal"),"wb") as file:
+    file.write("local workspace text \u010d".encode())
+os.symlink(temporary.name,os.path.join(workspace_root,"link"))
+pid,master,slave,original,out=spawn([tclsh,launcher,"--tui","--keys",mock,"ollama","unused","demo"])
+try:
+    read_until(out,prompt);raw(slave)
+    frame=send(master,("/workspace root {"+workspace_root+"}\n").encode(),prompt)
+    assert b"Workspace listing" in frame and b"nested" in frame
+    frame=send(master,b"/workspace list nested\n",prompt)
+    assert b">literal" in frame
+    frame=send(master,b"/workspace preview {nested/>literal}\n",prompt)
+    assert b"local workspace text" in frame
+    frame=send(master,b"/workspace preview link/not-a-file\n",prompt)
+    assert b"operation refused" in frame and b"local workspace text" in frame
+    frame=send(master,b"\x1b[15~",prompt)
+    assert b"local workspace text" not in frame
+    frame=send(master,b"\x1b[15~",prompt)
+    assert b"local workspace text" in frame
+    send(master,b"/workspace clear\n",prompt)
+    os.write(master,b"/quit\n")
+    assert wait(pid)==0
+    restored(slave,original)
+    assert not os.path.exists(marker)
+    print("PASS actual native workspace listing/preview, literal filename, link refusal, F5 and zero mock requests")
 finally:cleanup(pid,master,slave,out)
 temporary.cleanup()
