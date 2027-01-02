@@ -413,12 +413,22 @@ static int draft_command(native_draft *d,const char *text,size_t n)
 #define AGENT_MODELS_MAX 256u
 #define AGENT_MODELS_BYTES 65536u
 #define AGENT_MODEL_ID_MAX 1024u
+#if defined(LIBAI_HAVE_MODEL_LIST_PAGE_PLAN) && defined(LIBAI_HAVE_MODEL_LIST_RANKED_SELECTION) && defined(LIBAI_HAVE_MODEL_LIST_RANKED_INDICES)
+#define AGENT_HAVE_MODEL_PAGES 1
+#define AGENT_MODEL_PAGE_SIZE 16u
+#define AGENT_MODEL_QUERY_MAX 4096u
+#endif
 typedef struct {
     char text[2][AGENT_MODELS_BYTES];
     libai_model_list_entry entries[2][AGENT_MODELS_MAX];
     libai_model_list current,spare;
     int observed;
     char selected[AGENT_MODEL_ID_MAX+1u];
+#ifdef AGENT_HAVE_MODEL_PAGES
+    char page_query[AGENT_MODEL_QUERY_MAX];
+    size_t page_query_len,page_offset;
+    int page_enabled,page_follow;
+#endif
 } model_catalog;
 static void catalog_begin(model_catalog *c)
 {
@@ -444,7 +454,7 @@ static void catalog_show(const client *c,const model_catalog *catalog)
     }
 }
 #ifdef LIBAI_HAVE_MODEL_LIST_RANKED_INDICES
-static void catalog_find(const client *c,const model_catalog *catalog,const char *arg,size_t n)
+static void catalog_find(const client *c,model_catalog *catalog,const char *arg,size_t n)
 {
     while(n && (*arg==' ' || *arg=='\t')) {++arg;--n;}
     if(!n) {fputs("Usage: /models-find LITERAL\n",stderr);return;}
@@ -455,6 +465,9 @@ static void catalog_find(const client *c,const model_catalog *catalog,const char
         indices,AGENT_MODELS_MAX,&count)) {
         fputs("Model catalog search unavailable\n",stderr);return;
     }
+#ifdef AGENT_HAVE_MODEL_PAGES
+    catalog->page_enabled=0;
+#endif
     fprintf(stderr,"Model catalog matches: %zu (original entry numbers)\n",count);
     for(size_t i=0;i<count;++i) {
         ide_provider_text id;
@@ -463,6 +476,102 @@ static void catalog_find(const client *c,const model_catalog *catalog,const char
         print_model(stderr,id.data,id.len);
         fputc('\n',stderr);
     }
+}
+#endif
+#ifdef AGENT_HAVE_MODEL_PAGES
+typedef struct {
+    libai_model_list_page_plan page;
+    size_t indices[AGENT_MODEL_PAGE_SIZE],total,selected_row;
+} catalog_page;
+/* The active model ID is owned by the client, not the refreshed list.
+ * Resolve its exact row without first-entry fallback, then let libai
+ * calculate geometry and fill only the bounded page mapping. */
+static int catalog_prepare_page(const client *c,const libai_model_list *list,
+    ide_provider_text query,size_t offset,int follow,catalog_page *out)
+{
+    const unsigned flags=LIBAI_MODEL_QUERY_ASCII_ICASE;
+    const ide_provider_text previous={c->model,strlen(c->model)};
+    libai_model_selection selection;
+    size_t written,total;
+    int result=query.len?
+        libai_model_list_query_ranked_select(list,query,flags,previous,0,&selection,&out->selected_row):
+        libai_model_list_query_select(list,query,flags,previous,0,&selection,&out->selected_row);
+    if(result || libai_model_list_query_count(list,query,flags,&out->total) ||
+       libai_model_list_plan_page(out->total,AGENT_MODEL_PAGE_SIZE,offset,out->selected_row,follow,&out->page)) return -1;
+    result=query.len?
+        libai_model_list_query_ranked_page(list,query,flags,out->page.offset,out->indices,AGENT_MODEL_PAGE_SIZE,&written,&total):
+        libai_model_list_query_page(list,query,flags,out->page.offset,out->indices,AGENT_MODEL_PAGE_SIZE,&written,&total);
+    return result || written!=out->page.written || total!=out->total ? -1 : 0;
+}
+static void catalog_display_page(const client *c,const model_catalog *catalog,const catalog_page *view)
+{
+    const libai_model_list_page_plan *page=&view->page;
+    fprintf(stderr,"Model catalog page: %zu of %zu; %zu %s (original entry numbers)\n",
+        page->pages?page->number+1:0,page->pages,view->total,catalog->page_query_len?"matches":"entries");
+    fprintf(stderr,"Active model: %s in this view; follow on refresh: %s\n",
+        view->selected_row==SIZE_MAX?"not listed":page->selected_in_page==SIZE_MAX?"on another page":"visible",
+        catalog->page_follow?"on":"off");
+    for(size_t i=0;i<page->written;++i) {
+        ide_provider_text id;
+        size_t index=view->indices[i];
+        if(libai_model_list_get(&catalog->current,index,&id)) return;
+        fprintf(stderr,"  %zu%s ",index+1,strlen(c->model)==id.len && !memcmp(c->model,id.data,id.len)?" *":"  ");
+        print_model(stderr,id.data,id.len);
+        fputc('\n',stderr);
+    }
+}
+static void catalog_set_page(const client *c,model_catalog *catalog,
+    ide_provider_text query,size_t offset,int follow)
+{
+    if(!catalog->observed) {fputs("Model catalog unavailable; use /models-refresh\n",stderr);return;}
+    catalog_page view;
+    if(catalog_prepare_page(c,&catalog->current,query,offset,follow,&view)) {
+        fputs("Model catalog page unavailable\n",stderr);return;
+    }
+    if(query.len) memmove(catalog->page_query,query.data,query.len);
+    catalog->page_query_len=query.len;
+    catalog->page_enabled=1;catalog->page_follow=follow;catalog->page_offset=view.page.offset;
+    catalog_display_page(c,catalog,&view);
+}
+static void catalog_page_command(const client *c,model_catalog *catalog,const char *arg,size_t n)
+{
+    while(n && (*arg==' ' || *arg=='\t')) {++arg;--n;}
+    while(n && (arg[n-1]==' ' || arg[n-1]=='\t')) --n;
+    ide_provider_text query={catalog->page_query,catalog->page_enabled?catalog->page_query_len:0};
+    size_t offset=catalog->page_enabled?catalog->page_offset:0;
+    int follow=catalog->page_enabled?catalog->page_follow:0;
+    if(!n) {catalog_set_page(c,catalog,query,offset,follow);return;}
+    if(n==3 && !memcmp(arg,"all",3)) {
+        catalog_set_page(c,catalog,(ide_provider_text){0},0,0);return;
+    }
+    if(n==8 && !memcmp(arg,"selected",8)) {
+        catalog_set_page(c,catalog,query,offset,1);return;
+    }
+    if(n==4 && !memcmp(arg,"next",4)) offset+=AGENT_MODEL_PAGE_SIZE;
+    else if(n==4 && !memcmp(arg,"prev",4)) offset=offset>=AGENT_MODEL_PAGE_SIZE?offset-AGENT_MODEL_PAGE_SIZE:0;
+    else {
+        /* Decimal page number, not an original model entry number. Bound
+         * it by the maximum catalog size before multiplication. */
+        const size_t max_pages=(AGENT_MODELS_MAX+AGENT_MODEL_PAGE_SIZE-1)/AGENT_MODEL_PAGE_SIZE;
+        size_t number=0;
+        for(size_t i=0;i<n;++i) {
+            if(arg[i]<'0' || arg[i]>'9' || number>(max_pages-(size_t)(arg[i]-'0'))/10) goto usage;
+            number=number*10+(size_t)(arg[i]-'0');
+        }
+        if(!number || number>max_pages) goto usage;
+        offset=(number-1)*AGENT_MODEL_PAGE_SIZE;
+    }
+    catalog_set_page(c,catalog,query,offset,0);return;
+usage:
+    fputs("Usage: /models-page [N|next|prev|selected|all]\n",stderr);
+}
+static void catalog_find_page(const client *c,model_catalog *catalog,const char *arg,size_t n)
+{
+    while(n && (*arg==' ' || *arg=='\t')) {++arg;--n;}
+    if(!n || n>AGENT_MODEL_QUERY_MAX) {
+        fputs("Usage: /models-find-page LITERAL (1 to 4096 bytes)\n",stderr);return;
+    }
+    catalog_set_page(c,catalog,(ide_provider_text){arg,n},0,0);
 }
 #endif
 static void catalog_refresh(const client *c,model_catalog *catalog)
@@ -479,10 +588,25 @@ static void catalog_refresh(const client *c,model_catalog *catalog)
             "Model catalog refresh failed; no catalog available\n",stderr);
         return;
     }
+#ifdef AGENT_HAVE_MODEL_PAGES
+    catalog_page view;
+    if(catalog->page_enabled && catalog_prepare_page(c,&catalog->spare,
+        (ide_provider_text){catalog->page_query,catalog->page_query_len},
+        catalog->page_offset,catalog->page_follow,&view)) {
+        libai_model_list_reset(&catalog->spare);
+        fputs("Model catalog refresh failed; previous catalog retained\n",stderr);return;
+    }
+#endif
     libai_model_list old=catalog->current;
     catalog->current=catalog->spare; catalog->spare=old;
     libai_model_list_reset(&catalog->spare);
     catalog->observed=1;
+#ifdef AGENT_HAVE_MODEL_PAGES
+    if(catalog->page_enabled) {
+        catalog->page_offset=view.page.offset;
+        catalog_display_page(c,catalog,&view);return;
+    }
+#endif
     catalog_show(c,catalog);
 }
 static void catalog_select(client *c,model_catalog *catalog,const char *arg,size_t n,size_t requested)
@@ -755,6 +879,8 @@ static void help_topic(FILE *stream,const char *topic,size_t length)
         {"models","/models: show the last explicit model catalog observation locally."},
         {"models-refresh","/models-refresh: explicitly list models using the configured full endpoint."},
         {"models-find","/models-find LITERAL: rank matches in the last local catalog; preserve original entry numbers."},
+        {"models-page","/models-page [N|next|prev|selected|all]: browse 16 local entries per page; selected follows the active ID on refresh."},
+        {"models-find-page","/models-find-page LITERAL: start a bounded ranked catalog view without selecting or refreshing."},
         {"model","/model N: select a numbered catalog entry locally; changing models requires empty history."},
         {"trim","/trim BYTES: discard oldest complete turns until the local byte limit is met."},
         {"trim-preview","/trim-preview BYTES: predict byte-limit trimming without changing history."},
@@ -853,7 +979,7 @@ int main(int argc,char **argv)
         puts("Usage: agent [--cli] ollama|llama FULL_CHAT_URL MODEL [--interactive] < prompt.txt");
         puts("       agent [--cli] --help | --help-commands | --version");
         puts("Read a single prompt from stdin, or use --interactive for line-oriented conversations.");
-        puts("Interactive commands: /help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes [N] /keep-turns N /keep-preview N /status /context-refresh /models /models-refresh /models-find LITERAL /model N /model-info /history-save PATH /history-load PATH /history-find LITERAL /history-turn N /history-remove-preview N /history-remove N /draft-begin /draft-end /draft-abort /draft-show /draft-info /draft-send /draft-discard /output /output-total");
+        puts("Interactive commands: /help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes [N] /keep-turns N /keep-preview N /status /context-refresh /models /models-refresh /models-find LITERAL /models-page [N|next|prev|selected|all] /models-find-page LITERAL /model N /model-info /history-save PATH /history-load PATH /history-find LITERAL /history-turn N /history-remove-preview N /history-remove N /draft-begin /draft-end /draft-abort /draft-show /draft-info /draft-send /draft-discard /output /output-total");
 #ifdef AGENT_ENABLE_TOKEN_USAGE
         puts("                      /usage");
 #endif
@@ -861,6 +987,9 @@ int main(int argc,char **argv)
         puts("Optional settings: AGENT_CONTEXT_TOKENS, AGENT_CONTEXT_RESERVE.");
 #ifdef LIBAI_HAVE_MODEL_LIST
         puts("Model catalog: AGENT_MODELS_URL (full /api/tags or /v1/models URL; explicit /models-refresh only).");
+#ifdef AGENT_HAVE_MODEL_PAGES
+        puts("Model catalog pages: 16 entries, local /models-page and /models-find-page.");
+#endif
 #else
         puts("Model catalog unavailable in this libai build.");
 #endif
@@ -1136,7 +1265,7 @@ int main(int argc,char **argv)
                 continue;
             }
             if(n==5 && !memcmp(prompt,"/help",5)) {
-                fputs("/help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes [N] /keep-turns N /keep-preview N /status /context-refresh /models /models-refresh /models-find LITERAL /model N /model-info /history-save PATH /history-load PATH /history-find LITERAL /history-turn N /history-remove-preview N /history-remove N /draft-begin /draft-end /draft-abort /draft-show /draft-info /draft-send /draft-discard /output /output-total",stderr);
+                fputs("/help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes [N] /keep-turns N /keep-preview N /status /context-refresh /models /models-refresh /models-find LITERAL /models-page [N|next|prev|selected|all] /models-find-page LITERAL /model N /model-info /history-save PATH /history-load PATH /history-find LITERAL /history-turn N /history-remove-preview N /history-remove N /draft-begin /draft-end /draft-abort /draft-show /draft-info /draft-send /draft-discard /output /output-total",stderr);
 #ifdef AGENT_ENABLE_TOKEN_USAGE
                 fputs(" /usage",stderr);
 #endif
@@ -1307,6 +1436,22 @@ int main(int argc,char **argv)
 #endif
                 continue;
             }
+            if(n>=17 && !memcmp(prompt,"/models-find-page",17) && (n==17 || prompt[17]==' ' || prompt[17]=='\t')) {
+#ifdef AGENT_HAVE_MODEL_PAGES
+                catalog_find_page(&c,&catalog,prompt+17,n-17);
+#else
+                fputs("Paged model search requires a newer libai build\n",stderr);
+#endif
+                continue;
+            }
+            if(n>=12 && !memcmp(prompt,"/models-page",12) && (n==12 || prompt[12]==' ' || prompt[12]=='\t')) {
+#ifdef AGENT_HAVE_MODEL_PAGES
+                catalog_page_command(&c,&catalog,prompt+12,n-12);
+#else
+                fputs("Paged model catalog requires a newer libai build\n",stderr);
+#endif
+                continue;
+            }
             if(n>=12 && !memcmp(prompt,"/models-find",12) && (n==12 || prompt[12]==' ' || prompt[12]=='\t')) {
 #if defined(LIBAI_HAVE_MODEL_LIST) && defined(LIBAI_HAVE_MODEL_LIST_RANKED_INDICES)
                 catalog_find(&c,&catalog,prompt+12,n-12);
@@ -1318,7 +1463,12 @@ int main(int argc,char **argv)
             if(n>=7 && !memcmp(prompt,"/models",7) && (n==7 || prompt[7]==' ' || prompt[7]=='\t')) {
                 if(n!=7) fputs("Usage: /models\n",stderr);
 #ifdef LIBAI_HAVE_MODEL_LIST
-                else catalog_show(&c,&catalog);
+                else {
+#ifdef AGENT_HAVE_MODEL_PAGES
+                    catalog.page_enabled=0;
+#endif
+                    catalog_show(&c,&catalog);
+                }
 #else
                 else fputs("Model catalog requires a newer libai build\n",stderr);
 #endif

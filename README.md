@@ -458,6 +458,22 @@ substring matches). It retains original entry numbers and duplicates;
 `/model N` still uses the original number. Searching never refreshes the
 catalog, selects a model, clears history or sends a prompt.
 
+For larger catalogs, a supporting libai build provides opt-in pages of 16
+entries in the persistent native CLI. `/models-page` shows the current page;
+`/models-page N`, `next` and `prev` move locally by page. `/models-find-page LITERAL`
+starts a ranked, ASCII-case-insensitive search (1–4096 bytes) on the first
+page; `/models-page all` removes the filter. `/models-page selected` follows
+the exact active ID in the current view and enables following on subsequent
+explicit refreshes. Manual page movement disables following. A successful
+refresh recalculates the page using libai's geometry; if the selection is
+absent, the current page is clamped without selecting any replacement.
+A failed refresh preserves both the old catalog and its view. Duplicate
+entries and original numbers are retained; `/model N` always expects the
+original entry number, not a page number. `/models` or `/models-find LITERAL`
+returns to the existing full local listing. No page command contacts a
+provider, modifies the selected model, or clears history. This does not
+introduce a catalog session in the one-shot Tcl GUI/TUI.
+
 Use `/model N` to select the numbered entry explicitly, without contacting
 the server. A different model requires empty, complete local chat history;
 use `/clear` first if needed. No history is discarded implicitly, and

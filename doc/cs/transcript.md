@@ -621,6 +621,22 @@ místně v posledním katalogu: nejprve přesná shoda, poté prefix a podřetě
 původní, `/model N` vybírá původní číslo. Vyhledání neobnovuje katalog,
 nemění model ani historii a neposílá dotaz.
 
+Pro velký katalog lze v podporovaném nativním CLI zapnout stránky po
+16 položkách: `/models-page` zobrazí aktuální stránku, `/models-page N`,
+`next` nebo `prev` ji změní. `/models-find-page LITERAL` zahájí místní
+hodnocené hledání (1–4096 bajtů); `/models-page all` odstraní filtr.
+`/models-page selected` přejde na přesné ID aktuálního modelu, pokud je
+ve výsledcích, a zachová sledování i při výslovném obnovení katalogu.
+Ruční změna stránky sledování vypne. Úspěšné obnovení přepočítá stránku,
+při chybě zůstane předchozí snímek i stránka. Pokud model zmizí, stránka
+se omezí na existující rozsah bez automatické volby náhrady. Čísla
+položek zůstávají původní; `/model N` stále přijímá číslo položky, nikoli
+stránky. `/models` nebo `/models-find LITERAL` přejde na celý seznam.
+Žádný z příkazů stránkování nevolá poskytovatele, nemění model ani
+historii. Funkce je součástí trvalého interaktivního CLI; jednorázová
+GUI/TUI zatím vlastní katalogovou relaci nemají.
+
+
 Příkazem `/model N` vyberete očíslovanou položku místně, bez požadavku.
 Změna modelu vyžaduje prázdnou a úplnou historii (`/clear`), nic se nemaže
 bez výslovného příkazu. Výběr stejného modelu nic nemění. Vybraný model

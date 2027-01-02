@@ -48,5 +48,32 @@ foreach {provider endpoint} {ollama /api/tags llama /v1/models} {
         } finally {unset ::env(AGENT_CATALOG_FIXTURE_RANKED)}
     }
 
+    if {[string first {Catalog fixture paged available} $report]>=0} {
+        set ::env(AGENT_CATALOG_FIXTURE_PAGED) 1
+        try {
+            set input "/models-page\n/models-find-page model\n/models-refresh\n/models-page 2\n/models-page selected\n/models-refresh\n/models-page next\n/models-page 0\n/models-page 999999999999999999999\n/models-refresh\n/models-page\n/models-find-page MODEL\n/models-find-page\n/models-find-page [string repeat x 4097]\n/models-page 3\n/models-refresh\n/models-page selected\n/models-refresh\n/provider\n/models\n/quit\n"
+            lassign [invoke $provider $input] reply report
+            expect {$reply eq {} && [regexp -all {Catalog fixture GET } $report]==5 &&
+                [string first {Catalog fixture CHAT} $report]<0} {Page commands caused provider requests or chat}
+            expect {[regexp {Model catalog page: 2 of 3; 40 entries \(original entry numbers\)\nActive model: on another page in this view; follow on refresh: off\n  17   model-17} $report]} {Initial page geometry or original numbers incorrect}
+            expect {[regexp {Model catalog page: 3 of 3; 40 entries \(original entry numbers\)\nActive model: visible in this view; follow on refresh: on} $report] &&
+                [regexp {  33 \* test:current\n  34 \* test:current} $report]} {Follow selected page did not preserve duplicate exact IDs}
+            expect {[regexp {Model catalog page: 1 of 3; 38 entries \(original entry numbers\)\nActive model: visible in this view; follow on refresh: on\n  1 \* test:current\n  2 \* test:current} $report]} {Reordered refresh did not follow exact active ID}
+            expect {[regexp -all {Model catalog page: 2 of 3; 38 entries} $report]==2 &&
+                [string first {Model catalog refresh failed; previous catalog retained} $report]>=0 &&
+                [string first partial-page $report]<0} {Failed refresh did not preserve previous page}
+            expect {[regexp {Model catalog page: 1 of 3; 36 matches \(original entry numbers\)\nActive model: not listed in this view; follow on refresh: off\n  4   model\n  5   Model-extra\n  6   model-06} $report] &&
+                [regexp {  38   model-38\n  3   prefix-model} $report]} {Ranked pages did not preserve original indices across ranks}
+            expect {[string first {Model catalog page: 3 of 3; 36 matches} $report]>=0 &&
+                [string first {Model catalog page: 1 of 1; 3 matches} $report]>=0 &&
+                [string first {Model catalog page: 0 of 0; 0 matches} $report]>=0 &&
+                [string first {Model catalog: 0 entries} $report]>=0} {Ranked view, shrink, empty page or full-view exit incorrect}
+            expect {[string first {Model: test:current} $report]>=0 && [string first {Selected model:} $report]<0 &&
+                [regexp -all {Usage: /models-page} $report]==2 &&
+                [regexp -all {Usage: /models-find-page} $report]==2} {Invalid page command changed model or escaped local dispatch}
+            puts "PASS: local catalog paging/follow for $provider ($mode), five explicit refreshes only"
+        } finally {unset ::env(AGENT_CATALOG_FIXTURE_PAGED)}
+    }
+
 }
 puts "PASS: exact model catalog lifecycle and selection for both providers ($mode), no network"

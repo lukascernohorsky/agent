@@ -30,6 +30,43 @@ ide_provider_result agent_catalog_provider_execute(const ide_provider *provider,
         fprintf(stderr,"Catalog fixture GET %u\n",++calls);
 #ifdef LIBAI_HAVE_MODEL_LIST_RANKED_INDICES
         if(calls==1) fputs("Catalog fixture ranked available\n",stderr);
+#ifdef LIBAI_HAVE_MODEL_LIST_PAGE_PLAN
+        if(calls==1) fputs("Catalog fixture paged available\n",stderr);
+#endif
+#endif
+#ifdef LIBAI_HAVE_MODEL_LIST_PAGE_PLAN
+        if(getenv("AGENT_CATALOG_FIXTURE_PAGED")) {
+            if(calls==1 || calls==2) {
+                unsigned count=calls==1?40u:38u;
+                for(unsigned i=1;i<=count;++i) {
+                    if((calls==1 && (i==33 || i==34)) || (calls==2 && (i==1 || i==2))) {
+                        REQUIRE(!emit(sink,arg,"test:current"));
+                    } else if(calls==2 && i==3) {
+                        REQUIRE(!emit(sink,arg,"prefix-model"));
+                    } else if(calls==2 && i==4) {
+                        REQUIRE(!emit(sink,arg,"model"));
+                    } else if(calls==2 && i==5) {
+                        REQUIRE(!emit(sink,arg,"Model-extra"));
+                    } else {
+                        char id[32];
+                        snprintf(id,sizeof id,"model-%02u",i);
+                        REQUIRE(!emit(sink,arg,id));
+                    }
+                }
+                return IDE_PROVIDER_OK;
+            }
+            if(calls==3) {
+                REQUIRE(!emit(sink,arg,"partial-page"));
+                return IDE_PROVIDER_PROTOCOL;
+            }
+            if(calls==4) {
+                REQUIRE(!emit(sink,arg,"model-one") && !emit(sink,arg,"model-two") &&
+                    !emit(sink,arg,"model-three"));
+                return IDE_PROVIDER_OK;
+            }
+            if(calls==5) return IDE_PROVIDER_OK;
+            REQUIRE(0);
+        }
 #endif
         switch(calls) {
         case 1:
