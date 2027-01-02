@@ -2767,7 +2767,7 @@ proc send {} {
     incr requestSerial
     set output ""
     if {$::sessionEnabled} {
-        fconfigure $ch -blocking 0 -encoding binary -translation binary
+        fconfigure $ch -blocking 0 -translation binary
         updateGuiSessionStatus
     } else {
         fconfigure $ch -blocking 0 -encoding utf-8 -translation lf

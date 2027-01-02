@@ -704,3 +704,23 @@ passed 18 controls; actual native rendering remains a CI requirement.
 omezeného vykreslení dlouhých řádků jako rozšířený editor. Úplná data
 zůstávají zachována, náhled zůstává pouze pro čtení; krátké texty se
 zalamují běžným způsobem. Skutečné GUI musí ještě ověřit CI.
+
+
+### Standalone native session binary channels (CI #35 follow-up)
+
+The session transaction uses `-translation binary` alone for asynchronous
+GUI frames, synchronous native turn/archive reads and exclusive archive
+writes. Tcl 9 removed the old `-encoding binary` alias; keeping it after
+setting binary translation caused the native session fixture to fail on
+the Tcl 9 platform lanes even though the earlier GUI suite completed.
+This adjustment retains the existing byte protocol, EOF and newline
+semantics, and does not change archive validation or provider requests.
+The offline native fixtures continue to compare exact UTF-8/length frames,
+incremental reads and saved/resumed archives; the portable text suite also
+checks all 256 byte values through the temporary archive channel.
+
+**CZ:** Nativní relace používá v GUI i sdíleném adaptéru pouze
+`-translation binary`. Odstraněný alias Tcl 9 `-encoding binary`
+způsobil chybu testu relace; protokol, délky, přesné bajty archivu a
+chování nového/obnoveného požadavku se nemění. Přidán přenositelný test
+všech 256 bajtových hodnot (včetně NUL a CRLF).

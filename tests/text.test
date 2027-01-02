@@ -9,6 +9,17 @@ namespace import ::tcltest::test
 set root [file dirname [file dirname [file normalize [info script]]]]
 source -encoding utf-8 [file join $root ui text.tcl]
 source -encoding utf-8 [file join $root ui session.tcl]
+test native-session-binary-channel {Session archive channels preserve every byte including CRLF and NUL on Tcl 8.6/9} -body {
+    set hex {}
+    for {set i 0} {$i<256} {incr i} {append hex [format %02x $i]}
+    set raw [binary format H* $hex]
+    set path [::agent::session::archiveInput $raw]
+    try {
+        set fd [open $path rb]
+        try {set got [read $fd]} finally {close $fd}
+        expr {[binary encode hex $got] eq $hex}
+    } finally {::agent::session::cleanupInput $path}
+} -result 1
 test native-session-frame-guards {Malformed header, lengths and inconsistent usage cannot publish conversation state} -body {
     set archive [binary format H* 414753455353310a4f000000016d00000000]
     set valid "AGENT-SESSION-1 0 18 0 0 0 0 0\n$archive"

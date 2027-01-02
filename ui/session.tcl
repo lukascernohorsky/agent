@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # Optional native-backed conversation. The wire is binary; no parsing
 # of human diagnostics, shell commands, or provider output as instructions.
+# -translation binary selects byte I/O and disables newline/EOF conversion
+# on both Tcl 8.6 and Tcl 9; the old -encoding binary alias is gone in Tcl 9.
 namespace eval ::agent::session {
     variable frameLimit 2101248
     variable archiveLimit 1050641
@@ -89,7 +91,7 @@ proc ::agent::session::openTurn {command state prompt} {
     set path [archiveInput [dict get $state archive]]
     try {
         set ch [::agent::openUtf8Pipe [list {*}$command --session-turn $path] $prompt]
-        fconfigure $ch -translation binary -encoding binary
+        fconfigure $ch -translation binary
     } on error {message options} {
         if {[info exists ch]} {catch {close $ch}}
         cleanupInput $path
@@ -116,7 +118,7 @@ proc ::agent::session::readArchive {exe provider model path} {
     set path [file normalize $path]
     set ch [::agent::openUtf8Pipe [list $exe --session-read $provider $model $path] {}]
     try {
-        fconfigure $ch -translation binary -encoding binary
+        fconfigure $ch -translation binary
         set raw [read $ch [expr {$frameLimit+1}]]
         close $ch
         set ch {}
@@ -131,7 +133,7 @@ proc ::agent::session::saveArchive {state path} {
     # Exclusive creation; never replace any existing file.
     set fd [open [file normalize $path] {WRONLY CREAT EXCL} 0600]
     try {
-        fconfigure $fd -translation binary -encoding binary
+        fconfigure $fd -translation binary
         puts -nonewline $fd $archive
     } finally {close $fd}
 }
