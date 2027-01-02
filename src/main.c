@@ -3,6 +3,7 @@
 #include "session.h"
 #include "session_archive.h"
 #include "tui_input.h"
+#include "workspace.h"
 #include "http.h"
 #include "llama_provider.h"
 #include "ollama_tags.h"
@@ -997,6 +998,7 @@ int main(int argc,char **argv)
     if(argc==2 && !strcmp(argv[1],"--tui-input")) return agent_tui_input();
     /* Explicit mode is an alias for the existing dependency-free CLI. */
     if(argc>1 && !strcmp(argv[1],"--cli")) {++argv;--argc;}
+    if(argc>1 && !strcmp(argv[1],"--workspace")) return agent_workspace(argc-2,argv+2);
     if(argc==5 && !strcmp(argv[1],"--session-read"))
         return session_read_mode(argv[2],argv[3],argv[4]);
     if(argc==2 && !strcmp(argv[1],"--session-protocol")) {puts("AGENT-SESSION-1");return 0;}
@@ -1005,6 +1007,7 @@ int main(int argc,char **argv)
     if(argc==2 && !strcmp(argv[1],"--help")) {
         puts("Usage: agent [--cli] ollama|llama FULL_CHAT_URL MODEL [--interactive] < prompt.txt");
         puts("       agent [--cli] --help | --help-commands | --version");
+        puts("       agent [--cli] --workspace list ABS_ROOT [REL_DIR] | preview ABS_ROOT REL_FILE (POSIX only)");
         puts("Read a single prompt from stdin, or use --interactive for line-oriented conversations.");
         puts("Optional frontend protocol: --session-protocol; PROVIDER URL MODEL --session-turn ARCHIVE (empty path starts new); --session-read PROVIDER MODEL ARCHIVE.");
         puts("Interactive commands: /help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes [N] /keep-turns N /keep-preview N /status /context-refresh /models /models-refresh /models-find LITERAL /models-page [N|next|prev|selected|all] /models-find-page LITERAL /model N /model-info /history-save PATH /history-load PATH /history-find LITERAL /history-turn N /history-remove-preview N /history-remove N /draft-begin /draft-end /draft-abort /draft-show /draft-info /draft-send /draft-discard /output /output-total");

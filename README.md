@@ -88,6 +88,41 @@ ordinary CLI remains appropriate for redirected input/output. Windows TUI
 requires an advertised ANSI-capable native console; separate native TUI
 qualification on Windows/macOS/BSD is pending.
 
+### Explicit native read-only workspace (POSIX)
+
+For the selected local directory, without a provider or GUI:
+
+```sh
+agent --workspace list /absolute/selected/root
+agent --workspace list /absolute/selected/root relative/subdirectory
+agent --workspace preview /absolute/selected/root 'relative/file with spaces.txt'
+```
+
+This first native CLI milestone is opt-in. It starts no provider, executes no
+file content, creates or modifies no file, and does not change the active
+conversation or draft. It opens each path component relative to an open
+directory descriptor, without following symbolic links, including components
+of the chosen absolute root. Use the actual directory spelling (for example
+`/private/tmp` rather than its symlink on macOS). Relative components may not
+be empty, `.` or `..`; paths are limited to 4096 bytes and 64 components per
+walk. The command does not recursively search, and is not an OS sandbox:
+ordinary hard links and mounted directories are filesystem entries; there
+is no atomic snapshot claim across concurrent directory renames.
+
+Listings show up to 256 entries without descending into them. Exit 3 means
+a capped listing; exit 2 reports unavailable/invalid input. Names are
+escaped byte-by-byte outside printable ASCII (including backslash), not shell
+expressions. Select a literal filename in the next command; never evaluate
+listing output. Preview reads only an opened regular file, up to 1 MiB and
+20,000 logical rows of strict NUL-free UTF-8. Invalid or oversized files
+produce no partial preview; terminal control characters and backslash are
+rendered as escapes, not interpreted. Windows explicitly reports the native
+workspace capability unavailable until a corresponding safe reparse-point
+implementation exists. Existing GUI/TUI direct file previews remain unchanged;
+integration with this workspace boundary is a separate milestone.
+
+### TUI context workspace
+
 The TUI workspace has a retained conversation pane, bounded read-only
 context preview, and a session/draft status line. A wide terminal displays
 the preview on the right; a narrow terminal stacks it below the conversation.

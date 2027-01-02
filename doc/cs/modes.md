@@ -177,3 +177,31 @@ ani obnovení při startu není zapnuté. CLI/headless nemá novou závislost
 na Tk. GUI katalog modelů, ověřené vzdálené zrušení a nástroje s výslovným
 schvalováním patří do dalších
 oddělených etap.
+
+
+## Explicitní pracovní adresář (nativní CLI, POSIX)
+
+```sh
+agent --workspace list /absolutni/vybrany/adresar
+agent --workspace list /absolutni/vybrany/adresar podadresar
+agent --workspace preview /absolutni/vybrany/adresar 'soubor s mezerami.txt'
+```
+
+Jde o výslovně zvolený místní adresář. Každá komponenta cesty je otevřena
+relativně k deskriptoru otevřeného adresáře bez následování symbolických
+odkazů (i v samotném kořeni). Použij skutečnou absolutní cestu, nikoli odkaz.
+Relativní cesta nesmí obsahovat prázdnou komponentu, `.` ani `..`; limit
+je 4096 bajtů a 64 komponent na průchod. Výpis nejvýše 256 položek nevstupuje
+do podadresářů automaticky; stav 3 označuje omezený výpis, stav 2 odmítnutí.
+Názvy jsou bezpečně escapovány mimo tisknutelné ASCII včetně zpětného
+lomítka, nejedná se o příkazy shellu. Náhled čte pouze běžný soubor
+do 1 MiB a 20 000 řádků platného UTF-8 bez NUL; řídicí znaky a zpětné
+lomítko zobrazí jako escape sekvence. Neplatný soubor neposkytne částečný
+náhled. Nejde o izolaci OS ani atomický snímek při souběžném přejmenování;
+pevné odkazy a připojené souborové systémy mají běžnou sémantiku OS.
+
+Příkazy nic nespouštějí z obsahu souborů, nemění soubory, nekontaktují
+poskytovatele a nemění konverzaci ani rozpracovaný text. Windows tuto
+novou funkci zatím výslovně odmítá, dokud nebude bezpečně řešeno nativní
+chování reparse points. Původní přímý náhled GUI/TUI zůstává beze změny;
+integrace pracovní oblasti do obou rozhraní je další samostatná etapa.

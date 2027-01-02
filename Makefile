@@ -7,12 +7,12 @@ LIBAI_ARCHIVE ?= $(LIBAI)/build/libai.a
 LIBAI_FIXTURE ?= $(LIBAI)/tests/http_fixture.tcl
 PREFIX ?= /usr/local
 EXEEXT ?=
-AGENT_SOURCES = src/agent.c src/main.c src/session_archive.c src/tui_input.c
+AGENT_SOURCES = src/agent.c src/main.c src/session_archive.c src/tui_input.c src/workspace.c
 TOKEN_USAGE_CPPFLAGS ?=
 # Set TOKEN_USAGE_CPPFLAGS=-DAGENT_ENABLE_TOKEN_USAGE with matching libai headers/archive.
 all: build/agent$(EXEEXT)
 
-build/agent$(EXEEXT): $(AGENT_SOURCES) src/agent.h src/session.h src/session_archive.h src/context_display.h src/tui_input.h $(LIBAI_ARCHIVE) Makefile force-agent-build
+build/agent$(EXEEXT): $(AGENT_SOURCES) src/agent.h src/session.h src/session_archive.h src/context_display.h src/tui_input.h src/workspace.h $(LIBAI_ARCHIVE) Makefile force-agent-build
 	mkdir -p build
 	$(CC) $(CPPFLAGS) $(TOKEN_USAGE_CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -I"$(LIBAI_INCLUDE)" $(AGENT_SOURCES) $(LIBAI_ARCHIVE) $(LDFLAGS) `$(PKG_CONFIG) --libs libcurl` -o $@
 
@@ -66,6 +66,7 @@ integration:
 	$(TCLSH) ci/check-native-host.tcl
 	$(MAKE) all check build/cache-env$(EXEEXT)
 	$(TCLSH) tests/modes-native.tcl ./build/agent$(EXEEXT)
+	$(TCLSH) tests/workspace-native.tcl ./build/agent$(EXEEXT)
 	$(TCLSH) tests/interactive-status.tcl ./build/agent$(EXEEXT)
 	$(TCLSH) "$(LIBAI_FIXTURE)" $(TCLSH) tests/loopback.tcl ./build/agent$(EXEEXT)
 	$(TCLSH) "$(LIBAI_FIXTURE)" $(TCLSH) tests/runtime-context-loopback.tcl ./build/agent$(EXEEXT)
