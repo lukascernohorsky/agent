@@ -1,6 +1,14 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #ifndef _WIN32
 #define _POSIX_C_SOURCE 200809L
+/* Native headers expose these required descriptor-safe interfaces only
+ * with their platform feature namespace enabled under strict C17. */
+#if defined(__NetBSD__) && !defined(_NETBSD_SOURCE)
+#define _NETBSD_SOURCE 1
+#endif
+#if defined(__APPLE__) && !defined(_DARWIN_C_SOURCE)
+#define _DARWIN_C_SOURCE 1
+#endif
 #endif
 #include "workspace.h"
 #include <stdio.h>
