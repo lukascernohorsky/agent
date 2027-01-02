@@ -3539,8 +3539,13 @@ test agent-gui-expanded-long-pages {Native expanded Text retains full data and u
         pagedKeyCheck keys nextUnicodeWord [expr {[.draftEditor.body index insert] eq "1.2050"}]
         event generate .draftEditor.body <<PrevWord>>; update
         event generate .draftEditor.body <<SelectNextWord>>; update
-        set expectedEnd [expr {[package vcompare [package provide Tk] 8.7a0] < 0 ?
-            "1.2050" : "1.2049"}]
+        # A Text index is not a floating-point number. Preserve trailing
+        # zeroes rather than allowing expr to canonicalize 1.2050 to 1.205.
+        if {[package vcompare [package provide Tk] 8.7a0] < 0} {
+            set expectedEnd "1.2050"
+        } else {
+            set expectedEnd "1.2049"
+        }
         pagedKeyCheck keys selectUnicodeWord [expr {[.draftEditor.body index insert] eq $expectedEnd &&
             [.draftEditor.body tag ranges sel] eq [list 1.2047 $expectedEnd]}]
         .draftEditor.body tag remove sel 1.0 end

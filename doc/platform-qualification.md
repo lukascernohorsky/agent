@@ -683,3 +683,10 @@ No native key assertion is removed.
 Česky: CI27 již nepadá na `locale`; Windows odhalil neúspěšnou skupinu
 klávesových kontrol. Nyní se všech 12 kontrol vyhodnocuje samostatně,
 beze změny požadovaného výsledku, s rozlišením chování Tk 8.6 a 9.x.
+
+CI #28 identified the only failed key control as `selectUnicodeWord`.
+The actual Windows Tk 8.6.18 cursor and selection were correct:
+`1.2050` and `{1.2047 1.2050}`. Tcl's arithmetic expression had
+normalized the expected index string to `1.205`. The test now retains
+literal text indices, with the same exact cursor and selection comparison.
+The production key bindings are unchanged in this correction.
