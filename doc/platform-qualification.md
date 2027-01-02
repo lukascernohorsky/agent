@@ -690,3 +690,17 @@ The actual Windows Tk 8.6.18 cursor and selection were correct:
 normalized the expected index string to `1.205`. The test now retains
 literal text indices, with the same exact cursor and selection comparison.
 The production key bindings are unchanged in this correction.
+
+### Long read-only draft preview
+
+The current/parked preview now uses the expanded editor's adaptive
+long-line presentation policy, before the window is mapped. The complete
+logical text (including up to 1 MiB of UTF-8 data) stays in the read-only
+native Text; page navigation and clipboard operations use logical indices.
+Short previews retain ordinary wrapping. The local Tcl lifecycle model
+passed 18 controls; actual native rendering remains a CI requirement.
+
+Česky: Náhled rozepsaného i odloženého textu používá stejnou politiku
+omezeného vykreslení dlouhých řádků jako rozšířený editor. Úplná data
+zůstávají zachována, náhled zůstává pouze pro čtení; krátké texty se
+zalamují běžným způsobem. Skutečné GUI musí ještě ověřit CI.

@@ -73,6 +73,8 @@ set failedPrompt {}
 set inFlightPrompt {}
 set requestSerial 0
 set draftPreviewScope {}
+set draftPreviewPagedLines {}
+set draftPreviewPageLocation 1.0
 set composerText {}
 set composerVisibleText {}
 set composerPageStart 0
@@ -986,9 +988,57 @@ proc updateComposerBudget {} {
         .promptBudget configure -text [::agent::composerByteBudget $::composerText $parkedPrompt]
     }
 }
+# Read-only previews retain the complete native Text, including hidden
+# ranges. Only their presentation is bounded, using the same page plan as
+# the expanded editor; clipboard and Select All still see logical text.
+proc draftPreviewPageUpdate {target} {
+    set body .draftPreview.body
+    if {$::draftPreviewPagedLines eq {} || ![winfo exists $body]} {return}
+    if {[catch {$body index $target} index]} {return}
+    set ::draftPreviewPageLocation $index
+    lassign [split $index .] line column
+    lassign [draftEditorPagePlan $::draftPreviewPagedLines $line $column] ranges active
+    if {[$body tag ranges draftHidden] ne $ranges} {
+        $body tag remove draftHidden 1.0 end
+        if {$ranges ne {}} {$body tag add draftHidden {*}$ranges}
+    }
+    if {$active eq {}} {
+        .draftPreview.pages.label configure -text "Long lines are paged; move to a long line to navigate its chunks."
+        .draftPreview.pages.prev state disabled
+        .draftPreview.pages.next state disabled
+    } else {
+        lassign $active page total first last length
+        .draftPreview.pages.label configure -text "Line $line: characters [expr {$first+1}]\u2013$last of $length (part [expr {$page+1}] of $total)"
+        .draftPreview.pages.prev state [expr {$page>0 ? "!disabled" : "disabled"}]
+        .draftPreview.pages.next state [expr {$page+1<$total ? "!disabled" : "disabled"}]
+    }
+}
+proc stepDraftPreviewPage {direction} {
+    set body .draftPreview.body
+    lassign [split $::draftPreviewPageLocation .] line column
+    if {![dict exists $::draftPreviewPagedLines $line]} {return}
+    lassign [lindex [draftEditorPagePlan $::draftPreviewPagedLines $line $column] 1] page total
+    set next [expr {$page+$direction}]
+    if {$next<0 || $next>=$total} {return}
+    $body mark set insert "$line.[expr {$next*2048}]"
+    $body see insert
+    focus $body
+}
+proc draftPreviewPageEnter {command operation} {
+    if {[lindex $command 1] eq "see"} {
+        draftPreviewPageUpdate [lindex $command 2]
+    }
+}
+proc draftPreviewPageLeave {command code result operation} {
+    if {$code==0 && [lrange $command 1 3] eq {mark set insert}} {
+        draftPreviewPageUpdate insert
+    }
+}
 proc closeDraftPreview {} {
     global draftPreviewScope
     set draftPreviewScope {}
+    set ::draftPreviewPagedLines {}
+    set ::draftPreviewPageLocation 1.0
     if {[winfo exists .draftPreview]} {destroy .draftPreview}
 }
 proc invalidateDraftPreview {scope args} {
@@ -1005,10 +1055,18 @@ proc openDraftPreview {scope} {
     }
     closeDraftPreview
     toplevel .draftPreview
+    # Prepare the display policy before a native long-line layout can
+    # run. Map only after the actual text and initial page are ready.
+    wm withdraw .draftPreview
     wm title .draftPreview "$title ($bytes UTF-8 bytes)"
     wm transient .draftPreview .
     wm protocol .draftPreview WM_DELETE_WINDOW closeDraftPreview
-    text .draftPreview.body -wrap word -width 70 -height 18 -yscrollcommand [list .draftPreview.scroll set]
+    set horizontal [expr {[draftEditorLongLineFallback] && [draftEditorNeedsHorizontal $text]}]
+    if {$horizontal && [draftEditorPageFallback]} {
+        set ::draftPreviewPagedLines [draftEditorLongLines $text]
+    }
+    set wrap [expr {$horizontal ? "none" : "word"}]
+    text .draftPreview.body -wrap $wrap -width 70 -height 18 -yscrollcommand [list .draftPreview.scroll set]
     ttk::scrollbar .draftPreview.scroll -orient vertical -command [list .draftPreview.body yview]
     ttk::button .draftPreview.close -text Close -command closeDraftPreview
     global previewNativePalette
@@ -1018,11 +1076,43 @@ proc openDraftPreview {scope} {
     .draftPreview.body configure -state disabled
     grid .draftPreview.body -row 0 -column 0 -sticky nsew
     grid .draftPreview.scroll -row 0 -column 1 -sticky ns
-    grid .draftPreview.close -row 1 -column 0 -columnspan 2 -sticky e
+    if {$horizontal} {
+        ttk::scrollbar .draftPreview.hscroll -orient horizontal -command [list .draftPreview.body xview]
+        .draftPreview.body configure -xscrollcommand [list .draftPreview.hscroll set]
+        grid .draftPreview.hscroll -row 1 -column 0 -sticky ew
+    }
+    if {$::draftPreviewPagedLines ne {}} {
+        ttk::frame .draftPreview.pages
+        ttk::button .draftPreview.pages.prev -text Previous -command [list stepDraftPreviewPage -1]
+        ttk::label .draftPreview.pages.label
+        ttk::button .draftPreview.pages.next -text Next -command [list stepDraftPreviewPage 1]
+        pack .draftPreview.pages.prev .draftPreview.pages.next -side left
+        pack .draftPreview.pages.label -side left -fill x -expand 1
+        grid .draftPreview.pages -row 2 -column 0 -columnspan 2 -sticky ew
+        .draftPreview.body tag configure draftHidden -elide 1
+        .draftPreview.body mark set insert 1.0
+        draftPreviewPageUpdate 1.0
+        trace add execution .draftPreview.body enter draftPreviewPageEnter
+        trace add execution .draftPreview.body leave draftPreviewPageLeave
+        foreach {event direction unit select} {
+            <<PrevChar>> previous char 0
+            <<NextChar>> next char 0
+            <<SelectPrevChar>> previous char 1
+            <<SelectNextChar>> next char 1
+            <<PrevWord>> previous word 0
+            <<NextWord>> next word 0
+            <<SelectPrevWord>> previous word 1
+            <<SelectNextWord>> next word 1
+        } {
+            bind .draftPreview.body $event "[list draftPagedTextMove .draftPreview.body $direction $unit $select]; break"
+        }
+    }
+    grid .draftPreview.close -row 3 -column 0 -columnspan 2 -sticky e
     grid rowconfigure .draftPreview 0 -weight 1
     grid columnconfigure .draftPreview 0 -weight 1
     bind .draftPreview <Escape> {closeDraftPreview; break}
     set draftPreviewScope $scope
+    wm deiconify .draftPreview
     focus .draftPreview.body
     return 1
 }
@@ -1235,8 +1325,7 @@ proc draftEditorBoundaryLocale {body index} {
     }
     return {}
 }
-proc draftEditorLogicalBoundary {index direction boundary} {
-    set body .draftEditor.body
+proc draftEditorLogicalBoundary {index direction boundary {body .draftEditor.body}} {
     set index [$body index $index]
     set locale [draftEditorBoundaryLocale $body $index]
     if {$locale eq {}} {
@@ -1261,11 +1350,11 @@ proc draftEditorLogicalBoundary {index direction boundary} {
     if {$offset < 0} {return [$body index end]}
     return [$body index "$index + $offset any chars"]
 }
-proc draftEditorLogicalWord {direction {select 0}} {
+proc draftEditorLogicalWord {direction {select 0} {body .draftEditor.body}} {
     if {$direction eq "previous"} {
-        return [draftEditorLogicalBoundary insert previous tk::startOfPreviousWord]
+        return [draftEditorLogicalBoundary insert previous tk::startOfPreviousWord $body]
     }
-    set end [draftEditorLogicalBoundary insert next tk::endOfWord]
+    set end [draftEditorLogicalBoundary insert next tk::endOfWord $body]
     # Tk 8.6's TextNextWord moves/selects to the next start on Windows
     # and to the word end elsewhere. Retain the newer Tk selection rule
     # on the locale-aware path.
@@ -1274,16 +1363,18 @@ proc draftEditorLogicalWord {direction {select 0}} {
     } elseif {$select} {
         return $end
     }
-    return [draftEditorLogicalBoundary $end next tk::startOfNextWord]
+    return [draftEditorLogicalBoundary $end next tk::startOfNextWord $body]
 }
 proc draftEditorPageMove {direction unit select} {
     if {$::draftEditorPagedLines eq {}} {return 0}
-    set body .draftEditor.body
+    return [draftPagedTextMove .draftEditor.body $direction $unit $select]
+}
+proc draftPagedTextMove {body direction unit select} {
     if {$unit eq "word"} {
-        set target [draftEditorLogicalWord $direction $select]
+        set target [draftEditorLogicalWord $direction $select $body]
     } else {
         set boundary [expr {$direction eq "previous" ? "tk::startOfCluster" : "tk::endOfCluster"}]
-        set target [draftEditorLogicalBoundary insert $direction $boundary]
+        set target [draftEditorLogicalBoundary insert $direction $boundary $body]
     }
     if {$select} {
         tk::TextKeySelect $body $target
