@@ -2315,6 +2315,23 @@ test workspace-navigation-1 {Literal retained snapshot navigation without filesy
         [catch {::agent::workspaceFind $text "a\nb"}] [catch {::agent::workspaceFind $text [string repeat x 4097]}] \
         [expr {[dict get [::agent::workspaceFind $text $smile] column]==2000}]
 } -result {1 1 1 2 {} 1 2 1 1 1 1 1}
+test workspace-navigation-2 {Inline view threshold and actual later-page workspace navigation} -body {
+    set small "row one\n[string repeat x 1500]needle needle\nlast needle"
+    set large "row one\n[string repeat x 4500]needle needle\nlast needle"
+    lassign [::agent::contextPreviewPages $small] smallStatus smallPages
+    lassign [::agent::contextPreviewPages $large] largeStatus largePages
+    set hit [::agent::workspaceFind $large needle]
+    lassign [::agent::workspacePageAt $largePages [dict get $hit index]] page offset
+    set next [::agent::workspaceFind $large needle [expr {[dict get $hit index]+6}]]
+    set third [::agent::workspaceFind $large needle [expr {[dict get $next index]+6}]]
+    set first [::agent::workspaceGoto $large 1]
+    list $smallStatus [llength $smallPages] $largeStatus [llength $largePages] $page \
+        [string range [lindex $largePages $page] $offset [expr {$offset+5}]] \
+        [dict get $hit row] [dict get $next row] [dict get $third row] \
+        [::agent::workspaceFind $large needle [expr {[dict get $third index]+6}]] \
+        [::agent::workspacePageAt $largePages [dict get $first index]] \
+        [expr {[join $largePages {}] eq $large}]
+} -result {ready 1 ready 5 4 needle 1 1 2 {} {0 0} 1}
 set failed $::tcltest::numTests(Failed)
 ::tcltest::cleanupTests
 exit [expr {$failed != 0}]

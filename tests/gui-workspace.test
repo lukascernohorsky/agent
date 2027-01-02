@@ -58,9 +58,12 @@ test workspace-gui-1 {Selected workspace view is read-only and never mutates act
             # Pin a multi-page view, then change the fixture; navigation
             # must locate the original escaped content without reopening.
             set f [open [file join $tmp nested long.txt] wb]
-            try {puts -nonewline $f [encoding convertto utf-8 "row one\n[string repeat x 1500]needle needle\nlast needle"]} finally {close $f}
+            try {puts -nonewline $f [encoding convertto utf-8 "row one\n[string repeat x 4500]needle needle\nlast needle"]} finally {close $f}
             set workspaceRelativeInput nested/long.txt
             .workspaceChooser.preview invoke
+            # The normal inline display accepts up to 4096 characters and
+            # UTF-8 bytes. Require actual pagination, not merely a long row.
+            set paged [expr {$contextPreviewScope eq "workspace" && [llength $contextPreviewPages]>1}]
             set f [open [file join $tmp nested long.txt] wb]
             try {puts -nonewline $f "changed on disk"} finally {close $f}
             rename ::agent::workspaceSnapshot ::agent::workspaceSnapshotOriginal
@@ -84,8 +87,14 @@ test workspace-gui-1 {Selected workspace view is read-only and never mutates act
                 rename ::agent::workspaceSnapshot {}
                 rename ::agent::workspaceSnapshotOriginal ::agent::workspaceSnapshot
             }
-            set result [expr {$listing && $pinned eq "workspace text \u010d" && $refused && $found && $next && $third && $missing && $navigated &&
-                [.contextPreview.body cget -state] eq "disabled"}]
+            set checks [list listing $listing exactInitialPreview [expr {$pinned eq "workspace text \u010d"}] \
+                refusedRetainsPin $refused actualPagination $paged foundLaterPage $found nextSameRow $next \
+                nextLaterRow $third endWithoutWrap $missing gotoFirstRow $navigated \
+                readOnly [expr {[.contextPreview.body cget -state] eq "disabled"}]]
+            set failures {}
+            foreach {name passed} $checks {if {!$passed} {lappend failures $name}}
+            if {[llength $failures]} {error "Workspace GUI failed checks: [join $failures {, }]"}
+            set result 1
         } finally {
             cd $saved
             file delete -force -- $tmp
