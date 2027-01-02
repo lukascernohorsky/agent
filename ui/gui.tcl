@@ -1269,7 +1269,7 @@ proc draftEditorLogicalWord {direction {select 0}} {
     # Tk 8.6's TextNextWord moves/selects to the next start on Windows
     # and to the word end elsewhere. Retain the newer Tk selection rule
     # on the locale-aware path.
-    if {[draftEditorBoundaryLocale .draftEditor.body insert] eq {}} {
+    if {[package vcompare [package provide Tk] 8.7a0] < 0} {
         if {[tk windowingsystem] ne "win32"} {return $end}
     } elseif {$select} {
         return $end

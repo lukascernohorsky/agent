@@ -3432,6 +3432,17 @@ test agent-gui-draft-long-line-wrap {Large logical line uses bounded native hori
 } -cleanup {
     closeDraftEditor; .prompt delete 0 end
 } -result {1 1 1 1 1 1 1 short {}}
+proc pagedKeyCheck {checksVar name pass} {
+    upvar 1 $checksVar checks
+    dict set checks $name $pass
+    if {!$pass} {
+        set body .draftEditor.body
+        puts stderr [list PAGED_KEY_FAILED $name insert [$body index insert] \
+            sel [$body tag ranges sel] hidden [$body tag ranges draftHidden] \
+            chars [$body count -chars 1.0 end-1c] \
+            edgeUtf8 [binary encode hex [encoding convertto utf-8 [$body get 1.2045 1.2053]]]]
+    }
+}
 test agent-gui-expanded-long-pages {Native expanded Text retains full data and undo while Windows and Aqua display bounded long-line parts} -setup {
     closeDraftEditor; clearPromptModel; .prompt insert 0 short
     openDraftEditor; update
@@ -3450,7 +3461,7 @@ test agent-gui-expanded-long-pages {Native expanded Text retains full data and u
     set initial [expr {[.draftEditor.body get 1.0 end-1c] eq $original &&
         [.draftEditor.body get 2.0 2.end] eq "short second line" &&
         [winfo ismapped .draftEditor.pages] == $affected}]
-    set pages 1; set search 1; set undo 1; set copy 1; set keys 1
+    set pages 1; set search 1; set undo 1; set copy 1; set keys {nextChar 1 prevChar 1 deleteChar 1 undoDelete 1 backspaceChar 1 undoBackspace 1 selectUnicodeChar 1 prevUnicodeWord 1 nextUnicodeWord 1 selectUnicodeWord 1 deleteUnicodeChar 1 undoUnicodeDelete 1}
     if {$affected} {
         set pages [expr {[.draftEditor.body count -displaychars 1.0 1.end] == 2048 &&
             [.draftEditor.body tag ranges draftHidden] eq {1.2048 1.12001}}]
@@ -3465,23 +3476,23 @@ test agent-gui-expanded-long-pages {Native expanded Text retains full data and u
         focus -force .draftEditor.body
         .draftEditor.body mark set insert 1.2047
         event generate .draftEditor.body <<NextChar>>; update
-        set keys [expr {[.draftEditor.body index insert] eq "1.2048" &&
+        pagedKeyCheck keys nextChar [expr {[.draftEditor.body index insert] eq "1.2048" &&
             [.draftEditor.body tag ranges draftHidden] eq {1.0 1.2048 1.4096 1.12001}}]
         event generate .draftEditor.body <<PrevChar>>; update
-        set keys [expr {$keys && [.draftEditor.body index insert] eq "1.2047"}]
+        pagedKeyCheck keys prevChar [expr {[.draftEditor.body index insert] eq "1.2047"}]
         .draftEditor.body edit separator
         event generate .draftEditor.body <Delete>; update
-        set keys [expr {$keys && [.draftEditor.body get 1.0 end-1c] eq
+        pagedKeyCheck keys deleteChar [expr {[.draftEditor.body get 1.0 end-1c] eq
             "[string range $original 0 2046][string range $original 2048 end]"}]
         .draftEditor.body edit undo; update
-        set keys [expr {$keys && [.draftEditor.body get 1.0 end-1c] eq $original}]
+        pagedKeyCheck keys undoDelete [expr {[.draftEditor.body get 1.0 end-1c] eq $original}]
         .draftEditor.body mark set insert 1.2048
         .draftEditor.body edit separator
         event generate .draftEditor.body <BackSpace>; update
-        set keys [expr {$keys && [.draftEditor.body get 1.0 end-1c] eq
+        pagedKeyCheck keys backspaceChar [expr {[.draftEditor.body get 1.0 end-1c] eq
             "[string range $original 0 2046][string range $original 2048 end]"}]
         .draftEditor.body edit undo; update
-        set keys [expr {$keys && [.draftEditor.body get 1.0 end-1c] eq $original}]
+        pagedKeyCheck keys undoBackspace [expr {[.draftEditor.body get 1.0 end-1c] eq $original}]
         .draftEditor.body mark set insert 1.0
         .draftEditor.body see insert
         update
@@ -3510,36 +3521,36 @@ test agent-gui-expanded-long-pages {Native expanded Text retains full data and u
         set undo [expr {$undo && [.draftEditor.body get 1.6000 1.6002] eq "Z\u010d"}]
         # Exercise BMP Unicode and native word semantics across a page edge.
         # Windows Tk 8.6 has no Text locale command; its next-word
-        # selection extends to the next start, unlike Tk 9.1.
+        # selection extends to the next start, unlike Tk 9.x.
         set wordDraft "[string repeat x 2046] \u010d\u00e9 word [string repeat z 10000]"
         .draftEditor.body replace 1.0 end-1c $wordDraft
         .draftEditor.body edit reset
         .draftEditor.body tag remove sel 1.0 end
         .draftEditor.body mark set insert 1.2047
         event generate .draftEditor.body <<SelectNextChar>>; update
-        set keys [expr {$keys && [.draftEditor.body index insert] eq "1.2048" &&
+        pagedKeyCheck keys selectUnicodeChar [expr {[.draftEditor.body index insert] eq "1.2048" &&
             [.draftEditor.body tag ranges sel] eq {1.2047 1.2048}}]
         tk_textCopy .draftEditor.body
         set copy [expr {$copy && [clipboard get -displayof .draftEditor.body] eq "\u010d"}]
         .draftEditor.body mark set insert 1.2050
         event generate .draftEditor.body <<PrevWord>>; update
-        set keys [expr {$keys && [.draftEditor.body index insert] eq "1.2047"}]
+        pagedKeyCheck keys prevUnicodeWord [expr {[.draftEditor.body index insert] eq "1.2047"}]
         event generate .draftEditor.body <<NextWord>>; update
-        set keys [expr {$keys && [.draftEditor.body index insert] eq "1.2050"}]
+        pagedKeyCheck keys nextUnicodeWord [expr {[.draftEditor.body index insert] eq "1.2050"}]
         event generate .draftEditor.body <<PrevWord>>; update
         event generate .draftEditor.body <<SelectNextWord>>; update
-        set expectedEnd [expr {[package vcompare [package provide Tk] 9.1a0] < 0 ?
+        set expectedEnd [expr {[package vcompare [package provide Tk] 8.7a0] < 0 ?
             "1.2050" : "1.2049"}]
-        set keys [expr {$keys && [.draftEditor.body index insert] eq $expectedEnd &&
+        pagedKeyCheck keys selectUnicodeWord [expr {[.draftEditor.body index insert] eq $expectedEnd &&
             [.draftEditor.body tag ranges sel] eq [list 1.2047 $expectedEnd]}]
         .draftEditor.body tag remove sel 1.0 end
         .draftEditor.body mark set insert 1.2048
         .draftEditor.body edit separator
         event generate .draftEditor.body <Delete>; update
-        set keys [expr {$keys && [.draftEditor.body get 1.0 end-1c] eq
+        pagedKeyCheck keys deleteUnicodeChar [expr {[.draftEditor.body get 1.0 end-1c] eq
             "[string range $wordDraft 0 2047][string range $wordDraft 2049 end]"}]
         .draftEditor.body edit undo; update
-        set keys [expr {$keys && [.draftEditor.body get 1.0 end-1c] eq $wordDraft}]
+        pagedKeyCheck keys undoUnicodeDelete [expr {[.draftEditor.body get 1.0 end-1c] eq $wordDraft}]
     }
     .draftEditor.body replace 1.0 end-1c short
     update
@@ -3547,7 +3558,7 @@ test agent-gui-expanded-long-pages {Native expanded Text retains full data and u
         [.draftEditor.body cget -wrap] eq "word" && ![winfo ismapped .draftEditor.pages]}] [.prompt get] $channel
 } -cleanup {
     closeDraftEditor; clearPromptModel
-} -result {1 1 1 1 1 1 1 1 short {}}
+} -result {1 1 1 1 1 1 {nextChar 1 prevChar 1 deleteChar 1 undoDelete 1 backspaceChar 1 undoBackspace 1 selectUnicodeChar 1 prevUnicodeWord 1 nextUnicodeWord 1 selectUnicodeWord 1 deleteUnicodeChar 1 undoUnicodeDelete 1} 1 short {}}
 test agent-gui-composer-pages {Actual native paged entry retains entire draft, navigation, selection, paste and explicit clear without sending} -setup {
     clearPromptModel
     set counts [list $completed $failedRequests $rejected $channel]

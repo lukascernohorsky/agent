@@ -671,3 +671,15 @@ selection, clipboard, deletion and undo.
 Česky: CI26 prošlo původně zaseknutým případem, ale odhalilo chybějící
 Text `locale` API v Tk 8.6. Oprava používá nativní logické znaky a hranice
 slov a zachovává výběr, schránku a undo. Nativní ověření Windows stále čeká.
+
+CI #27 completed the previously failing Tk 8.6 locale call without
+exception. Six native platforms passed; Windows still reported a failed
+aggregate key-motion assertion. The next test reports each of the 12
+key controls independently, with the logical cursor, selection, and page
+edge on failure. Legacy word-selection behavior is selected by the Tk
+8.7/9.0 transition rather than by the availability of the 9.1 locale API.
+No native key assertion is removed.
+
+Česky: CI27 již nepadá na `locale`; Windows odhalil neúspěšnou skupinu
+klávesových kontrol. Nyní se všech 12 kontrol vyhodnocuje samostatně,
+beze změny požadovaného výsledku, s rozlišením chování Tk 8.6 a 9.x.
