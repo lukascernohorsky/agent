@@ -37,7 +37,7 @@
 #if defined(AGENT_HAVE_CACHE_DETAILS) && defined(LIBAI_HAVE_TEXT_OUTPUT) && defined(LIBAI_HAVE_RESPONSE_SUMMARY)
 #define AGENT_HAVE_RESPONSE_SUMMARY 1
 #endif
-typedef struct {ide_provider provider; const char *model; agent_session *session; int history_incomplete; size_t context_capacity, context_reserve;
+typedef struct {ide_provider provider; const char *model; agent_session *session; int wire; int history_incomplete; size_t context_capacity, context_reserve;
     const char *runtime_url; /* explicitly configured full endpoint, never derived */
     const char *models_url;
     const char *model_info_url;
@@ -839,9 +839,9 @@ static int ask(void *ctx,const char *text,size_t n,answer *out)
 #endif
         }
 #endif
-        if(usage.known & LIBAI_USAGE_INPUT) fprintf(stderr,"Input tokens: %zu\n",usage.input);
-        if(usage.known & LIBAI_USAGE_OUTPUT) fprintf(stderr,"Output tokens: %zu\n",usage.output);
-        if(c->context_capacity && (usage.known & LIBAI_USAGE_INPUT)) {
+        if(!c->wire && (usage.known & LIBAI_USAGE_INPUT)) fprintf(stderr,"Input tokens: %zu\n",usage.input);
+        if(!c->wire && (usage.known & LIBAI_USAGE_OUTPUT)) fprintf(stderr,"Output tokens: %zu\n",usage.output);
+        if(!c->wire && c->context_capacity && (usage.known & LIBAI_USAGE_INPUT)) {
             size_t budget=c->context_capacity-c->context_reserve;
             if(usage.input>=budget)
                 fputs("Context budget reached; use /trim or /drop before continuing.\n",stderr);
@@ -857,6 +857,30 @@ static int ask(void *ctx,const char *text,size_t n,answer *out)
         c->history_incomplete=1;
     }
     return r!=IDE_PROVIDER_OK;
+}
+/* Machine-readable local frontend transaction. The canonical archive
+ * remains the same validated format used by native interactive history.
+ * No frame is emitted for a failed or incomplete turn. */
+static int session_frame(const agent_session *s,const char *provider,const char *model,
+    const char *reply,size_t reply_len,unsigned known,size_t input,size_t output)
+{
+    size_t archive=agent_archive_size(s,provider,model);
+    if(!archive || reply_len>AGENT_LIMIT) return 1;
+    if(fprintf(stdout,"AGENT-SESSION-1 %zu %zu %zu %zu %u %zu %zu\n",
+        reply_len,archive,s->count/2,s->used,known,input,output)<0 ||
+       (reply_len && fwrite(reply,1,reply_len,stdout)!=reply_len) ||
+       agent_archive_write(stdout,s,provider,model)!=AGENT_ARCHIVE_OK || fflush(stdout)) return 1;
+    return 0;
+}
+static int session_read_mode(const char *provider,const char *model,const char *path)
+{
+    static agent_session loaded;
+#ifdef _WIN32
+    if(_setmode(_fileno(stdout),_O_BINARY)==-1) return 2;
+#endif
+    agent_archive_result r=agent_archive_load(path,&loaded,provider,model);
+    if(r!=AGENT_ARCHIVE_OK) {fputs("Session archive unavailable or identity differs\n",stderr);return 2;}
+    return session_frame(&loaded,provider,model,NULL,0,0,0,0);
 }
 /* Only an explicit /help followed by spaces or tabs selects a local topic. */
 static void help_topic(FILE *stream,const char *topic,size_t length)
@@ -973,12 +997,16 @@ int main(int argc,char **argv)
     if(argc==2 && !strcmp(argv[1],"--tui-input")) return agent_tui_input();
     /* Explicit mode is an alias for the existing dependency-free CLI. */
     if(argc>1 && !strcmp(argv[1],"--cli")) {++argv;--argc;}
+    if(argc==5 && !strcmp(argv[1],"--session-read"))
+        return session_read_mode(argv[2],argv[3],argv[4]);
+    if(argc==2 && !strcmp(argv[1],"--session-protocol")) {puts("AGENT-SESSION-1");return 0;}
     if(argc==2 && !strcmp(argv[1],"--version")) {puts("agent 0.1.0-dev");return 0;}
     if(argc==2 && !strcmp(argv[1],"--help-commands")) {help_topic(stdout,"all",3);return 0;}
     if(argc==2 && !strcmp(argv[1],"--help")) {
         puts("Usage: agent [--cli] ollama|llama FULL_CHAT_URL MODEL [--interactive] < prompt.txt");
         puts("       agent [--cli] --help | --help-commands | --version");
         puts("Read a single prompt from stdin, or use --interactive for line-oriented conversations.");
+        puts("Optional frontend protocol: --session-protocol; PROVIDER URL MODEL --session-turn ARCHIVE (empty path starts new); --session-read PROVIDER MODEL ARCHIVE.");
         puts("Interactive commands: /help /history /drop /undo /clear /quit /context /trim BYTES /provider /trim-preview BYTES /history-sizes [N] /keep-turns N /keep-preview N /status /context-refresh /models /models-refresh /models-find LITERAL /models-page [N|next|prev|selected|all] /models-find-page LITERAL /model N /model-info /history-save PATH /history-load PATH /history-find LITERAL /history-turn N /history-remove-preview N /history-remove N /draft-begin /draft-end /draft-abort /draft-show /draft-info /draft-send /draft-discard /output /output-total");
 #ifdef AGENT_ENABLE_TOKEN_USAGE
         puts("                      /usage");
@@ -1042,7 +1070,8 @@ int main(int argc,char **argv)
         return 0;
     }
     int interactive=argc==5 && !strcmp(argv[4],"--interactive");
-    if((argc!=4 && !interactive) || (strcmp(argv[1],"ollama") && strcmp(argv[1],"llama")) ||
+    int session_turn=argc==6 && !strcmp(argv[4],"--session-turn");
+    if((argc!=4 && !interactive && !session_turn) || (strcmp(argv[1],"ollama") && strcmp(argv[1],"llama")) ||
         !*argv[2] || !*argv[3]) {
         fputs("Usage: agent ollama|llama FULL_CHAT_URL MODEL [--interactive] < prompt.txt\n",stderr);
         return 2;
@@ -1061,7 +1090,7 @@ int main(int argc,char **argv)
     if(cache_option && strcmp(cache_option,"0") && !cache_details) {
         fputs("Invalid AGENT_CACHE_DETAILS (expected 0 or 1)\n",stderr);return 2;
     }
-    if(cache_details && !interactive) {
+    if(cache_details && !interactive && !session_turn) {
         fputs("AGENT_CACHE_DETAILS requires --interactive\n",stderr);return 2;
     }
 #ifndef AGENT_HAVE_CACHE_DETAILS
@@ -1226,10 +1255,32 @@ int main(int argc,char **argv)
     }
 #endif
     static agent_session session;
-    c.session=interactive?&session:NULL;
+    c.session=interactive||session_turn?&session:NULL;
+    c.wire=session_turn;
     answer result={response,0};
     int status=0;
-    if(interactive) {
+    if(session_turn) {
+        /* Validate identity and existing state before any provider request.
+         * The archive file is only read; callers decide whether to commit
+         * a successful stdout frame into their local session. */
+        if(!agent_archive_size(&session,argv[1],c.model) ||
+           (*argv[5] && agent_archive_load(argv[5],&session,argv[1],c.model)!=AGENT_ARCHIVE_OK)) {
+            fputs("Session archive unavailable or identity differs\n",stderr);status=2;
+        } else {
+            size_t n=fread(prompt,1,sizeof prompt,stdin);
+            if(ferror(stdin)||!n||n>AGENT_LIMIT||memchr(prompt,0,n)) status=2;
+            else if(agent_ask(ask,&c,prompt,n,&result) || c.history_incomplete) status=1;
+            else {
+                unsigned known=0;size_t input=0,output_tokens=0;
+#ifdef AGENT_ENABLE_TOKEN_USAGE
+                libai_token_usage usage=client_usage(&c);
+                if(usage.known & LIBAI_USAGE_INPUT) {known|=1u;input=usage.input;}
+                if(usage.known & LIBAI_USAGE_OUTPUT) {known|=2u;output_tokens=usage.output;}
+#endif
+                status=session_frame(&session,argv[1],c.model,response,result.len,known,input,output_tokens);
+            }
+        }
+    } else if(interactive) {
         static native_draft draft;
 #ifdef LIBAI_HAVE_MODEL_LIST
         static model_catalog catalog;

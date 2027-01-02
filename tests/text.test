@@ -8,6 +8,20 @@ package require tcltest 2
 namespace import ::tcltest::test
 set root [file dirname [file dirname [file normalize [info script]]]]
 source -encoding utf-8 [file join $root ui text.tcl]
+source -encoding utf-8 [file join $root ui session.tcl]
+test native-session-frame-guards {Malformed header, lengths and inconsistent usage cannot publish conversation state} -body {
+    set archive [binary format H* 414753455353310a4f000000016d00000000]
+    set valid "AGENT-SESSION-1 0 18 0 0 0 0 0\n$archive"
+    set state [::agent::session::parse $valid]
+    set rejects {}
+    foreach data [list {} "invalid\n$archive" "AGENT-SESSION-1 0 19 0 0 0 0 0\n$archive" \
+        "AGENT-SESSION-1 0 18 129 0 0 0 0\n$archive" "AGENT-SESSION-1 0 18 0 0 0 1 0\n$archive" \
+        "AGENT-SESSION-1 0 18 0 0 3 18446744073709551616 0\n$archive"] {
+        lappend rejects [catch {::agent::session::parse $data}]
+    }
+    lappend rejects [catch {::agent::session::parse "AGENT-SESSION-1 0 18 0 0 0 0 0\nAGSESS1\n1234567890"}]
+    list [binary encode hex [dict get $state archive]] $rejects [catch {::agent::session::validateTurn [::agent::session::empty] text $state}]
+} -result {414753455353310a4f000000016d00000000 {1 1 1 1 1 1 1} 1}
 set emoji [encoding convertfrom utf-8 [binary format H* f09f9880]]
 test composer-page-unicode-boundaries {Bound native pages without splitting supplementary text or losing exact bytes} -body {
     set text "[string repeat a 1023]$emoji[string repeat b 4200]\u010d"
@@ -60,6 +74,24 @@ test context-preview-pages {Pin exact bounded Unicode snapshot, preserving all p
     list $cases [::agent::contextPreviewPages {}] \
         [::agent::contextPreviewPages [string repeat x 1048577]]
 } -result {4 {empty {}} {over {}}}
+test completed-response-preview {Successful empty and full bounded replies are exact; oversized snapshot refused} -body {
+    set empty [::agent::completedResponsePreview {}]
+    set cases 0
+    foreach text [list "line\r\n\u010d$emoji" "[string repeat a 1023]$emoji[string repeat b 4200]" \
+        [string repeat x 1048576] [string repeat $emoji 262144]] {
+        set snapshot [::agent::completedResponsePreview $text]
+        set pages [dict get $snapshot pages]
+        if {[join $pages {}] ne $text || [dict get $snapshot bytes] != [::agent::utf8Bytes $text]} {
+            error "Response snapshot changed bytes"
+        }
+        foreach page $pages {
+            if {![::agent::composerInlineFits $page]} {error "Response page exceeds native display bound"}
+        }
+        incr cases
+    }
+    list [dict get $empty pages] [dict get $empty bytes] $cases \
+        [::agent::completedResponsePreview [string repeat x 1048577]]
+} -result {{{}} 0 4 {}}
 test context-file-snapshot-shared {Exact local file bytes and logical rows, stable capture and strict display limits} -setup {
     close [file tempfile directory]
     file delete -- $directory
@@ -1922,7 +1954,7 @@ test terminal-draft-filter-entry {Preview and application are separate, preview 
 foreach {name launch} {gui wish terminal tclsh} {
     test frontend-help-$name {Help succeeds before loading any GUI or agent} -body {
         exec -- [info nameofexecutable] [file join $root ui $name.tcl] --help
-    } -result "Usage: $launch $name.tcl AGENT PROVIDER URL MODEL"
+    } -result "Usage: $launch $name.tcl ?--session? AGENT PROVIDER URL MODEL"
     test frontend-argc-$name {Missing and excess arguments both report usage and exit 2} -body {
         set outcomes {}
         foreach args [list {} {one two three four five}] {

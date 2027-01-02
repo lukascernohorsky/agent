@@ -40,7 +40,7 @@ install:
 # Optional frontend scripts, independently installable without Tcl/Tk or libai.
 install-frontends:
 	mkdir -p "$(DESTDIR)$(PREFIX)/share/agent"
-	cp ui/agent.tcl ui/terminal.tcl ui/tui.tcl ui/tui-keys.tcl ui/gui.tcl ui/text.tcl ui/appearance.tcl "$(DESTDIR)$(PREFIX)/share/agent"/
+	cp ui/agent.tcl ui/terminal.tcl ui/tui.tcl ui/tui-keys.tcl ui/gui.tcl ui/text.tcl ui/session.tcl ui/appearance.tcl "$(DESTDIR)$(PREFIX)/share/agent"/
 	mkdir -p "$(DESTDIR)$(PREFIX)/share/agent/nativeui"
 	cp ui/nativeui/cursor.tcl ui/nativeui/appearance.tcl ui/nativeui/pkgIndex.tcl ui/nativeui/nativecursor.c ui/nativeui/nativecursor.mk "$(DESTDIR)$(PREFIX)/share/agent/nativeui"/
 	@if test -f ui/nativeui/nativecursor.so; then cp ui/nativeui/nativecursor.so "$(DESTDIR)$(PREFIX)/share/agent/nativeui"/; fi
@@ -144,6 +144,15 @@ check-session-archive:
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -I"$(LIBAI_INCLUDE)" -DAGENT_ENABLE_TOKEN_USAGE -Dide_provider_execute=agent_archive_provider_execute $(AGENT_SOURCES) tests/session_archive_mock.c $(LIBAI_ARCHIVE) $(LDFLAGS) `$(PKG_CONFIG) --libs libcurl` -o build/session-archive-on$(EXEEXT)
 	$(TCLSH) tests/session-archive-mock.tcl ./build/session-archive-on$(EXEEXT) on
 .PHONY: check-session-archive
+
+check-session-wire:
+	$(TCLSH) ci/check-native-host.tcl
+	mkdir -p build
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -I"$(LIBAI_INCLUDE)" -Dide_provider_execute=agent_wire_provider_execute $(AGENT_SOURCES) tests/session_wire_mock.c $(LIBAI_ARCHIVE) $(LDFLAGS) `$(PKG_CONFIG) --libs libcurl` -o build/session-wire-off$(EXEEXT)
+	$(TCLSH) -encoding utf-8 tests/session-wire-mock.tcl ./build/session-wire-off$(EXEEXT) off
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -I"$(LIBAI_INCLUDE)" -DAGENT_ENABLE_TOKEN_USAGE -Dide_provider_execute=agent_wire_provider_execute $(AGENT_SOURCES) tests/session_wire_mock.c $(LIBAI_ARCHIVE) $(LDFLAGS) `$(PKG_CONFIG) --libs libcurl` -o build/session-wire-on$(EXEEXT)
+	$(TCLSH) -encoding utf-8 tests/session-wire-mock.tcl ./build/session-wire-on$(EXEEXT) on
+.PHONY: check-session-wire
 
 check-history-turn-tools:
 	$(TCLSH) ci/check-native-host.tcl

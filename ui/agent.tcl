@@ -1,14 +1,25 @@
 # SPDX-License-Identifier: Apache-2.0
 # Explicit optional frontend dispatcher; Tcl/Tk is never loaded by native CLI.
-set usage {Usage: tclsh agent.tcl --cli|--tui|--gui AGENT [PROVIDER URL MODEL]}
+set usage {Usage: tclsh agent.tcl --cli|--tui|--gui [--session] AGENT [PROVIDER URL MODEL]}
 if {$argv eq {--help}} {puts $usage; exit 0}
 if {[llength $argv]<2 || [lindex $argv 0] ni {--cli --tui --gui}} {
     puts stderr $usage
     exit 2
 }
 set mode [lindex $argv 0]
-set keys [expr {$mode eq "--tui" && [lindex $argv 1] eq "--keys"}]
-if {$keys} {set argv [lreplace $argv 1 1]}
+set keys 0
+set session 0
+if {$mode ne "--cli"} {
+    while {[lindex $argv 1] in {--keys --session}} {
+        set flag [lindex $argv 1]
+        if {$flag eq "--keys" && $mode eq "--tui" && !$keys} {
+            set keys 1
+        } elseif {$flag eq "--session" && !$session} {
+            set session 1
+        } else {puts stderr $usage;exit 2}
+        set argv [lreplace $argv 1 1]
+    }
+}
 if {[llength $argv]<2} {puts stderr $usage; exit 2}
 lassign $argv mode exe
 set rest [lrange $argv 2 end]
@@ -21,6 +32,7 @@ switch -- $mode {
         # orphan a child that owns terminal input settings.
         set argv [list --tui]
         if {$keys} {lappend argv --keys}
+        if {$session} {lappend argv --session}
         lappend argv $exe {*}$rest
         set argc [llength $argv]
         source -encoding utf-8 [file join $here terminal.tcl]
@@ -28,7 +40,9 @@ switch -- $mode {
     }
     --gui {
         if {[llength $rest]!=3} {puts stderr $usage; exit 2}
-        set command [list [info nameofexecutable] -encoding utf-8 [file join $here gui.tcl] $exe {*}$rest]
+        set command [list [info nameofexecutable] -encoding utf-8 [file join $here gui.tcl]]
+        if {$session} {lappend command --session}
+        lappend command $exe {*}$rest
     }
 }
 try {

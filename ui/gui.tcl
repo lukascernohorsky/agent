@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 if {$argv eq {--help}} {
-    puts "Usage: wish gui.tcl AGENT PROVIDER URL MODEL"
+    puts "Usage: wish gui.tcl ?--session? AGENT PROVIDER URL MODEL"
     exit 0
 }
+set sessionEnabled [expr {[lindex $argv 0] eq "--session"}]
+if {$sessionEnabled} {set argv [lrange $argv 1 end]}
 if {[llength $argv] != 4} {
     puts stderr "Usage: wish gui.tcl AGENT PROVIDER URL MODEL"
     exit 2
@@ -17,8 +19,16 @@ source -encoding utf-8 [file join [file dirname [info script]] nativeui cursor.t
 package require Tk 8.6 9
 ::nativeui::cursor::initWindows
 source -encoding utf-8 [file join [file dirname [info script]] text.tcl]
+source -encoding utf-8 [file join [file dirname [info script]] session.tcl]
 source -encoding utf-8 [file join [file dirname [info script]] appearance.tcl]
 lassign $argv exe provider url model
+if {$sessionEnabled && (![::agent::session::modelValid $model] || ![::agent::session::supported $exe])} {
+    puts stderr "Native session mode unavailable; use matching Agent executable and model"
+    exit 2
+}
+set sessionState [::agent::session::empty]
+set sessionRevision 0
+set sessionInputPath {}
 proc captureReadingWidget {widget} {
     set values {}
     foreach option {-background -foreground -selectbackground -selectforeground -inactiveselectbackground} {
@@ -105,6 +115,8 @@ set contextPreviewVisible 0
 set contextPreviewPages {}
 set contextPreviewIndex 0
 set contextPreviewScope {}
+set latestResponseSnapshot {}
+set contextPreviewResponseBytes 0
 set contextPreviewFile {}
 set contextPreviewRevision 0
 wm title . "Agent"
@@ -232,6 +244,21 @@ grid .promptBudget -in .composer -row 2 -column 0 -columnspan 3 -sticky w
 grid .composer.pages -row 3 -column 0 -columnspan 3 -sticky ew
 grid remove .composer.pages
 grid columnconfigure .composer 0 -weight 1
+if {$sessionEnabled} {
+    ttk::frame .sessionBar
+    ttk::menubutton .sessionBar.menu -text Session -menu .sessionBar.menu.items
+    menu .sessionBar.menu.items -tearoff 0
+    .sessionBar.menu.items add command -label "New session..." -command newGuiSession
+    .sessionBar.menu.items add command -label "Save session..." -command saveGuiSession
+    .sessionBar.menu.items add command -label "Resume session..." -command resumeGuiSession
+    .sessionBar.menu.items add command -label "Choose model..." -command openSessionModel
+    ttk::label .sessionBar.summary -text ""
+    ttk::button .sessionBar.discard -text "Discard pending result" -command discardSessionResult -state disabled
+    pack .sessionBar.menu .sessionBar.summary -side left
+    pack .sessionBar.discard -side right
+    grid .sessionBar -in .composer -row 4 -column 0 -columnspan 3 -sticky ew
+    .sessionBar.summary configure -text [::agent::session::summary $sessionState]
+}
 grid .status -row 3 -column 0 -sticky w
 grid .compactStatus -row 3 -column 0 -sticky ew
 grid remove .compactStatus
@@ -289,6 +316,8 @@ menu .transcriptActions.menu.bookmarks -tearoff 0 -postcommand rebuildTranscript
 .transcriptActions.menu add command -label "Pin selection in side preview" -command [list pinContextPreview selection]
 .transcriptActions.menu add command -label "Open text file in side preview..." -command chooseContextFile
 .transcriptActions.menu add command -label "Refresh pinned file" -command refreshContextFile
+.transcriptActions.menu add command -label "Pin latest completed response" -command [list selectResponsePreview response]
+.transcriptActions.menu add command -label "Follow completed responses" -command [list selectResponsePreview follow-response]
 .transcriptActions.menu add separator
 .transcriptActions.menu add checkbutton -label "Compact reading layout (F6)" -variable compactLayout -command compactLayoutChanged
 .transcriptActions.menu add command -label "Find transcript..." -command focusTranscriptSearch
@@ -366,6 +395,13 @@ proc renderContextPreview {} {
     if {$::contextPreviewScope eq "file"} {
         if {[dict get $::contextPreviewFile bytes]==0} {set pageLabel "Empty file"}
         append pageLabel " | [dict get $::contextPreviewFile bytes] B"
+    } elseif {$::contextPreviewScope in {response follow-response}} {
+        if {!$count} {
+            set pageLabel "Waiting for a completed response"
+        } else {
+            if {$::contextPreviewResponseBytes==0} {set pageLabel "Empty response"}
+            append pageLabel " | $::contextPreviewResponseBytes B"
+        }
     }
     .contextPreview.page configure -text $pageLabel
     .contextPreview.refresh state [expr {$::contextPreviewScope eq "file" ? "!disabled" : "disabled"}]
@@ -385,6 +421,7 @@ proc clearContextPreview {} {
     set ::contextPreviewIndex 0
     set ::contextPreviewScope {}
     set ::contextPreviewFile {}
+    set ::contextPreviewResponseBytes 0
     incr ::contextPreviewRevision
     .contextPreview.title configure -text "Context preview"
     renderContextPreview
@@ -405,6 +442,7 @@ proc pinContextPreview {scope} {
     set ::contextPreviewIndex 0
     set ::contextPreviewScope $scope
     set ::contextPreviewFile {}
+    set ::contextPreviewResponseBytes 0
     incr ::contextPreviewRevision
     .contextPreview.title configure -text "$title (pinned)"
     renderContextPreview
@@ -431,6 +469,7 @@ proc pinContextFile {path} {
     set ::contextPreviewPages $pages
     set ::contextPreviewIndex 0
     set ::contextPreviewScope file
+    set ::contextPreviewResponseBytes 0
     incr ::contextPreviewRevision
     .contextPreview.title configure -text "File: [file tail [dict get $snapshot path]]"
     renderContextPreview
@@ -451,6 +490,41 @@ proc chooseContextFile {} {
 proc refreshContextFile {} {
     if {$::contextPreviewScope ne "file"} {return 0}
     return [pinContextFile [dict get $::contextPreviewFile path]]
+}
+# Latest completed response is a bounded local snapshot. Pinned pages
+# keep their own Tcl value when a new response completes; only explicit
+# Follow mode replaces the dock, without changing its visibility or focus.
+proc displayResponsePreview {scope snapshot} {
+    set ::contextPreviewScope $scope
+    set ::contextPreviewFile {}
+    set ::contextPreviewIndex 0
+    set ::contextPreviewPages {}
+    set ::contextPreviewResponseBytes 0
+    if {$snapshot ne {}} {
+        set ::contextPreviewPages [dict get $snapshot pages]
+        set ::contextPreviewResponseBytes [dict get $snapshot bytes]
+    }
+    incr ::contextPreviewRevision
+    .contextPreview.title configure -text [expr {$scope eq "response" ? "Response (pinned)" : "Completed responses (follow)"}]
+    renderContextPreview
+}
+proc selectResponsePreview {scope} {
+    if {$scope ni {response follow-response}} {return 0}
+    if {$scope eq "response" && $::latestResponseSnapshot eq {}} {
+        .transcriptFeedback configure -text "No completed response available"
+        return 0
+    }
+    displayResponsePreview $scope $::latestResponseSnapshot
+    if {!$::contextPreviewVisible} {toggleContextPreview}
+    return 1
+}
+proc observeCompletedResponse {text} {
+    set snapshot [::agent::completedResponsePreview $text]
+    if {$snapshot eq {}} {return}
+    set ::latestResponseSnapshot $snapshot
+    if {$::contextPreviewScope eq "follow-response"} {
+        displayResponsePreview follow-response $snapshot
+    }
 }
 # F6 compacts the reading/search chrome independently of the F5 dock
 # and F8 optional tools. Re-grid existing widgets: no text, selection,
@@ -1043,7 +1117,8 @@ proc saveTranscript {{scope all}} {
 proc clearTranscript {} {
     global channel discardedTranscriptLines transcriptBookmarks
     if {$channel ne ""} return
-    if {$::contextPreviewScope eq "selection"} {clearContextPreview}
+    set ::latestResponseSnapshot {}
+    if {$::contextPreviewScope in {selection response follow-response}} {clearContextPreview}
     .log configure -state normal
     .log delete 1.0 end
     .log configure -state disabled
@@ -2545,6 +2620,105 @@ proc promptDraft {action} {
         }
     }
 }
+# Session controls are explicit and local. The existing Clear transcript
+# remains display-only; New session is the context reset.
+proc updateGuiSessionStatus {} {
+    if {$::sessionEnabled && [winfo exists .sessionBar.summary]} {
+        .sessionBar.summary configure -text [::agent::session::summary $::sessionState]
+        set label [string range $::model 0 [expr {[::agent::composerSafeBoundary $::model 48 -1]-1}]]
+        if {$label ne $::model} {append label "\u2026"}
+        wm title . "Agent (session) - $label"
+        .sessionBar.discard configure -state [expr {$::channel eq {} ? "disabled" : "normal"}]
+    }
+}
+proc newGuiSession {} {
+    if {!$::sessionEnabled || $::channel ne {}} {return 0}
+    set revision $::sessionRevision
+    if {[dict get $::sessionState turns] &&
+        [tk_messageBox -parent . -type yesno -icon question -default no -message "Start a new session? Save the current conversation first if needed."] ne "yes"} {return 0}
+    if {![winfo exists .] || $::channel ne {} || $revision!=$::sessionRevision} {return 0}
+    set ::sessionState [::agent::session::empty]
+    incr ::sessionRevision
+    clearTranscript
+    updateGuiSessionStatus
+    .status configure -text "New session (draft retained)"
+    return 1
+}
+proc saveGuiSession {} {
+    if {!$::sessionEnabled || $::channel ne {} || [dict get $::sessionState archive] eq {}} {return 0}
+    set revision $::sessionRevision
+    set path [tk_getSaveFile -parent . -title "Save private conversation archive" -defaultextension .agsess]
+    if {$path eq {} || $::channel ne {} || $revision!=$::sessionRevision} {return 0}
+    if {[catch {::agent::session::saveArchive $::sessionState $path}]} {
+        .status configure -text "Session save refused or failed (new file only)";return 0
+    }
+    .status configure -text "Session archive saved (private conversation)"
+    return 1
+}
+proc resumeGuiSession {} {
+    if {!$::sessionEnabled || $::channel ne {} || [dict get $::sessionState turns]} {
+        .status configure -text "Resume requires an empty session";return 0
+    }
+    set revision $::sessionRevision
+    set path [tk_getOpenFile -parent . -title "Resume private conversation archive"]
+    if {$path eq {} || $::channel ne {} || $revision!=$::sessionRevision} {return 0}
+    if {[catch {::agent::session::readArchive $::exe $::provider $::model $path} next]} {
+        .status configure -text "Resume refused (invalid archive or provider/model differs)";return 0
+    }
+    set ::sessionState $next
+    incr ::sessionRevision
+    clearTranscript
+    logText "Resumed [dict get $next turns] archived turns. Prior messages will be included in the next explicit Send.\n"
+    updateGuiSessionStatus
+    .status configure -text "Session resumed locally"
+    return 1
+}
+proc openSessionModel {} {
+    if {!$::sessionEnabled || $::channel ne {} || [dict get $::sessionState turns]} {
+        .status configure -text "Choose model requires a new empty session";return 0
+    }
+    if {[winfo exists .sessionModel]} {raise .sessionModel;return 1}
+    set ::sessionModelValue $::model
+    toplevel .sessionModel
+    wm title .sessionModel "Choose model (local)"
+    wm transient .sessionModel .
+    ttk::label .sessionModel.label -text "Exact model ID (no discovery request)"
+    ttk::entry .sessionModel.entry -textvariable ::sessionModelValue
+    ttk::button .sessionModel.apply -text Apply -command applyGuiSessionModel
+    ttk::button .sessionModel.cancel -text Cancel -command [list destroy .sessionModel]
+    ttk::label .sessionModel.feedback -text ""
+    grid .sessionModel.label -row 0 -column 0 -columnspan 2 -sticky w
+    grid .sessionModel.entry -row 1 -column 0 -columnspan 2 -sticky ew
+    grid .sessionModel.feedback -row 2 -column 0 -columnspan 2 -sticky w
+    grid .sessionModel.apply .sessionModel.cancel -row 3 -sticky ew
+    grid columnconfigure .sessionModel 0 -weight 1
+    focus .sessionModel.entry
+    return 1
+}
+proc applyGuiSessionModel {} {
+    if {![winfo exists .sessionModel]} {return 0}
+    if {$::channel ne {} || [dict get $::sessionState turns]} {
+        .sessionModel.feedback configure -text "Choose model requires a new empty session";return 0
+    }
+    if {![::agent::session::modelValid $::sessionModelValue]} {
+        .sessionModel.feedback configure -text "Enter a nonempty model ID (up to 1024 UTF-8 bytes)";return 0
+    }
+    set ::model $::sessionModelValue
+    set ::sessionState [::agent::session::empty]
+    incr ::sessionRevision
+    destroy .sessionModel
+    updateGuiSessionStatus
+    .status configure -text "Model selected locally: $::model"
+    return 1
+}
+proc discardSessionResult {} {
+    if {!$::sessionEnabled || $::channel eq {}} {return 0}
+    # This discards the local pending result; it is not a claim that the
+    # already dispatched remote provider request has been cancelled.
+    finish 1 $::requestSerial $::channel
+    .status configure -text "Pending result discarded; history unchanged"
+    return 1
+}
 proc send {} {
     global exe provider url model channel output completed failedRequests rejected inFlightPrompt requestSerial
     if {$channel ne ""} return
@@ -2553,12 +2727,21 @@ proc send {} {
     if {$prompt eq "/help"} {
         clearPromptModel
         logText "Local commands: /help, /status\n"
-        logText "Each ordinary prompt starts an independent request; this frontend does not keep conversation history.\n"
+        if {$::sessionEnabled} {
+            logText "Session mode: explicit Send retains complete turns; use Session menu for New/Save/Resume/model.\n"
+        } else {
+            logText "Each ordinary prompt starts an independent request; this frontend does not keep conversation history.\n"
+        }
+        return
+    }
+    if {$::sessionEnabled && [string match /session-* $prompt]} {
+        .status configure -text "Use Session menu for local session controls"
         return
     }
     if {$prompt eq "/status"} {
         clearPromptModel
         logText "[::agent::sessionCounts $completed $failedRequests $rejected]\n"
+        if {$::sessionEnabled} {logText "[::agent::session::summary $::sessionState]\n"}
         return
     }
     if {[::agent::utf8Bytes $prompt] > [::agent::promptByteLimit]} {
@@ -2567,7 +2750,14 @@ proc send {} {
         return
     }
     set snapshot [promptSnapshot]
-    if {[catch {::agent::openUtf8Pipe [list $exe $provider $url $model] $prompt} ch]} {
+    if {$::sessionEnabled} {
+        if {[catch {::agent::session::openTurn [list $exe $provider $url $model] $::sessionState $prompt} launched]} {
+            incr failedRequests
+            .status configure -text "Unable to start native session"
+            return
+        }
+        lassign $launched ch ::sessionInputPath
+    } elseif {[catch {::agent::openUtf8Pipe [list $exe $provider $url $model] $prompt} ch]} {
         incr failedRequests
         .status configure -text "Unable to start agent"
         return
@@ -2576,7 +2766,12 @@ proc send {} {
     set inFlightPrompt $snapshot
     incr requestSerial
     set output ""
-    fconfigure $ch -blocking 0 -encoding utf-8 -translation lf
+    if {$::sessionEnabled} {
+        fconfigure $ch -blocking 0 -encoding binary -translation binary
+        updateGuiSessionStatus
+    } else {
+        fconfigure $ch -blocking 0 -encoding utf-8 -translation lf
+    }
     clearPromptModel
     .send configure -state disabled
     .clear configure -state disabled
@@ -2591,7 +2786,8 @@ proc receive {serial expected} {
         finish 1 $serial $expected
         return
     }
-    if {[::agent::utf8Bytes "$output$chunk"] > $outputLimit} {
+    if {$::sessionEnabled ? [string length $output]+[string length $chunk]>$::agent::session::frameLimit :
+        [::agent::utf8Bytes "$output$chunk"] > $outputLimit} {
         finish 1 $serial $expected
         return
     }
@@ -2611,6 +2807,20 @@ proc finish {failed {serial {}} {expected {}}} {
     if {!$failed} {fconfigure $channel -blocking 1}
     if {[catch {close $channel}]} {set failed 1}
     set channel ""
+    if {$::sessionEnabled} {
+        ::agent::session::cleanupInput $::sessionInputPath
+        set ::sessionInputPath {}
+        if {!$failed} {
+            if {[catch {::agent::session::validateTurn $::sessionState [lindex $snapshot 0] [::agent::session::parse $output]} next]} {
+                set failed 1
+            } else {
+                set ::sessionState $next
+                incr ::sessionRevision
+                set output [dict get $next reply]
+            }
+        }
+        updateGuiSessionStatus
+    }
     if {$failed} {
         incr failedRequests
         .status configure -text "Request failed"
@@ -2622,6 +2832,7 @@ proc finish {failed {serial {}} {expected {}}} {
     } else {
         incr completed
         logText [::agent::withFinalNewline "Agent: $output"] Response
+        observeCompletedResponse $output
         .status configure -text Ready
     }
     set output ""
@@ -2709,6 +2920,7 @@ if {[tk windowingsystem] eq "aqua"} {
 wm protocol . WM_DELETE_WINDOW quit
 bind . <Destroy> +[list ::agent::appearance::window_destroyed %W]
 applyReadingPalette
+updateGuiSessionStatus
 focus .prompt
 # tclsh, unlike wish, must keep the GUI open after the script returns.
 if {$::agentNativeUiWait && [winfo exists .]} {tkwait window .}

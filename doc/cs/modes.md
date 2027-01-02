@@ -107,5 +107,57 @@ soubor UTF-8 bez NUL, do 1 MiB a 20 000 logických řádků. Panel zobrazí
 název, původní bajty a doslovný text po stránkách. Refresh jej výslovně
 znovu načte a vrátí na první stránku; zrušený dialog nebo chybná obnova
 zachovají původní snímek. Soubor se automaticky nečte ani nepřidává
-do konceptu. Automatické sledování výstupu a souborů zatím není součástí
-této etapy GUI.
+do konceptu. V nabídce Transcript actions nyní Pin latest completed
+response připne poslední úspěšně dokončený výstup bez umělé hlavičky
+přepisu. Follow completed responses výslovně zapne sledování dalších
+úspěšných odpovědí; neúspěšný nebo částečný výstup předchozí snímek
+nemění. F5 zachová viditelnost panelu, nová úspěšná odpověď začne
+na první stránce, připnutá odpověď si pozici zachová. Prázdná úspěšná
+odpověď se odliší od čekání. Clear transcript smaže poslední odpověď
+i její náhled/sledování. Náhled sám nic neodesílá, nevolá poskytovatele
+a automaticky nečte soubory.
+
+
+## Volitelná nativní konverzace v GUI a TUI
+
+Spuštění bez přepínače zůstává jednorázové. Nový režim uchovává úplné
+nativní dvojice uživatelských a odpovědních zpráv mezi výslovnými dotazy:
+
+```sh
+tclsh ui/agent.tcl --gui --session ./build/agent ollama http://127.0.0.1:11434/api/chat MODEL
+tclsh ui/agent.tcl --tui --session ./build/agent ollama http://127.0.0.1:11434/api/chat MODEL
+tclsh ui/agent.tcl --tui --keys --session ./build/agent ollama http://127.0.0.1:11434/api/chat MODEL
+tclsh ui/terminal.tcl --session ./build/agent ollama http://127.0.0.1:11434/api/chat MODEL
+```
+
+Nabídka Session nabízí New session, Save session, Resume session a
+Choose model. V terminálu/TUI slouží `/session-new`, `/session-info`,
+`/session-save PATH`, `/session-resume PATH` a `/session-model MODEL`.
+Hodnota je jediný doslovný prvek seznamu Tcl, např.
+`/session-save {moje konverzace.agsess}`; nikdy se nevyhodnocuje.
+Model se mění pouze v prázdné konverzaci. Stav zobrazuje počet úplných
+dvojic, bajty a skutečně naměřené tokeny poslední odpovědi (jinak n/a).
+Příkazy nativního interaktivního CLI zůstávají beze změny.
+
+Pouze výslovné Send (nebo běžný zadaný dotaz či odeslání konceptu)
+odešle konverzační historii poskytovateli. Nativní transakce vrátí
+odpověď a úplný nový archiv jako jeden omezený verzovaný binární rámec;
+při chybě nebo neúplném uložení zůstane předchozí konverzace zachována.
+Discard pending result zahodí místní čekající výsledek, nikoli
+prokazatelně zruší již odeslaný vzdálený požadavek. Žádné automatické
+opakování, vybírání modelu, čtení souborů ani spouštění nástrojů.
+Limit je 128 plných dvojic a celkově 1 MiB textu historie; při zaplnění
+uživatel výslovně založí novou relaci. Vymazání přepisu mění pouze
+zobrazení; kontext resetuje New session.
+
+Uložení vytváří výhradně nový místní nešifrovaný archiv soukromé
+konverzace. Obnovení v prázdné relaci plně ověří formát, poskytovatele
+a model bez vzdáleného požadavku. Zobrazí počet obnovených dvojic;
+předchozí řádky se zatím nevykreslí zpět, ale při dalším výslovném
+Send jsou součástí kontextu. Formát je kompatibilní s archivy nativního
+CLI, měření tokenů se do něj neukládá. Relace je v paměti, pro nativní
+požadavek používá místní dočasný archiv; automatické trvalé ukládání
+ani obnovení při startu není zapnuté. CLI/headless nemá novou závislost
+na Tk. GUI katalog modelů, detailní prohlížení archivu, ověřené
+vzdálené zrušení a nástroje s výslovným schvalováním patří do dalších
+oddělených etap.

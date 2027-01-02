@@ -1,15 +1,24 @@
 # SPDX-License-Identifier: Apache-2.0
 # Usage: tclsh terminal.tcl AGENT PROVIDER URL MODEL
 if {$argv eq {--help}} {
-    puts "Usage: tclsh terminal.tcl AGENT PROVIDER URL MODEL"
+    puts "Usage: tclsh terminal.tcl ?--session? AGENT PROVIDER URL MODEL"
     exit 0
 }
 set tui [expr {[lindex $argv 0] eq "--tui"}]
 if {$tui} {set argv [lrange $argv 1 end]}
-set tuiKeysRequested [expr {$tui && [lindex $argv 0] eq "--keys"}]
-if {$tuiKeysRequested} {set argv [lrange $argv 1 end]}
+set tuiKeysRequested 0
+set sessionEnabled 0
+while {[lindex $argv 0] in {--keys --session}} {
+    set flag [lindex $argv 0]
+    if {$flag eq "--keys" && $tui && !$tuiKeysRequested} {
+        set tuiKeysRequested 1
+    } elseif {$flag eq "--session" && !$sessionEnabled} {
+        set sessionEnabled 1
+    } else {puts stderr "Invalid or duplicate frontend option";exit 2}
+    set argv [lrange $argv 1 end]
+}
 if {$tui && $argv eq {--help}} {
-    puts {Usage: tclsh terminal.tcl --tui [--keys] AGENT PROVIDER URL MODEL}
+    puts {Usage: tclsh terminal.tcl --tui [--keys] [--session] AGENT PROVIDER URL MODEL}
     exit 0
 }
 if {[llength $argv] != 4} {
@@ -17,6 +26,7 @@ if {[llength $argv] != 4} {
     exit 2
 }
 source -encoding utf-8 [file join [file dirname [info script]] text.tcl]
+source -encoding utf-8 [file join [file dirname [info script]] session.tcl]
 if {$tui} {
     source -encoding utf-8 [file join [file dirname [info script]] tui.tcl]
     if {![::agent::tui::available]} {
@@ -46,6 +56,11 @@ proc terminalEmit {args} {
 }
 ::agent::configureUtf8TerminalStreams
 lassign $argv exe provider url model
+if {$sessionEnabled && (![::agent::session::modelValid $model] || ![::agent::session::supported $exe])} {
+    puts stderr "Native session mode unavailable; use matching Agent executable and model"
+    exit 2
+}
+set sessionState [::agent::session::empty]
 proc toggleTuiPreview {} {
     global tuiPreviewMode tuiPreviewSaved
     if {$tuiPreviewMode eq "off"} {
@@ -108,7 +123,11 @@ proc renderTerminalTui {promptLabel {editOnly 0}} {
         puts -nonewline "\033\[$tuiRows;1H\033\[K$renderedPrompt"
     } else {
         set preview [currentTuiPreview]
-        set summary "Completed $completed | Failed $failed | Rejected $rejected | Tokens n/a | Draft [::agent::utf8Bytes $draft] bytes | Exit $status"
+        if {$::sessionEnabled} {
+            set summary "[::agent::session::summary $::sessionState] | Failed $failed | Draft [::agent::utf8Bytes $draft] B | Exit $status"
+        } else {
+            set summary "Completed $completed | Failed $failed | Rejected $rejected | Tokens n/a | Draft [::agent::utf8Bytes $draft] bytes | Exit $status"
+        }
         puts -nonewline [::agent::tui::render $tuiRows $tuiCols $transcript $tuiNotice $preview $summary \
             $renderedPrompt $tuiCompact [expr {$tuiKeyChannel ne {}}] $tuiPreviewColumn]
     }
@@ -375,13 +394,71 @@ while {1} {
         terminalEmit "Convert leading tab stops: /draft-tab-lines FIRST LAST spaces|tabs WIDTH (1..16)."
         terminalEmit "Trim trailing spaces and tabs: /draft-trim-lines FIRST LAST."
         terminalEmit "Row indentation: /draft-indent-lines FIRST LAST WIDTH, /draft-unindent-lines FIRST LAST WIDTH (1..16 exact spaces)."
-        terminalEmit "Each ordinary prompt starts an independent request; this frontend does not keep conversation history."
-        terminalEmit "The local transcript retains only successful displayed exchanges for this session; it is never automatically sent with a request."
+        if {$sessionEnabled} {
+            terminalEmit "Native session mode: /session-new, /session-info, /session-save PATH, /session-resume PATH, /session-model MODEL (empty session only)."
+            terminalEmit "Each explicit prompt sends retained complete turns; transcript clear only changes the display."
+        } else {
+            terminalEmit "Each ordinary prompt starts an independent request; this frontend does not keep conversation history."
+            terminalEmit "The local transcript retains only successful displayed exchanges for this session; it is never automatically sent with a request."
+        }
         continue
     }
     if {$prompt eq "/status"} {
         terminalEmit "[::agent::sessionCounts $completed $failed $rejected]; exit status so far: $status"
-        if {$tui} {terminalEmit "Token usage unavailable (independent one-shot frontend requests)"}
+        if {$sessionEnabled} {terminalEmit [::agent::session::summary $sessionState]} elseif {$tui} {terminalEmit "Token usage unavailable (independent one-shot frontend requests)"}
+        continue
+    }
+    if {[string match /session-* $prompt]} {
+        if {!$sessionEnabled} {terminalEmit "Native session commands require --session";continue}
+        if {$tui} {set tuiNoticeOnly 1}
+        if {![regexp {^/session-(new|info|save|resume|model)(?:[ \t]+(.*))?$} $prompt -> action arg]} {
+            terminalEmit "Usage: /session-new|info|save PATH|resume PATH|model MODEL";continue
+        }
+        if {$action in {new info} && $arg ne {}} {
+            terminalEmit "Usage: /session-$action";continue
+        }
+        if {$action in {save resume model}} {
+            # One Tcl list element permits literal spaces and punctuation;
+            # never evaluate or execute it.
+            if {[catch {llength $arg} n] || $n!=1 || [lindex $arg 0] eq {}} {
+                terminalEmit "Usage: /session-$action VALUE (one literal list element)";continue
+            }
+            set arg [lindex $arg 0]
+        }
+        switch -- $action {
+            new {
+                set sessionState [::agent::session::empty]
+                incr bookmarkBase [expr {$discarded+[::agent::transcriptLineCount $transcript]}]
+                set transcript {};set discarded 0;set transcriptPageAnchor 0;set transcriptBookmarks {}
+                set tuiLastOutput {};set tuiPreviewOutput {}
+                terminalEmit "New session; draft retained"
+            }
+            info {terminalEmit "Model: [safeText $model]";terminalEmit [::agent::session::summary $sessionState]}
+            save {
+                if {[catch {::agent::session::saveArchive $sessionState $arg}]} {
+                    terminalEmit "Session save refused or failed (new file only)"
+                } else {terminalEmit "Session archive saved (private conversation)"}
+            }
+            resume {
+                if {[dict get $sessionState turns]} {terminalEmit "Resume requires an empty session";continue}
+                if {[catch {::agent::session::readArchive $exe $provider $model $arg} next]} {
+                    terminalEmit "Resume refused (invalid archive or provider/model differs)";continue
+                }
+                set sessionState $next
+                incr bookmarkBase [expr {$discarded+[::agent::transcriptLineCount $transcript]}]
+                set transcript {};set discarded 0;set transcriptPageAnchor 0;set transcriptBookmarks {}
+                set tuiLastOutput {};set tuiPreviewOutput {}
+                terminalEmit "Session resumed locally: [dict get $next turns] turns; included in next explicit Send"
+            }
+            model {
+                if {[dict get $sessionState turns] || ![::agent::session::modelValid $arg]} {
+                    terminalEmit "Model selection requires an empty session and nonempty model ID";continue
+                }
+                set model $arg
+                set sessionState [::agent::session::empty]
+                terminalEmit "Model selected locally: [safeText $model]"
+            }
+        }
         continue
     }
     if {$prompt eq "/transcript"} {
@@ -404,6 +481,7 @@ while {1} {
         set transcriptPageAnchor 0
         set transcriptBookmarks {}
         terminalEmit "Transcript cleared"
+        if {$sessionEnabled} {terminalEmit "Native context retained; /session-new resets it"}
         continue
     }
     if {[regexp {^/transcript-(bookmark|bookmarks|bookmark-go|unbookmark|bookmarks-clear)([ \t]|$)} $prompt -> action]} {
@@ -1095,7 +1173,13 @@ while {1} {
         set status 2
         continue
     }
-    if {[catch {::agent::execUtf8 [list $exe $provider $url $model] $prompt} reply]} {
+    if {$sessionEnabled} {
+        set requestFailed [catch {::agent::session::runTurn [list $exe $provider $url $model] $sessionState $prompt} next]
+        if {!$requestFailed} {set sessionState $next;set reply [dict get $next reply]}
+    } else {
+        set requestFailed [catch {::agent::execUtf8 [list $exe $provider $url $model] $prompt} reply]
+    }
+    if {$requestFailed} {
         incr failed
         terminalEmit stderr "Request failed"
         if {$sendStaged} {terminalEmit "Staged draft retained"}

@@ -95,6 +95,7 @@ fi
 if [ "${AGENT_QUALIFY_PTY:-0}" = 1 ]; then
     [ "$platform" = Linux ] || { echo "Linux PTY qualification requested on $platform" >&2; exit 1; }
     python3 tests/tui-pty.py "$stage/agent/usr/local/bin/agent" "$tclsh"
+    python3 tests/tui-session-pty.py "$root/build/session-wire-on" "$tclsh"
     echo "AGENT_NATIVE_PTY_QUALIFIED $platform"
 fi
 echo "AGENT_NATIVE_PLATFORM_QUALIFIED $platform"

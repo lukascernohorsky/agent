@@ -55,6 +55,12 @@ static int valid_archive_session(const agent_session *s)
     }
     return 1;
 }
+size_t agent_archive_size(const agent_session *s,const char *provider,const char *model)
+{
+    size_t m=model_size(model);
+    if(!provider_byte(provider) || !m || !valid_archive_session(s)) return 0;
+    return sizeof magic+1u+4u+m+4u+4u*s->count+s->used;
+}
 agent_archive_result agent_archive_write(FILE *f,const agent_session *s,
     const char *provider,const char *model)
 {

@@ -73,6 +73,13 @@ if {$libai ne {}} {
     run $make {*}$makeFlags {*}$flags TCLSH=[info nameofexecutable] check-model-catalog
     run $make {*}$makeFlags {*}$flags TCLSH=[info nameofexecutable] check-model-info
     run $make {*}$makeFlags {*}$flags TCLSH=[info nameofexecutable] check-session-archive
+    run $make {*}$makeFlags {*}$flags TCLSH=[info nameofexecutable] check-session-wire
+    if {[info exists guiRunner]} {
+        set ::env(AGENT_SESSION_FIXTURE) [file join $root build session-wire-on$exeext]
+        try {runGui {*}$guiRunner [info nameofexecutable] -encoding utf-8 tests/gui-session.test} finally {
+            unset ::env(AGENT_SESSION_FIXTURE)
+        }
+    }
     run $make {*}$makeFlags {*}$flags TCLSH=[info nameofexecutable] check-history-turn-tools
     run $make {*}$makeFlags {*}$flags TCLSH=[info nameofexecutable] check-output-capture
     if {$fixture ne {}} {

@@ -11,7 +11,7 @@ proc bytes {path} {
     set fd [open $path rb]
     try {return [read $fd]} finally {close $fd}
 }
-foreach name {agent.tcl terminal.tcl tui.tcl tui-keys.tcl gui.tcl text.tcl appearance.tcl nativeui/cursor.tcl nativeui/appearance.tcl nativeui/pkgIndex.tcl nativeui/nativecursor.c nativeui/nativecursor.mk} {
+foreach name {agent.tcl terminal.tcl tui.tcl tui-keys.tcl gui.tcl text.tcl session.tcl appearance.tcl nativeui/cursor.tcl nativeui/appearance.tcl nativeui/pkgIndex.tcl nativeui/nativecursor.c nativeui/nativecursor.mk} {
     set path [file join $installed $name]
     if {![file isfile $path] || [bytes $path] ne [bytes [file join $root ui $name]]} {
         error "Missing or differing installed frontend: $name"
@@ -28,7 +28,7 @@ if {[file isfile $optional]} {
 }
 foreach {name launch} {terminal tclsh gui wish} {
     set path [file join $installed $name.tcl]
-    if {[exec -- [info nameofexecutable] $path --help] ne "Usage: $launch $name.tcl AGENT PROVIDER URL MODEL"} {
+    if {[exec -- [info nameofexecutable] $path --help] ne "Usage: $launch $name.tcl ?--session? AGENT PROVIDER URL MODEL"} {
         error "Installed frontend help differs: $name"
     }
     set rc [catch {exec -- [info nameofexecutable] $path 2>@1} result options]
@@ -40,7 +40,7 @@ foreach {name launch} {terminal tclsh gui wish} {
 # Installed mode dispatcher is headless for help and rejects TUI without
 # a terminal, with no attempt to run the deliberately absent executable.
 set dispatcher [file join $installed agent.tcl]
-if {[exec -- [info nameofexecutable] $dispatcher --help] ne {Usage: tclsh agent.tcl --cli|--tui|--gui AGENT [PROVIDER URL MODEL]}} {
+if {[exec -- [info nameofexecutable] $dispatcher --help] ne {Usage: tclsh agent.tcl --cli|--tui|--gui [--session] AGENT [PROVIDER URL MODEL]}} {
     error "Installed mode dispatcher help differs"
 }
 set rc [catch {exec -- [info nameofexecutable] $dispatcher --tui missing-agent ollama unused unused << "/quit\n" 2>@1} result options]

@@ -38,7 +38,7 @@ export UBSAN_OPTIONS=halt_on_error=1
 # selected Agent mocks or ordinary native tests.
 make -C "$sdk" all CC=gcc BUILD_DIR="$report/libai" CFLAGS="$san"
 make CC=gcc CFLAGS="$san" LDFLAGS='-fsanitize=address,undefined' check
-make CC=gcc CFLAGS="$san" LDFLAGS='-fsanitize=address,undefined' LIBAI_INCLUDE="$sdk/src" LIBAI_ARCHIVE="$report/libai/libai.a" all check-runtime-context check-model-catalog check-model-info check-session-archive check-history-turn-tools check-native-draft check-output-capture
+make CC=gcc CFLAGS="$san" LDFLAGS='-fsanitize=address,undefined' LIBAI_INCLUDE="$sdk/src" LIBAI_ARCHIVE="$report/libai/libai.a" all check-runtime-context check-model-catalog check-model-info check-session-archive check-session-wire check-history-turn-tools check-native-draft check-output-capture
 readelf -d build/agent >"$report/sanitized-agent.dynamic"
 grep -q 'Shared library: \[libasan.so' "$report/sanitized-agent.dynamic"
 grep -q 'Shared library: \[libubsan.so' "$report/sanitized-agent.dynamic"

@@ -123,10 +123,9 @@ replacement/growth during a read is detected, and failed refresh retains the
 previous snapshot. A pinned snapshot never silently rereads a changed file.
 Pinned transcript rows expire if cleared or evicted, rather than silently
 referring to new conversation data. Clipping is display-only, and the original
-transcript and draft export/send limits remain unchanged. Token usage is shown
-as unavailable (`Tokens n/a`) because this terminal frontend uses independent
-one-shot requests and has no separate measured-token metadata channel;
-zero tokens are not inferred. Canonical line input remains the default. On a foreground POSIX UTF-8
+transcript and draft export/send limits remain unchanged. In default one-shot mode, token usage is shown
+as unavailable (`Tokens n/a`); the optional native session mode below reports
+last measured counts when supplied by the backend. Zero tokens are not inferred. Canonical line input remains the default. On a foreground POSIX UTF-8
 terminal, opt in to the immediate key editor without another package:
 
 ```sh
@@ -160,6 +159,59 @@ The portable Tcl key/layout tests run in ordinary `make check`. On Linux,
 (Python 3 is used only by this explicit test target, not the application).
 
 Česky: [Režimy CLI, TUI a GUI](doc/cs/modes.md).
+
+## Optional native-backed conversation in GUI and TUI
+
+The default Tcl launch remains independent one-shot requests. Opt in to a
+real conversation, retaining native complete user/assistant turns:
+
+```sh
+tclsh ui/agent.tcl --gui --session ./build/agent ollama http://127.0.0.1:11434/api/chat MODEL
+tclsh ui/agent.tcl --tui --session ./build/agent ollama http://127.0.0.1:11434/api/chat MODEL
+tclsh ui/agent.tcl --tui --keys --session ./build/agent ollama http://127.0.0.1:11434/api/chat MODEL
+tclsh ui/terminal.tcl --session ./build/agent ollama http://127.0.0.1:11434/api/chat MODEL
+```
+
+The GUI **Session** menu provides New session, Save session, Resume session,
+and Choose model (only for an empty session). In the terminal/TUI the
+corresponding commands are `/session-new`, `/session-info`,
+`/session-save PATH`, `/session-resume PATH` and `/session-model MODEL`.
+Values are one literal Tcl list element, e.g.
+`/session-save {my private conversation.agsess}`. They are never evaluated.
+The status reports complete turns, byte counts and last measured input/output
+tokens or n/a if not measured. Only explicit Send or a normal typed prompt
+(or explicit draft send) submits a request; it includes retained complete turns.
+The native interactive CLI continues using its established `--interactive`
+session and `/history-save`, `/history-load`, `/clear`, `/model N` controls.
+
+The frontends use a bounded, versioned binary native transaction, not parsed
+interactive diagnostics: each explicit request loads the previous native
+archive, invokes the existing chat implementation once, and publishes a new
+archive and reply only after the whole turn succeeds. Failed/incomplete replies
+and discarded GUI results leave the previous conversation unchanged.
+**Discard pending result** discards the local acceptance of an in-flight reply;
+it does not claim that a request already sent to a provider is cancelled.
+No automatic retry, eviction, provider discovery, model fallback, file reading
+or tool/command execution occurs. The native session limit remains 128
+complete turns and 1 MiB total message bytes; start a new session when full.
+Clear transcript is display-only; use New session to explicitly reset context.
+
+Save creates a new local plaintext archive (private conversation data) and
+never overwrites a file. Resume validates the entire archive and exact
+provider/model in an empty session, without a provider request. Before the
+next explicit Send the frontend shows the resumed turn count; the full archived
+history is included in that request, even though prior rows are not repainted
+in the current transcript. The format is compatible with native CLI history
+archives; token measurements are not stored and are unknown after resume.
+The current conversation is kept in memory, with temporary local archive input
+for native requests; no automatic persistent save or startup restore is enabled.
+The GUI and TUI require the matching native executable; old one-shot modes
+remain available without it. Native CLI/headless remains independent of Tk.
+
+This is the conversational-session milestone. A reviewable workspace/tool
+interface, explicit tool approvals, richer archive browsing, native GUI model
+catalog discovery and verified remote cancellation remain separate future
+work; none is silently enabled by session mode.
 
 ## Using the native CLI
 
@@ -483,8 +535,9 @@ and context observation and token measurements are cleared on actual model
 change. Requested generation options remain configured; they are not
 verified model capabilities. The catalog is bounded to 256 entries,
 64 KiB of identifier storage and 1024 bytes per identifier; malformed or
-oversized lists are never partially published. These commands apply only
-to the persistent native interactive CLI, not one-shot/Tcl frontends.
+oversized lists are never partially published. These catalog commands apply only
+to the persistent native interactive CLI; optional Tcl session frontends
+currently accept an explicitly typed model ID rather than discovering a catalog.
 
 
 For llama.cpp/OpenAI-compatible generation use `AGENT_LLAMA_MAX_TOKENS=4096`
@@ -765,7 +818,16 @@ The pane shows the filename, original byte count and literal paged text.
 **Refresh** reads the selected file explicitly and resets to its first page;
 a canceled chooser or unsuccessful refresh leaves the previous snapshot
 untouched. No file is automatically reread or included in a prompt. This is
-the pinned snapshot stage, not automatic output/file following.
+the pinned snapshot stage for files. In Transcript actions, **Pin latest
+completed response** captures the most recent successful frontend output
+without its synthetic transcript heading. **Follow completed responses**
+explicitly opts in to replacing that dock snapshot on the next successful
+completion, even if F5 currently hides it. Failed/partial responses never
+replace the last successful snapshot; each new completed reply starts on
+page one, while a pinned response keeps its current page. Empty success
+is shown distinctly from waiting for a response. Clear transcript removes
+the last response and any response preview/follow mode. No preview sends
+a prompt, contacts a provider on its own or automatically rereads a file.
 **F6** toggles the independent compact reading layout. It moves the existing
 Latest/update indicator alongside the status, puts Wrap/Follow in Transcript
 actions, and hides the search toolbar until **Ctrl+F** (Command+F on macOS),

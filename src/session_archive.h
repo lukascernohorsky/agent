@@ -12,6 +12,8 @@ typedef enum {
 /* Portable length-prefixed binary codec. No configuration secrets, token
  * usage, endpoint or runtime metadata included. Import validates fully
  * before publishing into out; out is unchanged on any failure. */
+/* Exact serialized size for a validated complete history. */
+size_t agent_archive_size(const agent_session *,const char *provider,const char *model);
 agent_archive_result agent_archive_write(FILE *,const agent_session *,
     const char *provider,const char *model);
 agent_archive_result agent_archive_read(FILE *,agent_session *,

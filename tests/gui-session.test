@@ -1,0 +1,90 @@
+# SPDX-License-Identifier: Apache-2.0
+# Real GUI entry and native transaction binary with deterministic local chat.
+source [file join [file dirname [file dirname [file normalize [info script]]]] ci freebsd-baseline.tcl]
+::agent::ci::checkNativeHost
+package require Tk 8.6 9
+package require tcltest 2
+namespace import ::tcltest::test
+set root [file dirname [file dirname [file normalize [info script]]]]
+source -encoding utf-8 [file join $root tests gui-test-harness.tcl]
+configureGuiTestHarness [expr {[tk windowingsystem] eq "aqua"}]
+proc failSessionGuiBgerror {message options} {
+    puts stderr "Unexpected session GUI background error: $message"
+    if {[dict exists $options -errorinfo]} {puts stderr [dict get $options -errorinfo]}
+    exit 1
+}
+interp bgerror {} failSessionGuiBgerror
+set ui [file join $root ui]
+if {[info exists ::env(AGENT_SESSION_UI)]} {set ui $::env(AGENT_SESSION_UI)}
+set fixture $::env(AGENT_SESSION_FIXTURE)
+sourceGuiFixture [file join $ui gui.tcl] --session $fixture ollama http://127.0.0.1:1/no-chat demo
+proc waitSessionGui {} {
+    set deadline [expr {[clock milliseconds]+15000}]
+    while {$::channel ne {} && [clock milliseconds]<$deadline} {
+        update
+        after 5
+    }
+    if {$::channel ne {}} {error "Native session GUI request did not finish"}
+    update
+}
+proc sendSessionGui {text} {
+    set ::composerText $text
+    .send invoke
+    waitSessionGui
+}
+update
+test session-gui-1 {Real native session GUI retains complete turns, rollback, explicit save/new/resume/model} -setup {
+    close [file tempfile archive]
+    file delete -- $archive
+    rename tk_getSaveFile realSessionSave
+    proc tk_getSaveFile {args} {return $::archive}
+    rename tk_getOpenFile realSessionOpen
+    proc tk_getOpenFile {args} {return $::archive}
+    set hadMessageBox [expr {[llength [info commands tk_messageBox]]>0}]
+    if {$hadMessageBox} {rename tk_messageBox realSessionMessage}
+    proc tk_messageBox {args} {return yes}
+} -body {
+    sendSessionGui first
+    set first [expr {[dict get $sessionState turns]==1 && [dict get $sessionState known]==3 &&
+        [dict get $sessionState input]==65 && [dict get $sessionState reply] eq "first reply \u010d\n"}]
+    set oldArchive [dict get $sessionState archive]
+    sendSessionGui fail
+    set failure [expr {[dict get $sessionState archive] eq $oldArchive &&
+        [lindex $failedPrompt 0] eq "fail" && [.status cget -text] eq "Request failed"}]
+    set composerText second
+    .send invoke
+    .sessionBar.discard invoke
+    update
+    set discarded [expr {$channel eq {} && [dict get $sessionState archive] eq $oldArchive &&
+        [lindex $failedPrompt 0] eq "second"}]
+    sendSessionGui second
+    set second [expr {[dict get $sessionState turns]==2 && [dict get $sessionState reply] eq "second reply"}]
+    .sessionBar.menu.items invoke "Save session..."
+    set saved [file isfile $archive]
+    set composerText "draft retained"
+    .sessionBar.menu.items invoke "New session..."
+    set reset [expr {[dict get $sessionState turns]==0 && $composerText eq "draft retained"}]
+    .sessionBar.menu.items invoke "Resume session..."
+    set resumed [expr {[dict get $sessionState turns]==2 && [dict get $sessionState known]==0}]
+    sendSessionGui third
+    set third [expr {[dict get $sessionState turns]==3 && [dict get $sessionState reply] eq "third reply"}]
+    .sessionBar.menu.items invoke "Choose model..."
+    set refused [expr {$model eq "demo" && ![winfo exists .sessionModel]}]
+    .sessionBar.menu.items invoke "New session..."
+    .sessionBar.menu.items invoke "Choose model..."
+    set sessionModelValue other
+    .sessionModel.apply invoke
+    sendSessionGui new-model
+    set selected [expr {$model eq "other" && [dict get $sessionState turns]==1 &&
+        [dict get $sessionState reply] eq "other reply"}]
+    list $first $failure $discarded $second $saved $reset $resumed $third $refused $selected \
+        $completed $failedRequests $rejected
+} -cleanup {
+    rename tk_getSaveFile {};rename realSessionSave tk_getSaveFile
+    rename tk_getOpenFile {};rename realSessionOpen tk_getOpenFile
+    rename tk_messageBox {}
+    if {$hadMessageBox} {rename realSessionMessage tk_messageBox}
+    file delete -- $archive
+} -result {1 1 1 1 1 1 1 1 1 1 4 2 0}
+source [file join $root tests gui-test-finish.tcl]
+finishGuiTests

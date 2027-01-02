@@ -118,6 +118,14 @@ proc ::agent::contextPreviewPages {text} {
     }
     return [list ready $pages]
 }
+# A successful empty reply is still a known response snapshot. A failed
+# or oversized candidate cannot replace the last complete response.
+proc ::agent::completedResponsePreview {text} {
+    lassign [::agent::contextPreviewPages $text] status pages
+    if {$status eq "over"} {return {}}
+    if {$status eq "empty"} {set pages [list {}]}
+    return [dict create pages $pages bytes [::agent::utf8Bytes $text]]
+}
 proc ::agent::composerCursorPage {text cursor {first {}} {last {}}} {
     set cursor [::agent::composerSafeBoundary $text $cursor -1]
     set right $cursor

@@ -3924,5 +3924,77 @@ test agent-gui-compact-reading {F6 compacts reading chrome, F5/F8 independent, s
     clearTranscript
     wm geometry . $oldGeometry
 } -result {1 1 1 1 1 1 1 1 1}
+# Use the production completion entry with a local file channel, never a
+# provider request. Nonzero/partial completion is deliberately not retained.
+proc guiLocalCompletedResponse {text failed} {
+    set ::channel [file tempfile tmp]
+    set ::output $text
+    try {finish $failed} finally {file delete -- $tmp}
+}
+test agent-gui-response-preview {Explicit response pin and follow preserve exact bounded completed output, visibility and failure isolation} -setup {
+    clearTranscript
+    clearPromptModel
+    clearContextPreview
+    if {$contextPreviewVisible} {toggleContextPreview}
+    set composerText "draft \u010d"
+    set before [list $completed $failedRequests $rejected]
+    set original "[string repeat a 1023]$emoji\r\n[string repeat {line } 900]\u010d"
+} -body {
+    pinContextPreview current
+    set unavailable [expr {![selectResponsePreview response] &&
+        $contextPreviewScope eq "current" && [.contextPreview.body get 1.0 end-1c] eq $composerText}]
+    .transcriptActions.menu invoke "Follow completed responses"
+    update
+    set waiting [expr {$contextPreviewScope eq "follow-response" &&
+        [winfo ismapped .contextPreview] && [.contextPreview.page cget -text] eq "Waiting for a completed response"}]
+    guiLocalCompletedResponse $original 0
+    update
+    set joined [.contextPreview.body get 1.0 end-1c]
+    set guard 0
+    while {[.contextPreview.next instate !disabled] && $guard<16} {
+        .contextPreview.next invoke
+        append joined [.contextPreview.body get 1.0 end-1c]
+        incr guard
+    }
+    set exact [expr {$joined eq $original && [.contextPreview.body cget -state] eq "disabled" &&
+        $contextPreviewResponseBytes==[::agent::utf8Bytes $original]}]
+    .transcriptActions.menu invoke "Pin latest completed response"
+    .contextPreview.next invoke
+    set pinnedPage $contextPreviewIndex
+    set pinnedText [.contextPreview.body get 1.0 end-1c]
+    guiLocalCompletedResponse "new reply \u010d" 0
+    set pinned [expr {$contextPreviewScope eq "response" && $contextPreviewIndex==$pinnedPage &&
+        [.contextPreview.body get 1.0 end-1c] eq $pinnedText}]
+    .transcriptActions.menu invoke "Follow completed responses"
+    set newest [expr {[.contextPreview.body get 1.0 end-1c] eq "new reply \u010d" && $contextPreviewIndex==0}]
+    focus -force .prompt
+    update
+    event generate .prompt <KeyPress-F5>
+    update
+    guiLocalCompletedResponse "hidden follow" 0
+    update
+    set hidden [expr {!$contextPreviewVisible && ![winfo ismapped .contextPreview] &&
+        [.contextPreview.body get 1.0 end-1c] eq "hidden follow" && [focus] eq ".prompt"}]
+    guiLocalCompletedResponse "failed partial" 1
+    set failed [expr {[.contextPreview.body get 1.0 end-1c] eq "hidden follow" &&
+        [join [dict get $latestResponseSnapshot pages] {}] eq "hidden follow"}]
+    event generate .prompt <KeyPress-F5>
+    update
+    guiLocalCompletedResponse {} 0
+    set empty [expr {[winfo ismapped .contextPreview] && [.contextPreview.body get 1.0 end-1c] eq {} &&
+        [.contextPreview.page cget -text] eq "Empty response | 0 B" && $contextPreviewScope eq "follow-response"}]
+    clearTranscript
+    set cleared [expr {$latestResponseSnapshot eq {} && $contextPreviewScope eq {} &&
+        [.contextPreview.body get 1.0 end-1c] eq {} && ![selectResponsePreview response]}]
+    list $unavailable $waiting $exact $pinned $newest $hidden $failed $empty $cleared \
+        [expr {$composerText eq "draft \u010d" && $channel eq {} &&
+            $completed==[lindex $before 0]+4 && $failedRequests==[lindex $before 1]+1 &&
+            $rejected==[lindex $before 2]}]
+} -cleanup {
+    clearTranscript
+    clearContextPreview
+    if {$contextPreviewVisible} {toggleContextPreview}
+    clearPromptModel
+} -result {1 1 1 1 1 1 1 1 1 1}
 source [file join $root tests gui-test-finish.tcl]
 finishGuiTests
