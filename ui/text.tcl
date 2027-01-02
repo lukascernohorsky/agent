@@ -96,6 +96,13 @@ proc ::agent::composerPageSpan {text start} {
     set stop [::agent::composerSafeBoundary $text [expr {min($n,$start+1024)}] -1]
     return [list $start $stop]
 }
+# GUI compact reading layout and the optional transcript-tool preference
+# are separate; an explicitly opened search remains usable in compact mode.
+proc ::agent::readingLayoutPlan {compact searchRequested showTools} {
+    return [dict create reading [expr {!$compact}] \
+        search [expr {!$compact || $searchRequested}] \
+        tools [expr {!!$showTools}] compactStatus [expr {!!$compact}]]
+}
 # Make an explicitly pinned read-only context snapshot. Each page stays
 # within the native display bound, without changing the original bytes.
 # Construct once, not once per navigation, and never split a surrogate pair.

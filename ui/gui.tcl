@@ -99,6 +99,8 @@ set lastTranscriptQuery ""
 set transcriptQuery ""
 set matchTranscriptCase 0
 set showTranscriptTools 1
+set compactLayout 0
+set compactSearchShown 0
 set contextPreviewVisible 0
 set contextPreviewPages {}
 set contextPreviewIndex 0
@@ -160,6 +162,7 @@ ttk::label .status -text Ready
 ttk::checkbutton .wrap -text "Wrap transcript" -variable wrapTranscript -command updateTranscriptWrap
 ttk::checkbutton .follow -text "Follow new output" -variable followTranscript -command updateTranscriptFollow
 ttk::frame .reading
+ttk::frame .compactStatus
 # Fixed width avoids reflowing the reading viewport when the count changes.
 ttk::button .latest -text Latest -width 23 -command [list navigateTranscript latest]
 ttk::frame .search
@@ -171,6 +174,7 @@ ttk::label .search.result -text ""
 ttk::button .search.all -text "Highlight matches" -command highlightTranscriptMatches
 ttk::button .search.clear -text "Clear marks" -command clearTranscriptMarks
 ttk::label .search.summary -text ""
+ttk::button .search.hide -text "Hide search" -command hideCompactSearch
 grid .search.query -row 0 -column 0 -columnspan 4 -sticky ew
 grid .search.previous -row 1 -column 0 -sticky w
 grid .search.next -row 1 -column 1 -sticky w
@@ -179,6 +183,8 @@ grid .search.result -row 1 -column 3 -sticky w
 grid .search.all -row 2 -column 0 -sticky w
 grid .search.clear -row 2 -column 1 -sticky w
 grid .search.summary -row 2 -column 2 -columnspan 2 -sticky w
+grid .search.hide -row 0 -column 3 -sticky ew
+grid remove .search.hide
 grid columnconfigure .search 3 -weight 1
 ttk::frame .export
 ttk::label .transcriptFeedback -text ""
@@ -227,6 +233,9 @@ grid .composer.pages -row 3 -column 0 -columnspan 3 -sticky ew
 grid remove .composer.pages
 grid columnconfigure .composer 0 -weight 1
 grid .status -row 3 -column 0 -sticky w
+grid .compactStatus -row 3 -column 0 -sticky ew
+grid remove .compactStatus
+grid columnconfigure .compactStatus 0 -weight 1
 grid .clear -row 3 -column 1 -sticky e
 grid .reading -row 4 -column 0 -columnspan 2 -sticky ew
 grid .wrap -in .reading -row 0 -column 0 -sticky w
@@ -280,6 +289,11 @@ menu .transcriptActions.menu.bookmarks -tearoff 0 -postcommand rebuildTranscript
 .transcriptActions.menu add command -label "Pin selection in side preview" -command [list pinContextPreview selection]
 .transcriptActions.menu add command -label "Open text file in side preview..." -command chooseContextFile
 .transcriptActions.menu add command -label "Refresh pinned file" -command refreshContextFile
+.transcriptActions.menu add separator
+.transcriptActions.menu add checkbutton -label "Compact reading layout (F6)" -variable compactLayout -command compactLayoutChanged
+.transcriptActions.menu add command -label "Find transcript..." -command focusTranscriptSearch
+.transcriptActions.menu add checkbutton -label "Wrap transcript" -variable wrapTranscript -command updateTranscriptWrap
+.transcriptActions.menu add checkbutton -label "Follow new output" -variable followTranscript -command updateTranscriptFollow
 # The dock is independent of transcript-tool density. Its page widget never
 # acquires the native PRIMARY selection, and does not submit or edit content.
 ttk::frame .contextPreview -padding 4
@@ -438,15 +452,81 @@ proc refreshContextFile {} {
     if {$::contextPreviewScope ne "file"} {return 0}
     return [pinContextFile [dict get $::contextPreviewFile path]]
 }
+# F6 compacts the reading/search chrome independently of the F5 dock
+# and F8 optional tools. Re-grid existing widgets: no text, selection,
+# unread counter, font, or user preference is reconstructed.
+proc updateCompactReadingLayout {} {
+    global compactLayout compactSearchShown showTranscriptTools followTranscript
+    set plan [::agent::readingLayoutPlan $compactLayout $compactSearchShown $showTranscriptTools]
+    set top [.log index @0,0]
+    set focused [focus]
+    set returnFocus {}
+    if {[dict get $plan compactStatus]} {
+        if {$focused in {.wrap .follow}} {set returnFocus .log}
+        grid remove .reading
+        grid .compactStatus
+        grid .status -in .compactStatus -row 0 -column 0 -sticky w
+        grid .latest -in .compactStatus -row 0 -column 1 -sticky e
+        grid configure .search.query -columnspan 3
+        grid .search.hide
+    } else {
+        if {$focused eq ".search.hide"} {set returnFocus .search.query}
+        grid remove .compactStatus
+        grid .status -in . -row 3 -column 0 -sticky w
+        grid .latest -in .reading -row 0 -column 2 -sticky e
+        grid .reading
+        grid remove .search.hide
+        grid configure .search.query -columnspan 4
+    }
+    if {[dict get $plan search]} {
+        grid .search
+    } else {
+        if {[string match .search.* $focused]} {set returnFocus .log}
+        grid remove .search
+    }
+    # Moving the still-visible Latest button between its grid containers
+    # should never strand keyboard focus on an unmapped widget.
+    if {$focused eq ".latest"} {set returnFocus .latest}
+    update idletasks
+    if {![winfo exists .log]} {return}
+    if {$returnFocus ne {}} {focus $returnFocus}
+    if {$followTranscript} {
+        scrollFollowingTranscript
+    } else {
+        if {[package vcompare [package provide Tk] 8.6.5] >= 0} {.log sync}
+        .log yview $top
+    }
+}
+proc compactLayoutChanged {} {
+    set ::compactSearchShown 0
+    updateCompactReadingLayout
+}
+proc toggleCompactReadingLayout {} {
+    set ::compactLayout [expr {!$::compactLayout}]
+    compactLayoutChanged
+}
+proc showCompactSearch {} {
+    if {$::compactLayout && !$::compactSearchShown} {
+        set ::compactSearchShown 1
+        updateCompactReadingLayout
+    }
+}
+proc hideCompactSearch {} {
+    if {$::compactLayout && $::compactSearchShown} {
+        set ::compactSearchShown 0
+        updateCompactReadingLayout
+    }
+}
 # Leave the composer, search, scrollbars, retention and follow available
 # when the optional export/navigation/font controls are collapsed. Grid
 # remembers each panel's layout without destroying widget state.
 proc updateTranscriptTools {} {
-    global showTranscriptTools followTranscript
+    global showTranscriptTools followTranscript compactLayout compactSearchShown
+    set plan [::agent::readingLayoutPlan $compactLayout $compactSearchShown $showTranscriptTools]
     set focused [focus]
     set top [.log index @0,0]
     foreach panel {.export .nav .fontbar} {
-        if {$showTranscriptTools} {
+        if {[dict get $plan tools]} {
             grid $panel
         } else {
             if {$focused eq $panel || [string first "${panel}." $focused] == 0} {
@@ -892,11 +972,13 @@ proc transcriptQueryChanged {args} {
     if {$transcriptQuery ne $lastTranscriptQuery} {resetTranscriptSearch}
 }
 proc focusTranscriptSearch {} {
+    showCompactSearch
     focus .search.query
     .search.query selection range 0 end
     .search.query icursor end
 }
 proc findTranscript {{direction next}} {
+    showCompactSearch
     global lastTranscriptQuery matchTranscriptCase
     set query [.search.query get]
     set ranges [.log tag ranges searchMatch]
@@ -2575,6 +2657,7 @@ scheduleComposerBudget
 bind .prompt <Return> {send}
 bind .search.query <Return> {findTranscript; break}
 bind .search.query <Shift-Return> {findTranscript previous; break}
+bind .search.query <Escape> {if {$::compactLayout} {hideCompactSearch; break}}
 # Widget-level bindings run before Tk class text editing bindings. These
 # shortcuts are local navigation only, not request submission.
 foreach widget {.log .prompt .search.query} {
@@ -2609,6 +2692,7 @@ if {[tk windowingsystem] eq "x11"} {
 # Collapse/restore tools from any widget; zoom shortcuts remain available
 # while the optional font bar is hidden, and do not edit an entry.
 bind . <F5> {toggleContextPreview; break}
+bind . <F6> {toggleCompactReadingLayout; break}
 bind . <F8> {toggleTranscriptTools; break}
 foreach {key action} {plus larger equal larger minus smaller 0 reset} {
     bind .log <Control-KeyPress-$key> "zoomTranscript $action; break"

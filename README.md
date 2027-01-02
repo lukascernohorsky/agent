@@ -766,6 +766,13 @@ The pane shows the filename, original byte count and literal paged text.
 a canceled chooser or unsuccessful refresh leaves the previous snapshot
 untouched. No file is automatically reread or included in a prompt. This is
 the pinned snapshot stage, not automatic output/file following.
+**F6** toggles the independent compact reading layout. It moves the existing
+Latest/update indicator alongside the status, puts Wrap/Follow in Transcript
+actions, and hides the search toolbar until **Ctrl+F** (Command+F on macOS),
+Find transcript, or an explicit search action reveals it. Escape in the
+search field or **Hide search** returns to the compact view. The search
+query and marks, draft, reading position and pinned preview remain intact;
+the existing F5 preview and F8 optional-tool choices are not changed.
 Uncheck **Transcript tools** (F8 anywhere in the window) to collapse the
 optional navigation, export and font panels and give the transcript more
 space. The prompt, send control, search, retention, wrap and follow stay

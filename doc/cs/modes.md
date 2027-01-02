@@ -88,7 +88,13 @@ explicitní testovací cíl, nikoli pro aplikaci.
 ## Boční náhled GUI
 
 F5 nezávisle zobrazí/skryje pravý panel pouze pro čtení; F8 nadále
-zmenšuje panely nástrojů přepisu. V nabídce Transcript actions lze
+zmenšuje panely nástrojů přepisu. F6 přepíná samostatné kompaktní
+rozložení pro čtení: ukazatel Latest přesune vedle stavu, volby Wrap
+a Follow ponechá v nabídce Transcript actions a dočasně skryje hledání.
+Ctrl+F (na macOS také Command+F), Find transcript nebo výslovný příkaz
+hledání jej znovu zobrazí. Escape ve vyhledávacím poli či Hide search
+vrátí kompaktní zobrazení. Dotaz, značky, koncept, pozice čtení a připnutý
+náhled se při změně rozložení zachovají; volby F5/F8 se nemění. V nabídce Transcript actions lze
 připnout výběr přepisu, v Draft pak aktuální nebo odložený koncept.
 Připnutý snímek zachovává přesný text (do 1 MiB); Previous/Next
 prochází menší nativní stránky a F5 zachová i pozici. Clear odstraní

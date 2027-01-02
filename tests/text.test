@@ -29,6 +29,19 @@ test composer-page-unicode-boundaries {Bound native pages without splitting supp
         [expr {$tailLast == $n && $tailFirst < $tailLast}] \
         [::agent::composerPageSpan "short \u010d" 2]
 } -result {1 1 1 {0 7}}
+test compact-reading-plan {F6 layout, explicit search reveal and F8 tools are orthogonal} -body {
+    set rows {}
+    foreach compact {0 1} {
+        foreach search {0 1} {
+            foreach tools {0 1} {
+                set plan [::agent::readingLayoutPlan $compact $search $tools]
+                lappend rows [list [dict get $plan reading] [dict get $plan search] \
+                    [dict get $plan tools] [dict get $plan compactStatus]]
+            }
+        }
+    }
+    set rows
+} -result {{1 1 0 0} {1 1 1 0} {1 1 0 0} {1 1 1 0} {0 0 0 1} {0 0 1 1} {0 1 0 1} {0 1 1 1}}
 test context-preview-pages {Pin exact bounded Unicode snapshot, preserving all page bytes} -body {
     set cases 0
     foreach original [list "short \u010d" "[string repeat a 1023]$emoji[string repeat b 4200]\r\n\u010d" \

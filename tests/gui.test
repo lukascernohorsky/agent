@@ -3838,5 +3838,91 @@ test agent-gui-side-file-preview {Explicit file chooser and refresh pin exact pa
     set parkedPrompt {}
     clearTranscript
 } -result {1 1 1 1 1 1 1 1 1}
+test agent-gui-compact-reading {F6 compacts reading chrome, F5/F8 independent, search reveal and pending input remain exact} -setup {
+    clearTranscript
+    clearPromptModel
+    clearContextPreview
+    if {$contextPreviewVisible} {toggleContextPreview}
+    set oldGeometry [wm geometry .]
+    set showTranscriptTools 1
+    set compactLayout 0
+    compactLayoutChanged
+    updateTranscriptTools
+    set followTranscript 0
+    wm geometry . 1000x700
+    logText [string repeat "line needle\n" 300]
+    set transcriptQuery needle
+    .search.next invoke
+    .search.all invoke
+    set composerText "draft \u010d"
+    pinContextPreview current
+    set selectionText [.log get 1.0 end-1c]
+    .log tag add sel 1.0 1.4
+    .log yview 40.0
+    set counters [list $completed $failedRequests $rejected $channel]
+    update
+    focus -force .prompt
+    update
+} -body {
+    if {[focus] ne ".prompt"} {error "Composer did not gain keyboard focus"}
+    set top [.log index @0,0]
+    set height [winfo height .log]
+    set cur [.log tag ranges searchMatch]
+    set all [.log tag ranges allMatches]
+    set sel [.log tag ranges sel]
+    set preview [.contextPreview.body get 1.0 end-1c]
+    event generate .prompt <KeyPress-F6>
+    update
+    set compact [expr {$compactLayout && ![winfo ismapped .reading] && ![winfo ismapped .search] &&
+        [winfo ismapped .compactStatus] && [winfo ismapped .latest] && [winfo ismapped .status] &&
+        [winfo height .log]>$height && [winfo ismapped .contextPreview] &&
+        [winfo ismapped .nav] && [focus] eq ".prompt"}]
+    set preserved [expr {[.log index @0,0] eq $top && [.log tag ranges sel] eq $sel &&
+        [.log tag ranges searchMatch] eq $cur && [.log tag ranges allMatches] eq $all &&
+        [.log get 1.0 end-1c] eq $selectionText && !$followTranscript &&
+        [.contextPreview.body get 1.0 end-1c] eq $preview}]
+    event generate .prompt <KeyPress-F8>
+    update
+    set independentTools [expr {$compactLayout && !$showTranscriptTools &&
+        ![winfo ismapped .nav] && [winfo ismapped .contextPreview]}]
+    event generate .prompt <KeyPress-F5>
+    update
+    set independentPreview [expr {$compactLayout && !$showTranscriptTools && !$contextPreviewVisible &&
+        ![winfo ismapped .contextPreview]}]
+    event generate .prompt <Control-KeyPress-f>
+    update
+    set revealed [expr {$compactLayout && [winfo ismapped .search] &&
+        [winfo ismapped .search.hide] && [focus] eq ".search.query" &&
+        [.search.query get] eq "needle"}]
+    event generate .search.query <KeyPress-Escape>
+    update
+    set hidden [expr {$compactLayout && ![winfo ismapped .search] && [focus] eq ".log"}]
+    event generate .log <KeyPress-F6>
+    update
+    set restored [expr {!$compactLayout && [winfo ismapped .reading] && [winfo ismapped .search] &&
+        ![winfo ismapped .search.hide] && ![winfo ismapped .compactStatus] &&
+        [winfo ismapped .status] && [winfo ismapped .latest] && !$showTranscriptTools &&
+        ![winfo ismapped .nav] && !$contextPreviewVisible}]
+    event generate .log <KeyPress-F5>
+    update
+    set previewRestored [expr {[winfo ismapped .contextPreview] &&
+        [.contextPreview.body get 1.0 end-1c] eq $preview}]
+    list $compact $preserved $independentTools $independentPreview $revealed $hidden $restored $previewRestored \
+        [expr {$composerText eq "draft \u010d" && [.log get 1.0 end-1c] eq $selectionText &&
+            [.log tag ranges searchMatch] eq $cur && [.log tag ranges allMatches] eq $all &&
+            $counters eq [list $completed $failedRequests $rejected $channel]}]
+} -cleanup {
+    set compactLayout 0
+    compactLayoutChanged
+    clearContextPreview
+    if {$contextPreviewVisible} {toggleContextPreview}
+    set showTranscriptTools 1
+    updateTranscriptTools
+    set followTranscript 1
+    set transcriptQuery {}
+    clearPromptModel
+    clearTranscript
+    wm geometry . $oldGeometry
+} -result {1 1 1 1 1 1 1 1 1}
 source [file join $root tests gui-test-finish.tcl]
 finishGuiTests
