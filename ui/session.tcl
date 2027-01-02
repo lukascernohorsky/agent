@@ -19,25 +19,110 @@ proc ::agent::session::supported {exe} {
 # Verify the bounded archive framing against the transaction metadata;
 # the native archive codec also independently checks identity and content
 # before every resumed/send request. Do not interpret message contents.
-proc ::agent::session::archiveMatches {archive turns bytes} {
+# Index the canonical archive without reinterpreting message contents.
+# The native codec remains responsible for complete import/identity checks.
+proc ::agent::session::archiveLayout {archive turns bytes} {
+    variable archiveLimit
     set size [string length $archive]
-    if {$size<18 || [string range $archive 0 7] ne "AGSESS1\n" ||
+    if {$size<18 || $size>$archiveLimit || $turns<0 || $turns>128 ||
+        $bytes<0 || $bytes>1048576 || [string range $archive 0 7] ne "AGSESS1\n" ||
         [string index $archive 8] ni {O L} ||
         [binary scan $archive @9I modelBytes]!=1 || $modelBytes<1 || $modelBytes>1024 ||
-        17+$modelBytes>$size} {return 0}
+        17+$modelBytes>$size} {error "Invalid session archive layout"}
+    set provider [expr {[string index $archive 8] eq "O" ? "ollama" : "llama"}]
+    set model [string range $archive 13 [expr {12+$modelBytes}]]
     set offset [expr {13+$modelBytes}]
-    if {[binary scan $archive @${offset}I count]!=1 || $count!=2*$turns} {return 0}
+    if {[binary scan $archive @${offset}I count]!=1 || $count!=2*$turns} {error "Invalid session archive count"}
     incr offset 4
     set used 0
+    set entries {}
     for {set i 0} {$i<$count} {incr i} {
         if {$offset+4>$size || [binary scan $archive @${offset}I n]!=1 ||
-            $n<0 || $n>$bytes-$used || (!($i%2) && !$n)} {return 0}
+            $n<0 || $n>$bytes-$used || (!($i%2) && !$n)} {error "Invalid session archive entry"}
         incr offset 4
-        if {$n>$size-$offset} {return 0}
+        if {$n>$size-$offset} {error "Truncated session archive"}
+        lappend entries [list $offset $n]
         incr offset $n
         incr used $n
     }
-    return [expr {$offset==$size && $used==$bytes}]
+    if {$offset!=$size || $used!=$bytes} {error "Invalid session archive size"}
+    return [dict create provider $provider model $model entries $entries]
+}
+proc ::agent::session::archiveMatches {archive turns bytes} {
+    expr {![catch {archiveLayout $archive $turns $bytes}]}
+}
+# Safe literal text may be displayed exactly. Binary, invalid UTF-8, NUL,
+# CR and other control bytes are represented reversibly, never emitted to
+# the terminal or interpreted as instructions. Keep each escaped page small.
+proc ::agent::session::archiveText {raw} {
+    if {![catch {::agent::decodeDraftFile $raw} text] &&
+        ![regexp {[\x00-\x08\x0b-\x1f\x7f-\x9f]} $text]} {
+        return [list text $text]
+    }
+    return [list escaped {}]
+}
+proc ::agent::session::escapeBytes {raw} {
+    regsub -all {..} [binary encode hex $raw] {\\x&}
+}
+proc ::agent::session::archiveIdentity {state} {
+    set info [archiveLayout [dict get $state archive] [dict get $state turns] [dict get $state bytes]]
+    set raw [dict get $info model]
+    lassign [archiveText $raw] kind model
+    if {$kind eq "escaped"} {set model [escapeBytes $raw];append model " (escaped bytes)"}
+    return [dict create provider [dict get $info provider] model $model turns [dict get $state turns] bytes [dict get $state bytes]]
+}
+proc ::agent::session::archiveMessageView {state turn role} {
+    if {![regexp {^[1-9][0-9]{0,2}$} $turn] || $turn>[dict get $state turns] ||
+        $role ni {user assistant}} {error "Choose an existing session turn and user or assistant"}
+    set archive [dict get $state archive]
+    set info [archiveLayout $archive [dict get $state turns] [dict get $state bytes]]
+    set index [expr {2*($turn-1)+($role eq "assistant")}]
+    lassign [lindex [dict get $info entries] $index] offset n
+    set raw [string range $archive $offset [expr {$offset+$n-1}]]
+    lassign [archiveText $raw] kind text
+    if {$kind eq "text"} {
+        lassign [::agent::contextPreviewPages $text] status pages
+        if {$status eq "empty"} {set pages [list {}]} elseif {$status ne "ready"} {error "Invalid archive preview size"}
+    } else {
+        set pages {}
+        for {set start 0} {$start<$n} {incr start 512} {
+            lappend pages [escapeBytes [string range $raw $start [expr {$start+511}]]]
+        }
+    }
+    return [dict create turn $turn role $role bytes $n kind $kind pages $pages]
+}
+# Repaint ordinary restored messages in their original turn order. Keep
+# exceptionally long lines/messages out of the native Text widget; the
+# exact original bytes remain available in the paged history viewer.
+proc ::agent::session::archiveTranscriptRows {state} {
+    if {[dict get $state archive] eq {}} {return {}}
+    set archive [dict get $state archive]
+    set info [archiveLayout $archive [dict get $state turns] [dict get $state bytes]]
+    set rows {};set i 0
+    foreach entry [dict get $info entries] {
+        lassign $entry offset n
+        set turn [expr {$i/2+1}]
+        set role [expr {$i%2 ? "Response" : "Prompt"}]
+        set label [expr {$i%2 ? "Agent" : "You"}]
+        set raw [string range $archive $offset [expr {$offset+$n-1}]]
+        set show 0
+        if {$n<=16384} {
+            lassign [archiveText $raw] kind text
+            if {$kind eq "escaped" && $n<=512} {set text [escapeBytes $raw];append label " (escaped bytes)"}
+            if {$kind eq "text" || $n<=512} {
+                set show 1
+                set lines [split $text \n]
+                if {[llength $lines]>256} {set show 0}
+                foreach line $lines {
+                    if {[string length $line]>2048} {set show 0;break}
+                }
+            }
+        }
+        if {!$show} {set text "\[Archived turn $turn: $n bytes; use session history preview for complete text\]"}
+        lappend rows [list $role [::agent::withFinalNewline "$label: $text"]]
+        incr i
+    }
+    return $rows
 }
 proc ::agent::session::parse {raw} {
     variable frameLimit
@@ -143,4 +228,12 @@ proc ::agent::session::validateTurn {previous prompt next} {
         error "Native session did not commit exactly one complete turn"
     }
     return $next
+}
+proc ::agent::session::archiveTurnSizes {state} {
+    set info [archiveLayout [dict get $state archive] [dict get $state turns] [dict get $state bytes]]
+    set rows {};set turn 0
+    foreach {user assistant} [dict get $info entries] {
+        lappend rows [list [incr turn] [lindex $user 1] [lindex $assistant 1]]
+    }
+    return $rows
 }

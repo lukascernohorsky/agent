@@ -198,18 +198,38 @@ Clear transcript is display-only; use New session to explicitly reset context.
 
 Save creates a new local plaintext archive (private conversation data) and
 never overwrites a file. Resume validates the entire archive and exact
-provider/model in an empty session, without a provider request. Before the
-next explicit Send the frontend shows the resumed turn count; the full archived
-history is included in that request, even though prior rows are not repainted
-in the current transcript. The format is compatible with native CLI history
+provider/model in an empty session, without a provider request. Before the next explicit Send the frontend shows the resumed turn count and
+restores the archived conversation into the bounded transcript in original
+turn/role order. Ordinary UTF-8 messages are displayed literally. For safe
+display, invalid UTF-8, NUL, CR and other control bytes are represented as
+reversible `\xNN` bytes. Exceptionally long messages (over 16 KiB, 2048
+characters in a line, or 256 display lines; escaped messages over 512 raw
+bytes) are represented by a clearly marked turn/byte-count notice instead
+of overwhelming the native transcript. The standard transcript line/byte
+retention still applies; the canonical archive is unchanged and the complete
+history is included in the next explicit Send.
+
+The GUI Session menu **View session history...** opens an immutable
+read-only snapshot of current history; **Preview archive...** chooses a
+same-provider/model archive without resuming or replacing the current session.
+The viewer shows provider/model, turn count, turn number, role and original byte
+count. Choose User/Assistant or Previous/Next turn, then inspect complete
+bounded pages in the F5 dock. Terminal/TUI equivalents are
+`/session-history`, `/session-turn N user|assistant [PAGE]`,
+`/session-preview PATH` and `/session-current`. TUI displays the selected page
+in its read-only dock (ordinary preview scrolling/F5 still works).
+Previewing never alters the active archive, draft, transcript selection,
+or sends a request. Explicit Resume replaces the previous display, retaining
+the draft; it does not pretend the previous transcript's selection belongs
+to the restored rows. The format is compatible with native CLI history
 archives; token measurements are not stored and are unknown after resume.
 The current conversation is kept in memory, with temporary local archive input
 for native requests; no automatic persistent save or startup restore is enabled.
 The GUI and TUI require the matching native executable; old one-shot modes
 remain available without it. Native CLI/headless remains independent of Tk.
 
-This is the conversational-session milestone. A reviewable workspace/tool
-interface, explicit tool approvals, richer archive browsing, native GUI model
+This is the conversational-session and local history-reading milestone. A
+reviewable workspace/tool interface, explicit tool approvals, native GUI model
 catalog discovery and verified remote cancellation remain separate future
 work; none is silently enabled by session mode.
 

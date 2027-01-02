@@ -35,6 +35,15 @@ foreach provider {ollama llama} {
         set resumed [::agent::session::readArchive $exe $provider demo $archive]
         check {[dict get $resumed archive] eq [dict get $second archive] &&
             [dict get $resumed turns]==2 && [dict get $resumed known]==0} "Reopened archive changed"
+        set identity [::agent::session::archiveIdentity $resumed]
+        set rows [::agent::session::archiveTranscriptRows $resumed]
+        check {[dict get $identity provider] eq $provider && [dict get $identity model] eq "demo" &&
+            [dict get $identity turns]==2 &&
+            $rows eq [list [list Prompt "You: first\n"] [list Response "Agent: first reply \u010d\n"] \
+                [list Prompt "You: second\n"] [list Response "Agent: second reply\n"]]} "Actual native archive restored rows differ"
+        set view [::agent::session::archiveMessageView $resumed 2 assistant]
+        check {[join [dict get $view pages] {}] eq "second reply" &&
+            [dict get $resumed archive] eq [dict get $second archive]} "Read-only archive turn changed data"
         check {[catch {::agent::session::readArchive $exe $provider other $archive}]} "Mismatched model accepted"
         set third [::agent::session::runTurn $command $resumed third]
         check {[dict get $third turns]==3 && [dict get $third reply] eq "third reply"} "Resume did not retain both prior pairs"
@@ -44,15 +53,19 @@ foreach provider {ollama llama} {
         check {[dict get $literal reply] eq "literal reply"} "Literal multiline prompt was interpreted"
         check {[catch {::agent::session::runTurn $command $empty large}]} "History overflow frame published"
         close [file tempfile saved];file delete -- $saved
+        close [file tempfile firstSaved];file delete -- $firstSaved
         try {
-            set input "first\nfail\nsecond\n/session-info\n/session-save [list $saved]\n/session-new\n/session-resume [list $saved]\nthird\n/session-info\n/quit\n"
+            set input "first\n/session-save [list $firstSaved]\nfail\nsecond\n/session-preview [list $firstSaved]\n/session-turn 1 assistant\n/session-current\n/session-history\n/session-info\n/session-save [list $saved]\n/session-new\n/session-resume [list $saved]\n/transcript\nthird\n/session-info\n/quit\n"
             set rc [catch {::agent::execUtf8 [list [info nameofexecutable] -encoding utf-8 [file join $root ui terminal.tcl] --session {*}$command] $input 1} report opts]
             check {$rc && [lindex [dict get $opts -errorcode] 2]==1 &&
                 [string first "third reply" $report]>=0 && [string first "Session: 3 turns" $report]>=0 &&
                 [string first "Session resumed locally: 2 turns" $report]>=0 &&
                 [string first "Session archive saved" $report]>=0 &&
+                [string first "Turn 1 assistant | page 1/1" $report]>=0 &&
+                [string first "Archive: $provider / demo | 2 turns" $report]>=0 &&
+                [string first "You: first\nAgent: first reply \u010d\nYou: second\nAgent: second reply\n" $report]>=0 &&
                 [string first "Request failed" $report]>=0} "Terminal session transaction/exit behavior differs"
-        } finally {file delete -- $saved}
+        } finally {file delete -- $saved $firstSaved}
     } finally {file delete -- $archive}
     puts "PASS: native session transactions and terminal entry ($provider/$mode), exact multi-turn context, rollback, private archive and usage; no network"
 }

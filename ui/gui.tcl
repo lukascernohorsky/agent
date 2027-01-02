@@ -28,6 +28,9 @@ if {$sessionEnabled && (![::agent::session::modelValid $model] || ![::agent::ses
 }
 set sessionState [::agent::session::empty]
 set sessionRevision 0
+set sessionArchiveView {}
+set sessionArchiveTurn 1
+set sessionArchiveRole user
 set sessionInputPath {}
 proc captureReadingWidget {widget} {
     set values {}
@@ -117,6 +120,7 @@ set contextPreviewIndex 0
 set contextPreviewScope {}
 set latestResponseSnapshot {}
 set contextPreviewResponseBytes 0
+set contextPreviewArchiveBytes 0
 set contextPreviewFile {}
 set contextPreviewRevision 0
 wm title . "Agent"
@@ -251,6 +255,8 @@ if {$sessionEnabled} {
     .sessionBar.menu.items add command -label "New session..." -command newGuiSession
     .sessionBar.menu.items add command -label "Save session..." -command saveGuiSession
     .sessionBar.menu.items add command -label "Resume session..." -command resumeGuiSession
+    .sessionBar.menu.items add command -label "View session history..." -command [list openGuiArchiveView current]
+    .sessionBar.menu.items add command -label "Preview archive..." -command [list openGuiArchiveView file]
     .sessionBar.menu.items add command -label "Choose model..." -command openSessionModel
     ttk::label .sessionBar.summary -text ""
     ttk::button .sessionBar.discard -text "Discard pending result" -command discardSessionResult -state disabled
@@ -395,6 +401,9 @@ proc renderContextPreview {} {
     if {$::contextPreviewScope eq "file"} {
         if {[dict get $::contextPreviewFile bytes]==0} {set pageLabel "Empty file"}
         append pageLabel " | [dict get $::contextPreviewFile bytes] B"
+    } elseif {$::contextPreviewScope eq "archive"} {
+        if {$::contextPreviewArchiveBytes==0} {set pageLabel "Empty message"}
+        append pageLabel " | $::contextPreviewArchiveBytes B"
     } elseif {$::contextPreviewScope in {response follow-response}} {
         if {!$count} {
             set pageLabel "Waiting for a completed response"
@@ -422,6 +431,7 @@ proc clearContextPreview {} {
     set ::contextPreviewScope {}
     set ::contextPreviewFile {}
     set ::contextPreviewResponseBytes 0
+    set ::contextPreviewArchiveBytes 0
     incr ::contextPreviewRevision
     .contextPreview.title configure -text "Context preview"
     renderContextPreview
@@ -1118,7 +1128,7 @@ proc clearTranscript {} {
     global channel discardedTranscriptLines transcriptBookmarks
     if {$channel ne ""} return
     set ::latestResponseSnapshot {}
-    if {$::contextPreviewScope in {selection response follow-response}} {clearContextPreview}
+    if {$::contextPreviewScope in {selection response follow-response archive}} {clearContextPreview}
     .log configure -state normal
     .log delete 1.0 end
     .log configure -state disabled
@@ -2639,6 +2649,7 @@ proc newGuiSession {} {
     if {![winfo exists .] || $::channel ne {} || $revision!=$::sessionRevision} {return 0}
     set ::sessionState [::agent::session::empty]
     incr ::sessionRevision
+    closeGuiArchiveView
     clearTranscript
     updateGuiSessionStatus
     .status configure -text "New session (draft retained)"
@@ -2662,15 +2673,105 @@ proc resumeGuiSession {} {
     set revision $::sessionRevision
     set path [tk_getOpenFile -parent . -title "Resume private conversation archive"]
     if {$path eq {} || $::channel ne {} || $revision!=$::sessionRevision} {return 0}
-    if {[catch {::agent::session::readArchive $::exe $::provider $::model $path} next]} {
+    if {[catch {
+        set next [::agent::session::readArchive $::exe $::provider $::model $path]
+        set rows [::agent::session::archiveTranscriptRows $next]
+    }]} {
         .status configure -text "Resume refused (invalid archive or provider/model differs)";return 0
     }
     set ::sessionState $next
     incr ::sessionRevision
-    clearTranscript
+    closeGuiArchiveView
+    restoreGuiArchiveRows $rows
     logText "Resumed [dict get $next turns] archived turns. Prior messages will be included in the next explicit Send.\n"
     updateGuiSessionStatus
     .status configure -text "Session resumed locally"
+    return 1
+}
+# Restoring the local transcript uses the same bounded reading retention
+# and outline metadata as new messages, without sending anything.
+proc restoreGuiArchiveRows {rows} {
+    clearTranscript
+    set follow $::followTranscript
+    set ::followTranscript 0
+    try {
+        foreach row $rows {lassign $row role text;logText $text $role}
+    } finally {set ::followTranscript $follow}
+    resetPendingTranscriptUpdates
+    if {$follow} {scrollFollowingTranscript} else {.log yview moveto 0}
+}
+proc closeGuiArchiveView {} {
+    set ::sessionArchiveView {}
+    if {[winfo exists .sessionArchive]} {destroy .sessionArchive}
+}
+proc showGuiArchiveTurn {} {
+    if {$::sessionArchiveView eq {} || ![winfo exists .sessionArchive]} {return 0}
+    if {[catch {::agent::session::archiveMessageView $::sessionArchiveView $::sessionArchiveTurn $::sessionArchiveRole} view]} {
+        .sessionArchive.feedback configure -text "Choose an existing turn";return 0
+    }
+    set ::contextPreviewScope archive
+    set ::contextPreviewFile {}
+    set ::contextPreviewResponseBytes 0
+    set ::contextPreviewArchiveBytes [dict get $view bytes]
+    set ::contextPreviewPages [dict get $view pages]
+    set ::contextPreviewIndex 0
+    incr ::contextPreviewRevision
+    set kind [expr {[dict get $view kind] eq "escaped" ? " (escaped bytes)" : ""}]
+    .contextPreview.title configure -text "Turn [dict get $view turn]: [dict get $view role]$kind"
+    renderContextPreview
+    if {!$::contextPreviewVisible} {toggleContextPreview}
+    .sessionArchive.feedback configure -text "Turn [dict get $view turn] / [dict get $::sessionArchiveView turns]; [dict get $view bytes] bytes$kind"
+    return 1
+}
+proc stepGuiArchiveTurn {delta} {
+    if {![regexp {^[1-9][0-9]{0,2}$} $::sessionArchiveTurn]} {return 0}
+    set next [expr {$::sessionArchiveTurn+$delta}]
+    if {$next<1 || $next>[dict get $::sessionArchiveView turns]} {return 0}
+    set ::sessionArchiveTurn $next
+    return [showGuiArchiveTurn]
+}
+proc openGuiArchiveView {source} {
+    if {!$::sessionEnabled || $::channel ne {}} {return 0}
+    if {$source eq "file"} {
+        set revision $::sessionRevision
+        set path [tk_getOpenFile -parent . -title "Preview private conversation archive (read-only)"]
+        if {$path eq {} || $::channel ne {} || $revision!=$::sessionRevision} {return 0}
+        if {[catch {::agent::session::readArchive $::exe $::provider $::model $path} state]} {
+            .status configure -text "Archive preview refused (invalid or provider/model differs)";return 0
+        }
+    } elseif {$source eq "current"} {
+        set state $::sessionState
+    } else {return 0}
+    if {![dict get $state turns] || [catch {::agent::session::archiveIdentity $state} identity]} {
+        .status configure -text "No archived turns available";return 0
+    }
+    set ::sessionArchiveView $state
+    set ::sessionArchiveTurn 1
+    set ::sessionArchiveRole user
+    if {![winfo exists .sessionArchive]} {
+        toplevel .sessionArchive
+        wm title .sessionArchive "Session history (read-only)"
+        wm transient .sessionArchive .
+        wm protocol .sessionArchive WM_DELETE_WINDOW closeGuiArchiveView
+        ttk::label .sessionArchive.identity -text ""
+        ttk::label .sessionArchive.turnLabel -text Turn
+        ttk::entry .sessionArchive.turn -textvariable ::sessionArchiveTurn -width 6
+        ttk::radiobutton .sessionArchive.user -text User -variable ::sessionArchiveRole -value user -command showGuiArchiveTurn
+        ttk::radiobutton .sessionArchive.assistant -text Assistant -variable ::sessionArchiveRole -value assistant -command showGuiArchiveTurn
+        ttk::button .sessionArchive.previous -text Previous -command [list stepGuiArchiveTurn -1]
+        ttk::button .sessionArchive.next -text Next -command [list stepGuiArchiveTurn 1]
+        ttk::button .sessionArchive.show -text "Show in preview" -command showGuiArchiveTurn
+        ttk::button .sessionArchive.close -text Close -command closeGuiArchiveView
+        ttk::label .sessionArchive.feedback -text ""
+        grid .sessionArchive.identity -row 0 -column 0 -columnspan 4 -sticky w
+        grid .sessionArchive.turnLabel .sessionArchive.turn .sessionArchive.user .sessionArchive.assistant -row 1 -sticky w
+        grid .sessionArchive.previous .sessionArchive.next .sessionArchive.show .sessionArchive.close -row 2 -sticky ew
+        grid .sessionArchive.feedback -row 3 -column 0 -columnspan 4 -sticky w
+        bind .sessionArchive.turn <Return> {showGuiArchiveTurn; break}
+    }
+    .sessionArchive.identity configure -text "[dict get $identity provider] / [dict get $identity model] | [dict get $identity turns] turns"
+    raise .sessionArchive
+    showGuiArchiveTurn
     return 1
 }
 proc openSessionModel {} {

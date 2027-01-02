@@ -152,12 +152,28 @@ zobrazení; kontext resetuje New session.
 
 Uložení vytváří výhradně nový místní nešifrovaný archiv soukromé
 konverzace. Obnovení v prázdné relaci plně ověří formát, poskytovatele
-a model bez vzdáleného požadavku. Zobrazí počet obnovených dvojic;
-předchozí řádky se zatím nevykreslí zpět, ale při dalším výslovném
-Send jsou součástí kontextu. Formát je kompatibilní s archivy nativního
+a model bez vzdáleného požadavku. Zobrazí počet obnovených dvojic a obnoví jejich řádky v původním pořadí
+rolí. Běžný UTF-8 text zůstane doslovný; neplatné UTF-8, NUL, CR a další
+řídicí bajty se bezpečně zobrazí vratně jako `\xNN`. Výjimečně dlouhá
+zpráva (nad 16 KiB, řádek nad 2048 znaků, více než 256 zobrazovaných řádků
+nebo escapovaná zpráva nad 512 původních bajtů) dostane jasné označení
+dvojice a velikosti. Obvyklý limit přepisu platí, celý přesný archiv se
+nemění a při dalším výslovném Send je součástí kontextu.
+
+Nabídka Session nabízí **View session history...** pro neměnný náhled
+aktuální historie a **Preview archive...** pro výběr archivu se stejným
+poskytovatelem a modelem bez jeho obnovení. Zobrazí identitu, číslo
+dvojice, roli a původní bajty; User/Assistant a Previous/Next vybírají
+zprávu, jednotlivé úplné stránky jsou v panelu F5. V terminálu/TUI slouží
+`/session-history`, `/session-turn N user|assistant [PAGE]`,
+`/session-preview PATH` a `/session-current`. TUI zobrazí zvolenou
+stránku v náhledu s obvyklým posunem a F5. Náhled nemění aktivní
+konverzaci, koncept ani výběr přepisu a nic neodesílá. Výslovné Resume
+nahradí předchozí zobrazení, zachová koncept, ale záměrně nepřenáší
+výběr ze starého přepisu na jiné řádky. Formát je kompatibilní s archivy nativního
 CLI, měření tokenů se do něj neukládá. Relace je v paměti, pro nativní
 požadavek používá místní dočasný archiv; automatické trvalé ukládání
 ani obnovení při startu není zapnuté. CLI/headless nemá novou závislost
-na Tk. GUI katalog modelů, detailní prohlížení archivu, ověřené
-vzdálené zrušení a nástroje s výslovným schvalováním patří do dalších
+na Tk. GUI katalog modelů, ověřené vzdálené zrušení a nástroje s výslovným
+schvalováním patří do dalších
 oddělených etap.

@@ -34,6 +34,52 @@ test native-session-frame-guards {Malformed header, lengths and inconsistent usa
     list [binary encode hex [dict get $state archive]] $rejects [catch {::agent::session::validateTurn [::agent::session::empty] text $state}]
 } -result {414753455353310a4f000000016d00000000 {1 1 1 1 1 1 1} 1}
 set emoji [encoding convertfrom utf-8 [binary format H* f09f9880]]
+# Canonical archive shapes without contacting a provider; native fixtures
+# independently verify the exact same parser against saved/resumed sessions.
+proc archiveReadingFixture {messages} {
+    set archive "AGSESS1\nO[binary format I 4]demo[binary format I [llength $messages]]"
+    set bytes 0
+    foreach raw $messages {
+        set n [string length $raw]
+        append archive [binary format I $n] $raw
+        incr bytes $n
+    }
+    return [dict create archive $archive turns [expr {[llength $messages]/2}] bytes $bytes]
+}
+test session-archive-reading {Restored roles and literal UTF-8, reversible binary bytes, bounded long-message pages} -body {
+    set user [encoding convertto utf-8 "First \u010d\n"]
+    set binary [binary format H* 61001bff]
+    set long [encoding convertto utf-8 "[string repeat a 1023]$emoji[string repeat b 4200]"]
+    set state [archiveReadingFixture [list $user $binary $long {}]]
+    set identity [::agent::session::archiveIdentity $state]
+    set first [::agent::session::archiveMessageView $state 1 user]
+    set escaped [::agent::session::archiveMessageView $state 1 assistant]
+    set large [::agent::session::archiveMessageView $state 2 user]
+    set empty [::agent::session::archiveMessageView $state 2 assistant]
+    set rows [::agent::session::archiveTranscriptRows $state]
+    list [dict get $identity provider] [dict get $identity model] [dict get $identity turns] \
+        [expr {[encoding convertto utf-8 [join [dict get $first pages] {}]] eq $user}] \
+        [dict get $escaped kind] [join [dict get $escaped pages] {}] \
+        [expr {[encoding convertto utf-8 [join [dict get $large pages] {}]] eq $long &&
+            [llength [dict get $large pages]]>1}] [dict get $empty pages] \
+        [lmap row $rows {lindex $row 0}] [expr {[lindex $rows 0 1] eq "You: First \u010d\n"}] \
+        [expr {[string first "Agent (escaped bytes):" [lindex $rows 1 1]]==0}] \
+        [expr {[string first "Archived turn 2" [lindex $rows 2 1]]>=0}] \
+        [catch {::agent::session::archiveMessageView $state 0 user}] \
+        [catch {::agent::session::archiveMessageView $state 3 assistant}]
+} -result [list ollama demo 2 1 escaped {\x61\x00\x1b\xff} 1 [list {}] {Prompt Response Prompt Response} 1 1 1 1 1]
+test session-archive-escaped-pages {Oversized binary message stays bounded and every source byte remains recoverable} -body {
+    set raw [binary format H* [string repeat 001bff61 400]]
+    set state [archiveReadingFixture [list input $raw]]
+    set view [::agent::session::archiveMessageView $state 1 assistant]
+    set pages [dict get $view pages]
+    set bounded 1
+    foreach page $pages {if {[string length $page]>2048} {set bounded 0}}
+    set hex [string map [list {\x} {}] [join $pages {}]]
+    list $bounded [llength $pages] [expr {$hex eq [binary encode hex $raw]}] \
+        [dict get $view bytes] [::agent::session::archiveTurnSizes $state]
+} -result {1 4 1 1600 {{1 5 1600}}}
+
 test composer-page-unicode-boundaries {Bound native pages without splitting supplementary text or losing exact bytes} -body {
     set text "[string repeat a 1023]$emoji[string repeat b 4200]\u010d"
     set n [string length $text]

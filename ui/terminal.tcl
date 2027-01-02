@@ -61,6 +61,8 @@ if {$sessionEnabled && (![::agent::session::modelValid $model] || ![::agent::ses
     exit 2
 }
 set sessionState [::agent::session::empty]
+set sessionArchiveView {}
+set tuiArchivePage {}
 proc toggleTuiPreview {} {
     global tuiPreviewMode tuiPreviewSaved
     if {$tuiPreviewMode eq "off"} {
@@ -85,6 +87,10 @@ proc currentTuiPreview {{offset {}}} {
     global transcript bookmarkBase discarded transcriptPageAnchor draft
     global tuiPreviewMode tuiPreviewPin tuiPreviewOffset tuiPreviewOutput tuiPreviewFile tuiLastOutput
     if {$offset eq {}} {set offset $tuiPreviewOffset}
+    if {$tuiPreviewMode eq "archive" && $::tuiArchivePage ne {}} {
+        return [list [dict get $::tuiArchivePage title] \
+            [::agent::tui::pageRows [dict get $::tuiArchivePage text] $offset "Empty message"]]
+    }
     return [::agent::tui::preview $tuiPreviewMode $tuiPreviewPin $offset \
         $transcript $bookmarkBase $discarded $transcriptPageAnchor $draft $tuiPreviewOutput \
         $tuiPreviewFile $tuiLastOutput]
@@ -109,6 +115,57 @@ proc selectedTuiFile {} {
     global tuiPreviewMode tuiPreviewSaved tuiPreviewFile
     return [expr {$tuiPreviewFile ne {} &&
         ($tuiPreviewMode eq "file" || ($tuiPreviewMode eq "off" && $tuiPreviewSaved eq "file"))}]
+}
+proc resetTerminalArchiveView {} {
+    set ::sessionArchiveView {}
+    set ::tuiArchivePage {}
+    if {$::tuiPreviewMode eq "archive"} {selectTuiPreview follow}
+    if {$::tuiPreviewSaved eq "archive"} {set ::tuiPreviewSaved follow}
+}
+proc selectedTerminalArchive {} {
+    return [expr {$::sessionArchiveView eq {} ? $::sessionState : $::sessionArchiveView}]
+}
+proc showTerminalArchiveHistory {} {
+    set state [selectedTerminalArchive]
+    if {![dict get $state turns]} {terminalEmit "No archived turns available";return}
+    set identity [::agent::session::archiveIdentity $state]
+    set heading "Archive: [dict get $identity provider] / [dict get $identity model]"
+    set summary "$heading | [dict get $identity turns] turns, [dict get $identity bytes] bytes (read-only)"
+    terminalEmit $summary
+    set rows [list "[dict get $identity turns] turns, [dict get $identity bytes] bytes"]
+    foreach row [::agent::session::archiveTurnSizes $state] {
+        lassign $row turn user assistant
+        set line "Turn $turn: user $user bytes, assistant $assistant bytes"
+        lappend rows $line
+        if {!$::tui} {terminalEmit $line}
+    }
+    # The TUI notice is a single visible line. Put the complete turn
+    # index into its scrollable, pinned read-only dock instead.
+    if {$::tui} {
+        set ::tuiArchivePage [dict create title $heading text [join $rows \n]]
+        selectTuiPreview archive
+    }
+}
+proc showTerminalArchiveTurn {args} {
+    if {[llength $args] ni {2 3}} {terminalEmit "Usage: /session-turn N user|assistant ?PAGE?";return}
+    lassign $args turn role page
+    if {$page eq {}} {set page 1}
+    if {![regexp {^[1-9][0-9]{0,4}$} $page] ||
+        [catch {::agent::session::archiveMessageView [selectedTerminalArchive] $turn $role} view] ||
+        $page>[llength [dict get $view pages]]} {
+        terminalEmit "Choose an existing session turn, role and page";return
+    }
+    set pages [dict get $view pages]
+    set kind [expr {[dict get $view kind] eq "escaped" ? ", escaped bytes" : ""}]
+    set title "Turn $turn $role | page $page/[llength $pages], [dict get $view bytes] bytes$kind"
+    set text [lindex $pages [expr {$page-1}]]
+    terminalEmit $title
+    if {$::tui} {
+        set ::tuiArchivePage [dict create title $title text $text]
+        selectTuiPreview archive
+    } else {
+        terminalEmit -nonewline [::agent::withFinalNewline $text]
+    }
 }
 proc renderTerminalTui {promptLabel {editOnly 0}} {
     global transcript bookmarkBase discarded transcriptPageAnchor draft
@@ -396,6 +453,7 @@ while {1} {
         terminalEmit "Row indentation: /draft-indent-lines FIRST LAST WIDTH, /draft-unindent-lines FIRST LAST WIDTH (1..16 exact spaces)."
         if {$sessionEnabled} {
             terminalEmit "Native session mode: /session-new, /session-info, /session-save PATH, /session-resume PATH, /session-model MODEL (empty session only)."
+            terminalEmit "Read-only history: /session-history, /session-turn N user|assistant ?PAGE?, /session-preview PATH, /session-current."
             terminalEmit "Each explicit prompt sends retained complete turns; transcript clear only changes the display."
         } else {
             terminalEmit "Each ordinary prompt starts an independent request; this frontend does not keep conversation history."
@@ -411,13 +469,13 @@ while {1} {
     if {[string match /session-* $prompt]} {
         if {!$sessionEnabled} {terminalEmit "Native session commands require --session";continue}
         if {$tui} {set tuiNoticeOnly 1}
-        if {![regexp {^/session-(new|info|save|resume|model)(?:[ \t]+(.*))?$} $prompt -> action arg]} {
-            terminalEmit "Usage: /session-new|info|save PATH|resume PATH|model MODEL";continue
+        if {![regexp {^/session-(new|info|save|resume|model|history|turn|preview|current)(?:[ \t]+(.*))?$} $prompt -> action arg]} {
+            terminalEmit "Usage: /session-new|info|save PATH|resume PATH|model MODEL|history|turn N ROLE ?PAGE?|preview PATH|current";continue
         }
-        if {$action in {new info} && $arg ne {}} {
+        if {$action in {new info history current} && $arg ne {}} {
             terminalEmit "Usage: /session-$action";continue
         }
-        if {$action in {save resume model}} {
+        if {$action in {save resume model preview}} {
             # One Tcl list element permits literal spaces and punctuation;
             # never evaluate or execute it.
             if {[catch {llength $arg} n] || $n!=1 || [lindex $arg 0] eq {}} {
@@ -428,12 +486,31 @@ while {1} {
         switch -- $action {
             new {
                 set sessionState [::agent::session::empty]
+                resetTerminalArchiveView
                 incr bookmarkBase [expr {$discarded+[::agent::transcriptLineCount $transcript]}]
                 set transcript {};set discarded 0;set transcriptPageAnchor 0;set transcriptBookmarks {}
                 set tuiLastOutput {};set tuiPreviewOutput {}
                 terminalEmit "New session; draft retained"
             }
             info {terminalEmit "Model: [safeText $model]";terminalEmit [::agent::session::summary $sessionState]}
+            history {showTerminalArchiveHistory}
+            turn {
+                if {[catch {llength $arg} n] || $n ni {2 3}} {
+                    terminalEmit "Usage: /session-turn N user|assistant ?PAGE?"
+                } else {showTerminalArchiveTurn {*}$arg}
+            }
+            preview {
+                if {[catch {::agent::session::readArchive $exe $provider $model $arg} state]} {
+                    terminalEmit "Archive preview refused (invalid or provider/model differs)";continue
+                }
+                resetTerminalArchiveView
+                set sessionArchiveView $state
+                showTerminalArchiveHistory
+            }
+            current {
+                resetTerminalArchiveView
+                terminalEmit "Viewing current session history"
+            }
             save {
                 if {[catch {::agent::session::saveArchive $sessionState $arg}]} {
                     terminalEmit "Session save refused or failed (new file only)"
@@ -441,13 +518,20 @@ while {1} {
             }
             resume {
                 if {[dict get $sessionState turns]} {terminalEmit "Resume requires an empty session";continue}
-                if {[catch {::agent::session::readArchive $exe $provider $model $arg} next]} {
+                if {[catch {
+                    set next [::agent::session::readArchive $exe $provider $model $arg]
+                    set rows [::agent::session::archiveTranscriptRows $next]
+                }]} {
                     terminalEmit "Resume refused (invalid archive or provider/model differs)";continue
                 }
                 set sessionState $next
+                resetTerminalArchiveView
                 incr bookmarkBase [expr {$discarded+[::agent::transcriptLineCount $transcript]}]
                 set transcript {};set discarded 0;set transcriptPageAnchor 0;set transcriptBookmarks {}
                 set tuiLastOutput {};set tuiPreviewOutput {}
+                foreach row $rows {append transcript [lindex $row 1]}
+                lassign [::agent::trimTerminalTranscript $transcript 2000 4194304] transcript discarded
+                if {!$tui && $transcript ne {}} {terminalEmit -nonewline $transcript}
                 terminalEmit "Session resumed locally: [dict get $next turns] turns; included in next explicit Send"
             }
             model {
@@ -456,6 +540,7 @@ while {1} {
                 }
                 set model $arg
                 set sessionState [::agent::session::empty]
+                resetTerminalArchiveView
                 terminalEmit "Model selected locally: [safeText $model]"
             }
         }
